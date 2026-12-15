@@ -1,0 +1,121 @@
+# ScreeningLab — Agent instructions
+
+## Purpose
+
+ScreeningLab is an experimental Java 27 laboratory for high-performance SWIFT sanctions screening. Architecture and milestone specifications are agreed before implementation. Codex implements and verifies the agreed scope; architectural decisions remain subject to human approval.
+
+## Engineering principles
+
+- Use Java 27 and Maven Wrapper. Do not silently substitute a JDK or enable preview features.
+- Keep the data plane independent of synchronous control plane dependencies. Preserve logical separation without introducing physical separation prematurely.
+- Prefer simple, measurable designs, bounded resource consumption and reproducible screening decisions.
+- Do not introduce frameworks, dependencies, modules or infrastructure without a demonstrated need and approval where they change the agreed architecture.
+- Use synthetic or approved public test data; never commit real payment data, credentials or secrets.
+- Treat milestone specifications and accepted ADRs as authoritative. Raise conflicts rather than silently resolving them.
+
+## Milestone lifecycle
+
+### 1. Prepare
+
+- Read this file, the milestone specification, relevant architecture documents and ADRs.
+- Inspect repository status, existing implementation and baseline tests.
+- Identify scope, non-goals, acceptance criteria, dependencies and risks. If the specification is missing or materially ambiguous, stop and request clarification.
+- Present a concise implementation plan before editing. A supplied, approved milestone specification authorises implementation within its scope; it does not authorise unrelated changes.
+
+### 2. Isolate work
+
+- Use a dedicated branch `milestone/<id>-<short-name>` and, where practical, a dedicated Git worktree. Start from the agreed integration baseline (normally `main`).
+- Check existing branches and worktrees before creating new ones. Never overwrite, discard or revert unrelated user changes.
+- Do not commit directly to `main`, force-push, or merge without explicit approval. If isolation is blocked, report the blocker.
+
+### 3. Implement
+
+- Implement only the agreed milestone. Keep changes small, cohesive and reviewable.
+- Add or update tests alongside behaviour changes, including relevant failure paths and boundary conditions.
+- Update documentation affected by the implementation. Propose ADRs for material architectural decisions; do not mark them accepted without approval.
+- Avoid unrelated refactoring. Record discovered improvements as follow-up items.
+- For performance-sensitive changes, define reproducible experiments and distinguish measured results from hypotheses. Do not claim performance improvements without evidence.
+
+### 4. Verify
+
+Run from the milestone worktree:
+
+```sh
+java -version
+./mvnw --version
+./mvnw clean verify
+```
+
+Run any additional milestone-specific acceptance checks, smoke tests or benchmarks. Inspect the final diff and repository status. Report actual commands and outcomes, including failures, skipped checks and environmental limitations. Never claim an unexecuted check passed.
+
+### 5. Self-review
+
+Review the complete milestone diff against its specification and accepted ADRs. Check correctness, regression risk, test quality, maintainability, security, dependency changes and scope compliance. Where applicable, examine concurrency, determinism, resource bounds, latency and snapshot consistency.
+
+Classify findings as blocking, non-blocking or follow-up. Fix blocking findings within scope and rerun affected checks. Escalate unresolved blockers or architectural deviations. Self-review does not replace independent review.
+
+### 6. Handoff for independent review
+
+Commit the verified milestone to its dedicated branch using a descriptive commit message. Provide the review report below, including branch and commit SHA. Do not merge yet. The architecture owner reviews the implementation, evidence and any proposed decisions. Address review findings on the same branch and repeat verification and handoff as necessary.
+
+### 7. Close
+
+Only after explicit approval, merge using the agreed Git strategy, if authorised to do so. Check for integration conflicts; never silently resolve architectural conflicts. Verify the integrated result with `./mvnw clean verify` and relevant acceptance checks. Report the resulting commit and integration status. Do not delete the worktree or branch until integration is verified and cleanup is authorised. Do not start the next milestone automatically.
+
+## Required milestone specification
+
+Store specifications in `docs/milestones/<id>-<short-name>.md`.
+
+Each specification should contain:
+
+- Identifier, title and objective
+- Scope and explicit non-goals
+- Relevant architectural constraints and dependencies
+- Acceptance criteria and verification method
+- Open questions and decisions requiring approval
+
+## Required milestone review report
+
+Persist the report in `docs/reviews/<id>-<short-name>.md` and provide a concise summary in the Codex handoff. Create the directory when first needed. The handoff must identify the final reviewed commit SHA; the report itself may identify the implementation commit to avoid self-referential hashes.
+
+Use the following structure for every milestone:
+
+```markdown
+# <Milestone ID> — <Title>
+
+Status: Ready for review / Blocked / Changes requested / Accepted / Integrated
+Branch: <branch>
+Implementation commit: <SHA or not committed>
+
+## Summary
+- What was implemented and why.
+
+## Acceptance criteria
+| Criterion | Pass / Fail / Not verified | Evidence |
+|-----------|----------------------------|----------|
+
+## Verification
+| Command or check | Outcome | Notes |
+|------------------|---------|-------|
+
+## Architecture and decisions
+- Compliance with relevant principles and ADRs.
+- Proposed decisions, deviations and assumptions.
+
+## Review findings
+- Blocking findings, non-blocking findings and follow-up items.
+- Explicitly state when no findings were identified.
+
+## Risks and limitations
+- Known defects, missing coverage and environmental blockers.
+
+## Review request
+- Specific questions or decisions for the architecture owner.
+- Merge readiness and remaining conditions.
+```
+
+Use `Ready for review` only when all required acceptance criteria are verified and no blocking findings remain. Only the architecture owner can approve acceptance. Record acceptance and integration separately; passing tests alone does not close a milestone.
+
+## Definition of done
+
+A milestone is done when its agreed scope is implemented, acceptance criteria are evidenced, documentation is current, blocking findings are resolved, independent review is approved, and the authorised integration is verified. Implementation complete and milestone done are distinct states.
