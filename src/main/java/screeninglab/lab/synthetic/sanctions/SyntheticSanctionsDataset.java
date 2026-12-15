@@ -25,6 +25,11 @@ public final class SyntheticSanctionsDataset {
     private final int[] listedOrdinals;
     private final long populationSize;
     private final String populationId;
+    private final int organisationStartOrdinal;
+    private final long organisationCount;
+    private final int firstListedOrganisationIndex;
+    private final int lastListedOrganisationIndex;
+    private final long unlistedOrganisationCount;
     private final String populationConfigurationFingerprint;
     private final String configurationFingerprint;
     private final String contentFingerprint;
@@ -62,6 +67,13 @@ public final class SyntheticSanctionsDataset {
         this.populationSize = population.size();
         this.populationId = population.configuration().populationId();
         this.populationConfigurationFingerprint = population.configurationFingerprint();
+        this.organisationStartOrdinal = population.configuration().peopleCount();
+        this.organisationCount = population.configuration().organisationCount();
+        this.firstListedOrganisationIndex = lowerBound(listedOrdinals, organisationStartOrdinal);
+        this.lastListedOrganisationIndex = lowerBound(listedOrdinals,
+                (long) organisationStartOrdinal + organisationCount);
+        this.unlistedOrganisationCount = organisationCount
+                - (lastListedOrganisationIndex - firstListedOrganisationIndex);
         this.configurationFingerprint = Objects.requireNonNull(configurationFingerprint, "configurationFingerprint");
         this.contentFingerprint = Objects.requireNonNull(contentFingerprint, "contentFingerprint");
         this.searchableNameEntryCount = nameCount;
@@ -80,6 +92,7 @@ public final class SyntheticSanctionsDataset {
     public long populationSize() { return populationSize; }
     public String populationId() { return populationId; }
     public String populationConfigurationFingerprint() { return populationConfigurationFingerprint; }
+    public long unlistedOrganisationCount() { return unlistedOrganisationCount; }
 
     public List<SourceIdentity> recordsFor(SyntheticIdentityId id) {
         return membership.getOrDefault(id, List.of());
@@ -137,5 +150,40 @@ public final class SyntheticSanctionsDataset {
             }
         }
         return new SyntheticIdentityId(populationId, Math.addExact(rank, low));
+    }
+
+    /** Selects an unlisted organisation by rank without materializing the population complement. */
+    public SyntheticIdentityId unlistedOrganisationAt(long rank) {
+        if (rank < 0 || rank >= unlistedOrganisationCount) {
+            throw new IndexOutOfBoundsException("unlisted organisation rank out of range: " + rank);
+        }
+        int low = firstListedOrganisationIndex;
+        int high = lastListedOrganisationIndex;
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            long unlistedBeforeListed = (long) listedOrdinals[middle] - organisationStartOrdinal
+                    - (middle - firstListedOrganisationIndex);
+            if (unlistedBeforeListed > rank) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        long ordinal = (long) organisationStartOrdinal + rank + (low - firstListedOrganisationIndex);
+        return new SyntheticIdentityId(populationId, ordinal);
+    }
+
+    private static int lowerBound(int[] sorted, long value) {
+        int low = 0;
+        int high = sorted.length;
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (sorted[middle] < value) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low;
     }
 }

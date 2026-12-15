@@ -43,6 +43,21 @@ public enum RequestProfile {
         return identityType;
     }
 
+    public boolean requiresOrganisationAt(int position) {
+        checkPosition(position);
+        return position == 2 || position == 3 || position == 4;
+    }
+
+    public int organisationPositionCount() {
+        int count = 0;
+        for (int position = 0; position < subjectCount; position++) {
+            if (requiresOrganisationAt(position)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private void checkPosition(int position) {
         if (position < 0 || position >= subjectCount) {
             throw new IndexOutOfBoundsException("subject position out of range: " + position);

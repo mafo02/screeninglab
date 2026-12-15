@@ -35,6 +35,7 @@ import screeninglab.domain.sanctions.SourceIdentity;
 import screeninglab.lab.synthetic.GenerationFixtures;
 import screeninglab.lab.synthetic.FingerprintWriter;
 import screeninglab.lab.synthetic.population.SyntheticIdentityId;
+import screeninglab.lab.synthetic.population.PopulationConfiguration;
 import screeninglab.lab.synthetic.population.SyntheticPopulation;
 import screeninglab.lab.synthetic.sanctions.SyntheticDatasetConfiguration;
 import screeninglab.lab.synthetic.sanctions.SyntheticSanctionsDataset;
@@ -67,6 +68,11 @@ class SyntheticWorkloadTest {
                 assertFalse(canonicalSubject.id().value().contains(population.configuration().populationId()));
                 assertFalse(canonicalSubject.names().getFirst().provenance().recordReference()
                         .contains(population.configuration().populationId()));
+                if (position >= 2 && position <= 4) {
+                    assertEquals(SubjectType.FINANCIAL_INSTITUTION, canonicalSubject.type());
+                    assertTrue(subjectTruth.syntheticIdentityId().ordinal()
+                            >= population.configuration().peopleCount());
+                }
             }
         }
 
@@ -209,6 +215,18 @@ class SyntheticWorkloadTest {
                 manyListedConfig, population);
         assertThrows(IllegalArgumentException.class,
                 () -> new SyntheticWorkload(tooManySubjects, population, manyListedDataset));
+
+        SyntheticPopulation peopleOnly = new SyntheticPopulation(new PopulationConfiguration(
+                "people-only", 60, 0, 2, 42, SyntheticPopulation.GENERATOR_VERSION),
+                screeninglab.lab.synthetic.population.NameVocabulary.loadBundled());
+        SyntheticDatasetConfiguration peopleOnlyConfig = new SyntheticDatasetConfiguration(
+                new DatasetIdentity("people-only", "1"), "authority", "a", "b", 2, 1, 0, 0, 1, "v1");
+        SyntheticSanctionsDataset peopleOnlyDataset = new SyntheticSanctionsGenerator().generate(
+                peopleOnlyConfig, peopleOnly);
+        SyntheticWorkloadConfiguration typicalNegative = configuration("people-only-workload", 1,
+                RequestProfile.TYPICAL, Scenario.CLEAN_NEGATIVE, 1);
+        assertThrows(IllegalArgumentException.class,
+                () -> new SyntheticWorkload(typicalNegative, peopleOnly, peopleOnlyDataset));
 
         SyntheticWorkloadConfiguration timeOverflow = new SyntheticWorkloadConfiguration("time-overflow", 2,
                 1, SyntheticWorkload.GENERATOR_VERSION, RequestProfile.MINIMAL,

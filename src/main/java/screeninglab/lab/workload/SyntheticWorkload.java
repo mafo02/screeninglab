@@ -69,7 +69,7 @@ public final class SyntheticWorkload {
         int subjectCount = configuration.profile().subjectCount();
         SyntheticIdentityId[] identities = new SyntheticIdentityId[subjectCount];
         String[] presentedNames = new String[subjectCount];
-        long reservedUnlistedRank = -1;
+        SyntheticIdentityId reservedUnlistedIdentity = null;
 
         switch (scenario) {
             case CLEAN_NEGATIVE -> { }
@@ -82,8 +82,8 @@ public final class SyntheticWorkload {
             }
             case IDENTICAL_NAME_COLLISION -> {
                 long rank = chooseUnlistedRank(ordinal, "collision-target");
-                reservedUnlistedRank = rank;
-                identities[0] = dataset.unlistedIdentityAt(rank);
+                reservedUnlistedIdentity = dataset.unlistedIdentityAt(rank);
+                identities[0] = reservedUnlistedIdentity;
                 int nameRank = chooseRank(ordinal, "collision-listed-name", dataset.searchableNameEntryCount(), 0);
                 presentedNames[0] = dataset.searchableNameAt(nameRank).value();
             }
@@ -105,7 +105,7 @@ public final class SyntheticWorkload {
             }
         }
 
-        fillCleanNegativeSubjects(ordinal, reservedUnlistedRank, identities, presentedNames);
+        fillCleanNegativeSubjects(ordinal, reservedUnlistedIdentity, identities, presentedNames);
         return buildGeneratedRequest(ordinal, scenario, identities, presentedNames);
     }
 
@@ -157,31 +157,46 @@ public final class SyntheticWorkload {
         names[position] = population.primaryNameAt(identityId.ordinal());
     }
 
-    private void fillCleanNegativeSubjects(long ordinal, long reservedUnlistedRank,
+    private void fillCleanNegativeSubjects(long ordinal, SyntheticIdentityId reservedUnlistedIdentity,
                                            SyntheticIdentityId[] identities, String[] names) {
-        Set<Long> usedUnlistedRanks = new HashSet<>();
-        if (reservedUnlistedRank >= 0) {
-            usedUnlistedRanks.add(reservedUnlistedRank);
+        Set<SyntheticIdentityId> usedUnlistedIdentities = new HashSet<>();
+        if (reservedUnlistedIdentity != null) {
+            usedUnlistedIdentities.add(reservedUnlistedIdentity);
         }
         if (unlistedCount == 0) {
             return;
         }
-        long start = chooseUnlistedRank(ordinal, "clean-negative-fillers");
-        for (int position = 0; position < identities.length; position++) {
-            if (identities[position] != null) {
-                continue;
-            }
-            long rank = start;
-            int attempts = 0;
-            while (!usedUnlistedRanks.add(rank)) {
-                rank = (rank + 1) % unlistedCount;
-                if (++attempts >= identities.length + 1) {
+        for (int pass = 0; pass < 2; pass++) {
+            for (int position = 0; position < identities.length; position++) {
+                if (identities[position] != null) {
+                    continue;
+                }
+                boolean organisation = configuration.profile().requiresOrganisationAt(position);
+                if (organisation != (pass == 0)) {
+                    continue;
+                }
+                long candidateCount = organisation ? dataset.unlistedOrganisationCount() : unlistedCount;
+                if (candidateCount == 0) {
+                    throw new IllegalStateException("validated clean-negative identities could not be selected");
+                }
+                long start = DeterministicValues.index(configuration.seed(), configuration.generatorVersion(),
+                        "clean-negative-fillers/" + position, ordinal, 0, Math.toIntExact(candidateCount));
+                boolean selected = false;
+                for (int attempt = 0; attempt <= identities.length; attempt++) {
+                    long rank = (start + attempt) % candidateCount;
+                    SyntheticIdentityId candidate = organisation
+                            ? dataset.unlistedOrganisationAt(rank) : dataset.unlistedIdentityAt(rank);
+                    if (usedUnlistedIdentities.add(candidate)) {
+                        identities[position] = candidate;
+                        names[position] = population.primaryNameAt(candidate.ordinal());
+                        selected = true;
+                        break;
+                    }
+                }
+                if (!selected) {
                     throw new IllegalStateException("validated clean-negative identities could not be selected");
                 }
             }
-            identities[position] = dataset.unlistedIdentityAt(rank);
-            names[position] = population.primaryNameAt(identities[position].ordinal());
-            start = (start + 1) % unlistedCount;
         }
     }
 
@@ -238,6 +253,7 @@ public final class SyntheticWorkload {
         }
         int requiredListed = 0;
         long minimumUnlisted = 0;
+        boolean collisionScenario = false;
         int subjects = configuration.profile().subjectCount();
         for (Scenario scenario : Scenario.values()) {
             if (configuration.scenarioCounts().get(scenario) == 0) {
@@ -259,6 +275,7 @@ public final class SyntheticWorkload {
                 case IDENTICAL_NAME_COLLISION -> {
                     requiredListed = Math.max(requiredListed, 1);
                     minimumUnlisted = Math.max(minimumUnlisted, subjects);
+                    collisionScenario = true;
                 }
                 case CROSS_SOURCE_LISTING -> {
                     if (dataset.crossSourceIdentityIds().isEmpty()) {
@@ -285,6 +302,15 @@ public final class SyntheticWorkload {
         }
         if (population.size() - dataset.distinctIdentityCount() < minimumUnlisted) {
             throw new IllegalArgumentException("scenario composition requires more unlisted identities for clean fillers");
+        }
+        if (configuration.requestCount() > 0) {
+            long requiredUnlistedOrganisations = configuration.profile().organisationPositionCount();
+            if (collisionScenario) {
+                requiredUnlistedOrganisations++;
+            }
+            if (dataset.unlistedOrganisationCount() < requiredUnlistedOrganisations) {
+                throw new IllegalArgumentException("profile and scenario composition require more unlisted organisations");
+            }
         }
     }
 

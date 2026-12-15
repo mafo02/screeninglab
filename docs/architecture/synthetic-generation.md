@@ -74,7 +74,7 @@ Dataset materialization and membership are proportional to configured source rec
 
 ## Requests, profiles, scenarios and truth
 
-The fixed profiles have 1, 4, 8 and 32 positions. Typical and larger profiles begin with debtor, creditor, debtor agent and creditor agent roles; agent positions are financial institutions, remittance is text, and other positions use their population type. Additional stress positions use deterministic related-party roles. No message structures or screening policy evaluation are generated.
+The fixed profiles have 1, 4, 8 and 32 positions. Typical and larger profiles begin with debtor, creditor, debtor agent and creditor agent roles; agent positions are financial institutions backed by unlisted organisation identities, remittance is text, and other positions use their population type. Additional stress positions use deterministic related-party roles. Profile feasibility checks require enough unlisted organisations for agent positions. No message structures or screening policy evaluation are generated.
 
 Each workload configuration supplies an exact nonnegative count for each `Scenario`; counts must sum to the request count. A `sha256-counter-v1`-derived affine bijection maps request ordinals to scenario slots. The multiplier is selected with a bounded coprimality search and a coprime fallback, so the mapping is bijective and direct at every ordinal. The mapping is deterministic and interleaves ordinary feasible compositions, but does not claim statistical randomness. Size zero and one are handled directly. No request array is kept.
 

@@ -85,6 +85,7 @@ class SyntheticSanctionsGeneratorTest {
     @Test
     void complementRanksCoverOnlyUnlistedIdentitiesAndLargeOrdinalsAreDirect() {
         SyntheticSanctionsDataset generated = GenerationFixtures.dataset(3);
+        SyntheticPopulation population = GenerationFixtures.population();
         Set<SyntheticIdentityId> selected = new HashSet<>();
         long complementCount = generated.populationSize() - generated.distinctIdentityCount();
         for (long rank = 0; rank < complementCount; rank++) {
@@ -94,6 +95,17 @@ class SyntheticSanctionsGeneratorTest {
         }
         assertEquals(complementCount, selected.size());
         assertThrows(IndexOutOfBoundsException.class, () -> generated.unlistedIdentityAt(complementCount));
+
+        Set<SyntheticIdentityId> unlistedOrganisations = new HashSet<>();
+        for (long rank = 0; rank < generated.unlistedOrganisationCount(); rank++) {
+            SyntheticIdentityId identity = generated.unlistedOrganisationAt(rank);
+            assertTrue(identity.ordinal() >= population.configuration().peopleCount());
+            assertTrue(generated.recordsFor(identity).isEmpty());
+            assertTrue(unlistedOrganisations.add(identity));
+        }
+        assertEquals(generated.unlistedOrganisationCount(), unlistedOrganisations.size());
+        assertThrows(IndexOutOfBoundsException.class,
+                () -> generated.unlistedOrganisationAt(generated.unlistedOrganisationCount()));
     }
 
     @Test
