@@ -1,5 +1,7 @@
 # ScreeningLab — Agent instructions
 
+
+
 ## Purpose
 
 ScreeningLab is an experimental Java 27 laboratory for high-performance SWIFT sanctions screening. Architecture and milestone specifications are agreed before implementation. Codex implements and verifies the agreed scope; architectural decisions remain subject to human approval.
@@ -12,6 +14,27 @@ ScreeningLab is an experimental Java 27 laboratory for high-performance SWIFT sa
 - Do not introduce frameworks, dependencies, modules or infrastructure without a demonstrated need and approval where they change the agreed architecture.
 - Use synthetic or approved public test data; never commit real payment data, credentials or secrets.
 - Treat milestone specifications and accepted ADRs as authoritative. Raise conflicts rather than silently resolving them.
+
+## Engineering philosophy
+
+ScreeningLab uses pragmatic, data-oriented Java influenced by the design philosophies of Go and Clojure, particularly the distinction between simplicity and ease.
+
+- Prefer simplicity over convenience and familiarity.
+- Separate data, behaviour, identity and state.
+- Prefer immutable domain values and explicit state transitions.
+- Favour a functional core with an imperative shell.
+- Prefer composition over inheritance.
+- Prefer concrete implementations until an abstraction has a demonstrated purpose.
+- Keep interfaces small and introduce them at meaningful substitution boundaries.
+- Make dependencies, control flow, resource ownership and computational costs explicit.
+- Avoid speculative generalisation, unnecessary indirection and framework-driven architecture.
+- Permit controlled local mutation where it improves clarity or performance without compromising externally observable semantics.
+- Optimise based on reproducible evidence, not assumptions.
+- Use ordinary Java and standard library facilities wherever sufficient.
+
+Do not mechanically apply design patterns or SOLID principles. Evaluate design choices against the actual requirements and architectural invariants of ScreeningLab.
+
+The objective is simple, understandable, predictable and measurable software, not architectural ceremony.
 
 ## Milestone lifecycle
 
