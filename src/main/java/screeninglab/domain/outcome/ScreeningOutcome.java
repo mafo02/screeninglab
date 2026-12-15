@@ -14,13 +14,13 @@ public record ScreeningOutcome(
         Objects.requireNonNull(decision, "decision");
         Objects.requireNonNull(attribution, "attribution");
         findings = List.copyOf(Objects.requireNonNull(findings, "findings"));
-        for (ScreeningFinding finding : findings) {
-            Objects.requireNonNull(finding, "finding");
-        }
 
         if (status == ExecutionStatus.COMPLETED || status == ExecutionStatus.INCOMPLETE) {
             require(attribution instanceof EvaluationAttribution,
                     status + " outcomes require complete evaluation attribution");
+        }
+        if (status == ExecutionStatus.FAILED) {
+            require(findings.isEmpty(), "failed outcomes cannot contain findings; use incomplete for partial results");
         }
         if (status == ExecutionStatus.REJECTED) {
             require(attribution instanceof UnavailableAttribution,

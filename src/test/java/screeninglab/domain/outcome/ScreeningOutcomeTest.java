@@ -2,6 +2,7 @@ package screeninglab.domain.outcome;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,9 @@ class ScreeningOutcomeTest {
         assertEquals(ScreeningDecision.UNDETERMINED, new ScreeningOutcome(
                 ExecutionStatus.REJECTED, ScreeningDecision.UNDETERMINED,
                 new UnavailableAttribution("not admitted"), List.of()).decision());
+        assertTrue(new ScreeningOutcome(
+                ExecutionStatus.FAILED, ScreeningDecision.UNDETERMINED,
+                new UnavailableAttribution("evaluation never started"), List.of()).findings().isEmpty());
 
         for (ExecutionStatus status : ExecutionStatus.values()) {
             for (ScreeningDecision decision : ScreeningDecision.values()) {
@@ -67,6 +71,21 @@ class ScreeningOutcomeTest {
     }
 
     @Test
+    void failedOutcomeNeverRetainsFindingsAndPreservesAttributionAfterEvaluationStarts() {
+        EvaluationAttribution attribution = DomainFixtures.attribution();
+        ScreeningOutcome failedAfterStart = new ScreeningOutcome(
+                ExecutionStatus.FAILED, ScreeningDecision.UNDETERMINED, attribution, List.of());
+        assertEquals(attribution, failedAfterStart.attribution());
+
+        assertThrows(IllegalArgumentException.class, () -> new ScreeningOutcome(
+                ExecutionStatus.FAILED, ScreeningDecision.UNDETERMINED,
+                attribution, List.of(DomainFixtures.finding())));
+        assertThrows(IllegalArgumentException.class, () -> new ScreeningOutcome(
+                ExecutionStatus.FAILED, ScreeningDecision.UNDETERMINED,
+                new UnavailableAttribution("evaluation never started"), List.of(DomainFixtures.finding())));
+    }
+
+    @Test
     void distinguishesUnavailableAttributionAndRequiresEvidenceForFindings() {
         assertThrows(IllegalArgumentException.class, () -> new ScreeningOutcome(
                 ExecutionStatus.COMPLETED, ScreeningDecision.NO_FINDING,
@@ -74,6 +93,9 @@ class ScreeningOutcomeTest {
         assertThrows(IllegalArgumentException.class, () -> new ScreeningOutcome(
                 ExecutionStatus.REJECTED, ScreeningDecision.UNDETERMINED,
                 DomainFixtures.attribution(), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new ScreeningOutcome(
+                ExecutionStatus.INCOMPLETE, ScreeningDecision.UNDETERMINED,
+                new UnavailableAttribution("evaluation never started"), List.of()));
         assertThrows(IllegalArgumentException.class, () -> new ScreeningFinding(
                 DomainFixtures.SUBJECT_ID, DomainFixtures.LISTED_ID, List.of()));
         assertEquals(DomainFixtures.finding(), DomainFixtures.finding());
