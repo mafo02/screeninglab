@@ -19,6 +19,8 @@
 | Match evaluation | Comparison of subject and candidate evidence |
 | Match evidence / score | Attributable observation / numerical measure, not necessarily probability |
 | Screening finding | Policy-relevant evaluation result |
+| Screening decision | Overall evaluation conclusion: no finding, potential match, match, or undetermined |
+| Execution status | Evaluation completeness or admission state, separate from the screening decision |
 | Screening profile / rule | Named versioned behaviour / individual evaluation requirement |
 | Policy binding / selector | Mapping from context to profile / deterministic resolver |
 | Matching strategy / catalogue | Supported algorithm / available strategies and parameters |
