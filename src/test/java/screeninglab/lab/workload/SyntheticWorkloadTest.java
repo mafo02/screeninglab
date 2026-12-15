@@ -248,6 +248,13 @@ class SyntheticWorkloadTest {
             actual.merge(scenario, 1, Integer::sum);
         }
         assertEquals(counts, actual);
+        EnumMap<Scenario, Integer> alternateComposition = new EnumMap<>(Scenario.class);
+        alternateComposition.put(Scenario.CLEAN_NEGATIVE, 10);
+        SyntheticWorkload alternate = new SyntheticWorkload(new SyntheticWorkloadConfiguration(
+                "alternate-composition", 10, 112, SyntheticWorkload.GENERATOR_VERSION,
+                RequestProfile.TYPICAL, new PolicyReference("policy", "1"), ScreeningPurpose.EXECUTION,
+                Instant.parse("2026-12-15T12:00:00Z"), 0, alternateComposition), population, dataset);
+        assertEquals(Scenario.CLEAN_NEGATIVE, alternate.requestAt(0).scenario());
         assertEquals(identityBeforeWorkloadGeneration, population.identityAt(17).primaryName());
         assertTrue(IntStream.range(1, order.size())
                 .filter(index -> order.get(index) != order.get(index - 1)).count() >= 5);
