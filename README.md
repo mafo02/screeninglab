@@ -1,6 +1,6 @@
 # ScreeningLab
 
-ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. This bootstrap milestone establishes the project build and executable entry point; it does not implement screening.
+ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. The project includes the canonical domain representation and screening engine contract; it does not yet implement screening behavior.
 
 ## Requirements
 
@@ -36,8 +36,8 @@ Build the executable JAR and launch it with:
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar
 ```
 
-The application prints its name and the Java runtime version, then exits.
+The current application entry point prints its name and the Java runtime version, then exits.
 
 ## Intended architecture
 
-The future design distinguishes a latency-sensitive **data plane** for screening execution from a **control plane** for sanctions data preparation, compilation, and lifecycle management. Neither plane is implemented in this bootstrap milestone.
+The design distinguishes a latency-sensitive **data plane** for screening execution from a **control plane** for sanctions data preparation, compilation, and lifecycle management. The canonical kernel boundary and package dependencies are documented in [the kernel design](docs/architecture/kernel-design.md). No engine, control plane, or payment message adapter is implemented yet.
