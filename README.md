@@ -1,6 +1,6 @@
 # ScreeningLab
 
-ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. The project includes the canonical domain representation and screening engine contract; it does not yet implement screening behavior.
+ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. The project includes the canonical domain model, deterministic synthetic population and sanctions dataset generation, and random-access workload generation with separate identity ground truth. It does not yet implement screening behavior.
 
 ## Requirements
 
@@ -40,4 +40,4 @@ The current application entry point prints its name and the Java runtime version
 
 ## Intended architecture
 
-The design distinguishes a latency-sensitive **data plane** for screening execution from a **control plane** for sanctions data preparation, compilation, and lifecycle management. The canonical kernel boundary and package dependencies are documented in [the kernel design](docs/architecture/kernel-design.md). No engine, control plane, or payment message adapter is implemented yet.
+The design distinguishes a latency-sensitive **data plane** for screening execution from a **control plane** for sanctions data preparation, compilation, and lifecycle management. The canonical kernel boundary and package dependencies are documented in [the kernel design](docs/architecture/kernel-design.md). Synthetic generation boundaries, reproducibility, scenario invariants and fingerprinting are documented in [the synthetic generation architecture](docs/architecture/synthetic-generation.md). No engine, production control plane, or payment message adapter is implemented yet.

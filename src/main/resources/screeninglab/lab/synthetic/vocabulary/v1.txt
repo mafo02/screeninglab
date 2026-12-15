@@ -1,0 +1,30 @@
+# UTF-8 vocabulary v1. Rows use section<TAB>value.
+version	v1
+given	Ada
+given	Aisha
+given	Élodie
+given	Jonas
+given	Luka
+given	Mina
+given	Noah
+given	Søren
+given	Yara
+given	Zoë
+family	Andersson
+family	Bennett
+family	Chen
+family	Dvořák
+family	Haddad
+family	Ibrahim
+family	Kowalski
+family	Lind
+family	Müller
+family	Okafor
+organisation	Asterion Trading
+organisation	Blue Fjord Logistics
+organisation	Cedar & Stone
+organisation	Delta Meridian
+organisation	Élan Maritime
+organisation	Northwind Holdings
+organisation	Orchid Systems
+organisation	Solstice Finance
