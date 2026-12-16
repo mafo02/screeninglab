@@ -8,11 +8,13 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import screeninglab.lab.session.LaboratoryConfigFile;
 import screeninglab.lab.session.LaboratoryConfiguration;
+import screeninglab.lab.fixtures.PortableFixtureCodec;
 
 class MainTest {
     @TempDir
@@ -149,6 +151,69 @@ class MainTest {
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"semanticFingerprint\":"));
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"preparedNameCount\":600"));
         assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void headlessRunReportsDeterministicAttributionCountsAndSeparateSyntheticMetrics() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int status = Main.run(new String[] {"--json", "run", "4", "3"}, new ByteArrayInputStream(new byte[0]),
+                stream(out), stream(err));
+        String result = out.toString(StandardCharsets.UTF_8);
+        assertEquals(0, status);
+        assertTrue(result.contains("\"runComplete\":true"));
+        assertTrue(result.contains("\"startOrdinal\":4,\"requestedCount\":3"));
+        assertTrue(result.contains("\"attemptedCount\":3,\"completedCount\":3"));
+        assertTrue(result.contains("\"syntheticIdentityMetrics\":{\"available\":true"));
+        assertTrue(result.contains("\"eligiblePairs\":1200"));
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void fixtureHeadlessExportVerifyAndSemanticFailureHaveDistinctExitCodes() throws Exception {
+        Path bundle = directory.resolve("portable-bundle");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int exported = Main.run(new String[] {"--json", "fixtures", "export", bundle.toString(), "0", "4"},
+                new ByteArrayInputStream(new byte[0]), stream(out), stream(err));
+        assertEquals(0, exported);
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+        assertEquals(4, new screeninglab.lab.fixtures.PortableFixtureVerifier().verify(bundle).casesVerified());
+
+        out.reset(); err.reset();
+        int verified = Main.run(new String[] {"--json", "fixtures", "verify", bundle.toString()},
+                new ByteArrayInputStream(new byte[0]), stream(out), stream(err));
+        assertEquals(0, verified);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"successful\":true"));
+
+        Path cases = bundle.resolve("cases.jsonl");
+        String altered = Files.readString(cases).replaceFirst("\\\"listedName\\\":\\{\\\"value\\\":\\\"[^\\\"]+\\\"",
+                "\\\"listedName\\\":{\\\"value\\\":\\\"deliberate-mismatch\\\"");
+        Files.writeString(cases, altered, StandardCharsets.UTF_8);
+        String hash = PortableFixtureCodec.sha256(cases);
+        Path manifest = bundle.resolve("manifest.json");
+        String manifestText = Files.readString(manifest).replaceFirst(
+                "(\\\"cases.jsonl\\\":\\\")[0-9a-f]{64}(\\\")", "$1" + hash + "$2");
+        Files.writeString(manifest, manifestText, StandardCharsets.UTF_8);
+        out.reset(); err.reset();
+        int mismatch = Main.run(new String[] {"--json", "fixtures", "verify", bundle.toString()},
+                new ByteArrayInputStream(new byte[0]), stream(out), stream(err));
+        assertEquals(1, mismatch);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("$.findings[0].evidence[0].listedName"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"successful\":false"));
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void runRejectsNonpositiveAndOutOfRangeCountsAsCommandErrors() {
+        for (String[] command : new String[][] {
+                {"run", "0", "0"}, {"run", "99", "2"}, {"run", "9223372036854775807", "1"}
+        }) {
+            ByteArrayOutputStream err = new ByteArrayOutputStream();
+            int status = Main.run(command, new ByteArrayInputStream(new byte[0]), stream(new ByteArrayOutputStream()), stream(err));
+            assertEquals(2, status);
+            assertTrue(err.toString(StandardCharsets.UTF_8).contains("error:"));
+        }
     }
 
     @Test

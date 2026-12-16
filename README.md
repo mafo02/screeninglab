@@ -1,11 +1,12 @@
 # ScreeningLab
 
-ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. It contains the canonical domain model, deterministic synthetic data and workload, separately held identity ground truth, an immutable policy and snapshot compiler, and an exhaustive reference screening engine.
+ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. It contains the canonical domain model, deterministic synthetic data and workload, separately held identity ground truth, an immutable policy and snapshot compiler, an exhaustive reference screening engine, and a sequential correctness harness.
 
 ## Requirements and build
 
 - JDK 27; preview features are disabled.
 - The Maven Wrapper is included.
+- Jackson Core is used only for the portable fixture JSON codec and is included in the executable JAR.
 
 Build, run tests and create the executable JAR with:
 
@@ -47,6 +48,9 @@ engine prepare
 engine summary
 screen 42
 truth inspect 42
+run 0 20
+fixtures export /tmp/screening-fixtures 0 20
+fixtures verify /tmp/screening-fixtures
 quit
 ```
 
@@ -81,6 +85,9 @@ All ordinals are zero-based. Population ordinals range from zero to population s
 | `engine prepare` | Bind the reference engine to the current compiled snapshot. |
 | `engine summary` | Show engine identity and bound snapshot fingerprint. |
 | `screen <ordinal>` | Evaluate one prepared workload request and return every finding and mandatory evidence pair. |
+| `run [start count]` | Screen the selected positive-count ordinal range sequentially; default is the full workload. Reports run attribution, outcome counts and separate synthetic identity pair metrics. |
+| `fixtures export <directory> [start count]` | Write canonical data, policies, expected outcomes, optional separate truth and byte hashes to a new portable fixture bundle. Existing destinations are refused. |
+| `fixtures verify <directory>` | Recompile a fixture bundle and compare every expected semantic outcome with a new reference engine without changing active session state. |
 | `quit` | Exit the REPL. |
 
 Population or dataset setting changes clear the active dataset, workload, compiled snapshot and bound engine. Policy or snapshot-ID changes clear only the compiled snapshot and engine. Workload-only changes clear the prepared workload but retain the compatible snapshot and engine. Successful dataset generation replaces the active dataset and clears dependent state. Successful recompilation clears the prior engine. Failed configuration loads and invalid edits preserve current state. Compilation publishes state only after complete validation and preparation succeed.
@@ -105,6 +112,20 @@ Matching is exhaustive and name-only. Each usable request name is normalized onc
 
 Screening semantics are specified independently of Java in [screening-semantics.md](docs/architecture/screening-semantics.md), including the cross-language blank-name predicate, evidence ordering and compatibility requirements for Go, Rust and Zig. The engine is a correctness reference, not an optimized matcher. Full evidence is never truncated: result size may grow with the number of subject/listed-name comparisons, and existing generation limits do not guarantee bounded result memory. No performance claim or resource envelope is made.
 
+## Sequential runs and identity metrics
+
+`run` evaluates requests by zero-based ordinal through the snapshot-bound engine, once and in order. A valid returned `REJECTED`, `FAILED` or `INCOMPLETE` outcome is counted as a returned result; a thrown evaluation or output exception aborts the run with its ordinal and cannot produce a complete summary. The JSON summary records engine and snapshot identity, semantic and workload configuration fingerprints, range, attempted and returned-outcome counts, and counts by status and decision. There is no scheduling, retry, warmup, timer, throughput or latency instrumentation.
+
+Synthetic identity metrics are a separate report from screening outcomes. For completed evaluations, eligible subject/source pairs are the selected-role subjects times records from the exact selected dataset covered by truth. Expected positives come from the separate generated identity membership truth; observed positives come from finding subject/source pairs. The run reports TP, FP, FN and TN plus precision and recall. Incomplete, rejected and failed returned outcomes are counted separately and excluded from those denominators. Eligible negative pairs are calculated by checked arithmetic rather than enumerating the full product. Precision or recall with a zero denominator is `undefined`. If a policy selects a dataset set that the single-dataset workload truth cannot describe, identity metrics are reported as unavailable. These are synthetic data metrics, not real-world sanctions effectiveness. Truth is never passed into engine evaluation.
+
+## Portable fixtures
+
+`fixtures export` writes `manifest.json`, `datasets.json`, `policies.json` and one-request-per-line `cases.jsonl`. The manifest hashes the exact payload bytes and records the logical snapshot fingerprint and exported ordinal range. Export is deterministic for the same values, streams cases incrementally, refuses to replace an existing destination and publishes only after successful completion. A killed process may leave an unpublished temporary sibling directory. Full evidence can make bundle files large; no silent cap is applied.
+
+`fixtures verify` checks the hashes and schema, reconstructs the canonical datasets and policies, recompiles the snapshot, checks its semantic fingerprint, then compares full ordered outcome semantics. A mismatch reports the first field path and expected/actual value while retaining at most 20 examples. Engine identity differences are informational. A semantic verification mismatch returns headless exit status 1; an invalid, tampered or unsupported bundle returns status 2. Verification uses isolated state and does not change the active REPL session.
+
+The portable schema, field rules, deterministic byte format and Unicode compatibility vectors are documented in [conformance-fixtures.md](docs/architecture/conformance-fixtures.md). The independently authored ten-case bundle lives in [docs/conformance/handcrafted](docs/conformance/handcrafted), and [normalization.jsonl](docs/conformance/normalization.jsonl) is checked against the Java 27 normalization baseline. Jackson Core 2.23.1 provides the streaming JSON parser/generator; it is the only runtime dependency. Maven Shade Plugin 3.6.2 keeps the packaged executable JAR self-contained. No JSON databinding framework or cross-language build system is added.
+
 The bundled population, canonical dataset and workload are regenerated from configuration in each process. No generated data or session state is persisted. Population and workload generation remain random-access; dataset records and their membership index are materialized. `workload fingerprint` streams every generated request and its truth, so it takes time proportional to the request count and is never run implicitly by configuration edits, preparation, summaries or inspection.
 
 ## Headless CLI
@@ -118,11 +139,15 @@ java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json policy validate
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json snapshot summary
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json snapshot inspect NFC_LOWER_ROOT 0
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json screen 42
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json run 0 20
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar fixtures export /tmp/screening-fixtures 0 20
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json fixtures verify /tmp/screening-fixtures
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json fixtures verify docs/conformance/handcrafted
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --config "lab settings.properties" --json workload inspect 42
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --config "lab settings.properties" truth inspect 42
 ```
 
-`--json` emits the versioned `screeninglab-json-v1` structure on stdout for summaries, inspections and screening outcomes. Valid `COMPLETED`, `INCOMPLETE`, `REJECTED` and `FAILED` outcomes are results and return status 0; invalid arguments or missing REPL prerequisites go to stderr with exit status 2. Screening output contains attribution and the full mandatory evidence, but no synthetic identity truth. Use `truth inspect` separately to view lab-only associations. No shell is invoked or command text evaluated.
+`--json` emits the versioned `screeninglab-json-v1` structure on stdout for summaries, inspections, run summaries and fixture verification. Valid screening outcomes are results and return status 0. Fixture semantic mismatches return status 1 with diagnostics in the JSON summary; malformed bundles, invalid arguments or missing REPL prerequisites return status 2 with diagnostics on stderr. Headless `run` and fixture export prepare required values in-process. Fixture verification is isolated. Screening output contains attribution and full mandatory evidence but no synthetic identity truth; use `truth inspect` separately to view lab-only associations. No shell is invoked or command text evaluated.
 
 ## Intended architecture
 

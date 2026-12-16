@@ -69,7 +69,7 @@ public final class Main {
             commands.prepareHeadless(command);
             Result result = commands.execute(command, json);
             out.println(result.rendered(json));
-            return 0;
+            return result.exitCode();
         } catch (IOException | RuntimeException exception) {
             err.println("error: " + message(exception));
             return 2;
@@ -81,8 +81,8 @@ public final class Main {
                 + "Usage: java -jar screening-lab-0.1.0-SNAPSHOT.jar [--config FILE] [--json] COMMAND [ARGS...]\n"
                 + "       java -jar screening-lab-0.1.0-SNAPSHOT.jar   (start the REPL)\n\n"
                 + LaboratoryCommands.helpText("") + "\n\n"
-                + "Headless screen and engine commands prepare their required dataset/snapshot/workload values in this process.\n"
-                + "Use --json for screeninglab-json-v1 structured output. See README for the full command and configuration guide.";
+                + "Headless screen, run and fixture export commands prepare their required values in this process.\n"
+                + "Use --json for screeninglab-json-v1 structured output. See README and the portable fixture contract for the full command guide.";
     }
 
     private static String message(Exception exception) {

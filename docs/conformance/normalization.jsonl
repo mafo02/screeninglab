@@ -1,0 +1,13 @@
+{"original":"é","mode":"IDENTITY","version":"1","comparison":"é","blank":false}
+{"original":"e\u0301","mode":"IDENTITY","version":"1","comparison":"e\u0301","blank":false}
+{"original":"e\u0301","mode":"NFC_LOWER_ROOT","version":"1","comparison":"é","blank":false}
+{"original":"E\u0301LODIE","mode":"NFC_LOWER_ROOT","version":"1","comparison":"élodie","blank":false}
+{"original":"I","mode":"NFC_LOWER_ROOT","version":"1","comparison":"i","blank":false}
+{"original":"ΟΣ","mode":"NFC_LOWER_ROOT","version":"1","comparison":"ος","blank":false}
+{"original":"ΟΣΑ","mode":"NFC_LOWER_ROOT","version":"1","comparison":"οσα","blank":false}
+{"original":"Straße","mode":"NFC_LOWER_ROOT","version":"1","comparison":"straße","blank":false}
+{"original":"STRASSE","mode":"NFC_LOWER_ROOT","version":"1","comparison":"strasse","blank":false}
+{"original":" A  B ","mode":"NFC_LOWER_ROOT","version":"1","comparison":" a  b ","blank":false}
+{"original":" \t","mode":"IDENTITY","version":"1","comparison":" \t","blank":true}
+{"original":"\u2003","mode":"NFC_LOWER_ROOT","version":"1","comparison":"\u2003","blank":true}
+{"original":"\uD801\uDC00","mode":"NFC_LOWER_ROOT","version":"1","comparison":"\uD801\uDC28","blank":false}

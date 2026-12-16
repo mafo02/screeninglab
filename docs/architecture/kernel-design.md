@@ -22,10 +22,12 @@ The Maven project remains one module. Packages express responsibilities and depe
 | `screeninglab.fingerprint` | Versioned SHA-256 field encoding and canonical sanctions content encodings shared by control and the laboratory. |
 | `screeninglab.screening` | Synchronous engine contract over canonical requests and outcomes. |
 | `screeninglab.screening.reference` | Snapshot-bound exhaustive reference engine; depends on canonical domain, prepared values and shared normalization only. |
+| `screeninglab.lab.execution` | Sequential random-access workload runner, outcome summaries, semantic comparator and separate synthetic identity pair metrics. |
+| `screeninglab.lab.fixtures` | Portable canonical JSON fixture mapping, transactional export and isolated recompile/verification. |
 
 `domain.identity` is shared vocabulary. `domain.input` may refer to a policy reference; `domain.policy` may refer to roles and dataset identities. `domain.outcome` composes the attribution and evidence values from the domain packages. The screening contract depends on canonical input, outcome and snapshot identity. No domain package depends on the engine contract or an engine implementation, and no engine-specific representation is exposed by the contract.
 
-No package is created solely as a placeholder. The implementation uses ordinary Java records, enums and standard immutable collection views without runtime dependencies.
+No package is created solely as a placeholder. The kernel uses ordinary Java records, enums and standard immutable collection views. The laboratory fixture package uses Jackson Core's streaming API for JSON only; Maven Shade packages that one runtime dependency into the standalone executable JAR.
 
 ## Representations
 
@@ -57,7 +59,9 @@ This model reports screening conclusions only. It does not decide whether a paym
 
 ## Interchangeability and differential verification
 
-The engine contract accepts and returns canonical domain values, so implementations can be substituted without changing request semantics. The exhaustive reference engine is the correctness baseline against which future indexed engines may be checked on decisions and mandatory evidence. This milestone makes no performance claim and adds no second engine, benchmark or differential harness.
+The engine contract accepts and returns canonical domain values, so implementations can be substituted without changing request semantics. The exhaustive reference engine is the correctness baseline against which future indexed engines may be checked on decisions and mandatory evidence. The sequential lab harness streams bounded ordinal ranges, records deterministic run attribution and compares complete portable outcomes. Expected fixtures are handcrafted independently or explicitly marked reference-generated; engine-specific identity is reported separately. Synthetic identity truth remains outside the engine call and contributes only separately labelled pair-level run metrics for completed outcomes. The harness does not measure time, throughput, latency, CPU, allocation or memory and adds no second engine.
+
+The JSON bundle contract and conformance vectors are defined in `docs/architecture/conformance-fixtures.md`. Fixture verification recompiles canonical datasets and policies, checks the semantic snapshot fingerprint, then verifies one case at a time. The verifier creates an isolated snapshot and engine and does not mutate active laboratory state.
 
 ## Future snapshot activation semantics
 

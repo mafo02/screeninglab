@@ -33,6 +33,12 @@ import screeninglab.domain.outcome.ScreeningFinding;
 import screeninglab.domain.outcome.ScreeningOutcome;
 import screeninglab.domain.outcome.MatchingEvidence;
 import screeninglab.domain.outcome.UnavailableAttribution;
+import screeninglab.lab.execution.RunSummary;
+import screeninglab.lab.execution.SequentialExecutionHarness;
+import screeninglab.lab.fixtures.FixtureMismatch;
+import screeninglab.lab.fixtures.FixtureVerificationSummary;
+import screeninglab.lab.fixtures.PortableFixtureExporter;
+import screeninglab.lab.fixtures.PortableFixtureVerifier;
 
 /** Command semantics shared by the REPL and headless CLI. */
 public final class LaboratoryCommands {
@@ -100,6 +106,13 @@ public final class LaboratoryCommands {
             if (!session.snapshotReady()) session.compileSnapshot();
             if (!session.workloadReady()) session.prepareWorkload();
             if (!session.engineReady()) session.prepareEngine();
+        } else if (command.equals("run")) {
+            parseRange(tokens.subList(1, tokens.size()), session.configuration().workload().requestCount(), "run [start count]");
+            prepareExecutionPrerequisites();
+        } else if (command.equals("fixtures") && operation.equals("export")) {
+            if (tokens.size() != 3 && tokens.size() != 5) throw usage("fixtures export <directory> [start count]");
+            parseRange(tokens.subList(3, tokens.size()), session.configuration().workload().requestCount(), "fixtures export <directory> [start count]");
+            prepareExecutionPrerequisites();
         }
     }
 
@@ -121,6 +134,8 @@ public final class LaboratoryCommands {
             case "snapshot" -> snapshot(args, json);
             case "engine" -> engine(args, json);
             case "screen" -> screen(args, json);
+            case "run" -> run(args, json);
+            case "fixtures" -> fixtures(args, json);
             case "quit", "exit" -> {
                 requireCount(args, 0, "quit");
                 yield Result.output("Goodbye.", envelope("quit", "{\"quit\":true}", json), true);
@@ -144,9 +159,12 @@ public final class LaboratoryCommands {
                     + "  snapshot compile|summary|inspect <selector>\n"
                     + "  engine prepare|summary\n"
                     + "  screen <ordinal>              Evaluate one prepared workload request\n"
+                    + "  run [start count]              Sequentially screen and summarize a workload range\n"
+                    + "  fixtures export <dir> [start count]\n"
+                    + "  fixtures verify <dir>         Verify a portable fixture bundle\n"
                     + "  truth inspect <ordinal>       Show separate identity ground truth\n"
                     + "  quit                           Leave the laboratory\n"
-                    + "Ordinals are zero-based. Dataset, workload, snapshot and engine readiness is shown by 'status'.";
+                    + "Ordinals are zero-based; run and export ranges require a positive count. Dataset, workload, snapshot and engine readiness is shown by 'status'.";
         }
         return switch (command) {
             case "status" -> "status: shows active configuration and dataset, workload, snapshot and engine readiness.";
@@ -161,6 +179,8 @@ public final class LaboratoryCommands {
             case "snapshot" -> "snapshot compile; snapshot summary; snapshot inspect <record-ordinal> [or <mode> <record-ordinal> when selection is ambiguous]. Compilation is sequential and bounded.";
             case "engine" -> "engine prepare: bind the reference engine to the current compiled snapshot; engine summary: show engine and snapshot identity.";
             case "screen" -> "screen <ordinal>: evaluate one prepared workload request. Requires dataset, compiled snapshot, workload and engine preparation in the REPL.";
+            case "run" -> "run [start count]: screen a positive-count range sequentially. REPL requires prepared dataset, snapshot, workload and engine.";
+            case "fixtures" -> "fixtures export <directory> [start count]; fixtures verify <directory>. Export refuses an existing destination; verify recompiles without changing active laboratory state.";
             case "help" -> "help [command]: list commands or show help for one command.";
             case "quit", "exit" -> "quit: exit the REPL cleanly.";
             default -> throw new IllegalArgumentException("no help for command: " + command);
@@ -606,6 +626,131 @@ public final class LaboratoryCommands {
         return human.toString().stripTrailing();
     }
 
+    private Result run(List<String> args, boolean json) {
+        long[] range = parseRange(args, session.requireWorkload().size(), "run [start count]");
+        RunSummary summary = new SequentialExecutionHarness().execute(session.requireEngine(), session.snapshot(),
+                session.requireWorkload(), range[0], range[1], (ordinal, outcome) -> { });
+        return simple("run", runHuman(summary), runJson(summary), json);
+    }
+
+    private Result fixtures(List<String> args, boolean json) throws IOException {
+        if (args.isEmpty()) throw usage("fixtures export <directory> [start count] | verify <directory>");
+        return switch (args.getFirst().toLowerCase(java.util.Locale.ROOT)) {
+            case "export" -> {
+                if (args.size() != 2 && args.size() != 4) throw usage("fixtures export <directory> [start count]");
+                long[] range = parseRange(args.subList(2, args.size()), session.requireWorkload().size(),
+                        "fixtures export <directory> [start count]");
+                new PortableFixtureExporter().export(Path.of(args.get(1)), session.requireEngine(), session.snapshot(),
+                        session.requireWorkload(), range[0], range[1]);
+                String data = "{\"directory\":" + quote(Path.of(args.get(1)).toAbsolutePath().normalize().toString())
+                        + ",\"startOrdinal\":" + range[0] + ",\"caseCount\":" + range[1] + ",\"published\":true}";
+                yield simple("fixtures export", "Published " + range[1] + " fixture cases for ordinals "
+                        + range[0] + " through " + (range[0] + range[1] - 1) + " to " + args.get(1) + ".", data, json);
+            }
+            case "verify" -> {
+                requireCount(args.subList(1, args.size()), 1, "fixtures verify <directory>");
+                FixtureVerificationSummary summary = new PortableFixtureVerifier().verify(Path.of(args.get(1)));
+                yield Result.output(verificationHuman(summary), envelope("fixtures verify", verificationJson(summary), json),
+                        false, summary.successful() ? 0 : 1);
+            }
+            default -> throw new IllegalArgumentException("unknown fixtures operation: " + args.getFirst());
+        };
+    }
+
+    private void prepareExecutionPrerequisites() {
+        if (!session.datasetReady()) session.generateDataset();
+        if (!session.snapshotReady()) session.compileSnapshot();
+        if (!session.workloadReady()) session.prepareWorkload();
+        if (!session.engineReady()) session.prepareEngine();
+    }
+
+    private static long[] parseRange(List<String> args, long workloadSize, String usage) {
+        if (args.size() != 0 && args.size() != 2) throw usage(usage);
+        long start = args.isEmpty() ? 0 : parseLong(args.get(0), "start ordinal");
+        long count = args.isEmpty() ? workloadSize : parseLong(args.get(1), "count");
+        if (start < 0) throw new IllegalArgumentException("start ordinal must be zero or greater");
+        if (count <= 0) throw new IllegalArgumentException("count must be positive");
+        long end;
+        try { end = Math.addExact(start, count); }
+        catch (ArithmeticException exception) { throw new IllegalArgumentException("ordinal range overflows", exception); }
+        if (end > workloadSize) throw new IndexOutOfBoundsException("request range [" + start + ", " + end
+                + ") exceeds workload size " + workloadSize);
+        return new long[] { start, count };
+    }
+
+    private static String runHuman(RunSummary r) {
+        return "Run " + (r.runComplete() ? "COMPLETE" : "ABORTED") + " for ordinals " + r.startOrdinal() + ".."
+                + (r.startOrdinal() + r.requestedCount() - 1) + "\nEngine: " + r.engineIdentity()
+                + "\nSnapshot: " + r.snapshot().snapshotId() + ":" + r.snapshot().version() + " (" + r.semanticFingerprint() + ")"
+                + "\nPolicy: " + r.policy().policyId() + ":" + r.policy().version()
+                + "\nWorkload configuration fingerprint: " + r.workloadConfigurationFingerprint()
+                + "\nAttempted: " + r.attemptedCount() + "; completed outcomes: " + r.completedCount()
+                + "\nStatuses: " + r.statuses() + "\nDecisions: " + r.decisions()
+                + "\nSynthetic identity metrics: " + identityMetricsHuman(r.identityMetrics());
+    }
+
+    private static String identityMetricsHuman(screeninglab.lab.execution.SyntheticIdentityMetrics m) {
+        if (!m.available()) return "unavailable (" + m.unavailableReason() + ")";
+        return "eligible pairs=" + m.eligiblePairs() + ", expected positives=" + m.expectedPositivePairs()
+                + ", observed findings=" + m.observedPositivePairs() + ", TP=" + m.truePositives()
+                + ", FP=" + m.falsePositives() + ", FN=" + m.falseNegatives() + ", TN=" + m.trueNegatives()
+                + ", precision=" + m.precision() + ", recall=" + m.recall()
+                + "; excluded incomplete/rejected/failed=" + m.excludedIncomplete() + "/"
+                + m.excludedRejected() + "/" + m.excludedFailed();
+    }
+
+    private static String runJson(RunSummary r) {
+        return "{\"runComplete\":" + r.runComplete() + ",\"attribution\":{\"engineIdentity\":" + quote(r.engineIdentity())
+                + ",\"snapshotId\":" + quote(r.snapshot().snapshotId()) + ",\"snapshotVersion\":" + quote(r.snapshot().version())
+                + ",\"semanticFingerprint\":" + quote(r.semanticFingerprint()) + ",\"policyId\":" + quote(r.policy().policyId())
+                + ",\"policyVersion\":" + quote(r.policy().version()) + ",\"workloadConfigurationFingerprint\":"
+                + quote(r.workloadConfigurationFingerprint()) + ",\"startOrdinal\":" + r.startOrdinal() + ",\"requestedCount\":"
+                + r.requestedCount() + "},\"attemptedCount\":" + r.attemptedCount() + ",\"completedCount\":" + r.completedCount()
+                + ",\"statuses\":" + enumCounts(r.statuses()) + ",\"decisions\":" + enumCounts(r.decisions())
+                + ",\"syntheticIdentityMetrics\":" + metricsJson(r.identityMetrics()) + "}";
+    }
+
+    private static String metricsJson(screeninglab.lab.execution.SyntheticIdentityMetrics m) {
+        if (!m.available()) return "{\"available\":false,\"reason\":" + quote(m.unavailableReason()) + "}";
+        return "{\"available\":true,\"eligiblePairs\":" + m.eligiblePairs() + ",\"expectedPositivePairs\":"
+                + m.expectedPositivePairs() + ",\"observedPositivePairs\":" + m.observedPositivePairs()
+                + ",\"truePositives\":" + m.truePositives() + ",\"falsePositives\":" + m.falsePositives()
+                + ",\"falseNegatives\":" + m.falseNegatives() + ",\"trueNegatives\":" + m.trueNegatives()
+                + ",\"precision\":" + quote(m.precision()) + ",\"recall\":" + quote(m.recall())
+                + ",\"excludedIncomplete\":" + m.excludedIncomplete() + ",\"excludedRejected\":"
+                + m.excludedRejected() + ",\"excludedFailed\":" + m.excludedFailed() + "}";
+    }
+
+    private static String enumCounts(Map<? extends Enum<?>, Long> values) {
+        return "{" + values.entrySet().stream().map(e -> quote(e.getKey().name()) + ":" + e.getValue())
+                .collect(java.util.stream.Collectors.joining(",")) + "}";
+    }
+
+    private static String verificationHuman(FixtureVerificationSummary s) {
+        StringBuilder text = new StringBuilder("Fixture verification ").append(s.successful() ? "PASSED" : "FAILED")
+                .append("\nCases verified: ").append(s.casesVerified()).append("; mismatches: ").append(s.mismatchCount())
+                .append("; engine attribution differences (informational): ").append(s.engineAttributionDifferences())
+                .append("\nExpected origins: handcrafted=").append(s.handcraftedCases())
+                .append(", reference-generated=").append(s.referenceGeneratedCases());
+        for (FixtureMismatch mismatch : s.mismatchExamples()) text.append("\nMismatch at ordinal ").append(mismatch.ordinal())
+                .append(' ').append(mismatch.fieldPath()).append(": expected ").append(mismatch.expectedValue())
+                .append("; actual ").append(mismatch.actualValue());
+        return text.toString();
+    }
+
+    private static String verificationJson(FixtureVerificationSummary s) {
+        String examples = s.mismatchExamples().stream().map(m -> "{\"ordinal\":" + m.ordinal()
+                + ",\"fieldPath\":" + quote(m.fieldPath()) + ",\"expected\":" + quote(m.expectedValue())
+                + ",\"actual\":" + quote(m.actualValue()) + ",\"expectedEngine\":" + nullableQuote(m.expectedEngine())
+                + ",\"actualEngine\":" + nullableQuote(m.actualEngine()) + "}").collect(java.util.stream.Collectors.joining(","));
+        return "{\"successful\":" + s.successful() + ",\"casesVerified\":" + s.casesVerified()
+                + ",\"mismatchCount\":" + s.mismatchCount() + ",\"engineAttributionDifferences\":"
+                + s.engineAttributionDifferences() + ",\"handcraftedCases\":" + s.handcraftedCases()
+                + ",\"referenceGeneratedCases\":" + s.referenceGeneratedCases() + ",\"mismatchExamples\":[" + examples + "]}";
+    }
+
+    private static String nullableQuote(String value) { return value == null ? "null" : quote(value); }
+
     private static <E extends Enum<E>> E enumToken(Class<E> type, String value, String name) {
         try { return Enum.valueOf(type, value.toUpperCase(java.util.Locale.ROOT)); }
         catch (IllegalArgumentException exception) { throw new IllegalArgumentException("unsupported " + name + ": " + value); }
@@ -765,9 +910,13 @@ public final class LaboratoryCommands {
         return new IllegalArgumentException("usage: " + usage);
     }
 
-    public record Result(String human, String json, boolean quit) {
+    public record Result(String human, String json, boolean quit, int exitCode) {
+        public Result(String human, String json, boolean quit) { this(human, json, quit, 0); }
         public static Result output(String human, String json, boolean quit) {
-            return new Result(human, json, quit);
+            return new Result(human, json, quit, 0);
+        }
+        public static Result output(String human, String json, boolean quit, int exitCode) {
+            return new Result(human, json, quit, exitCode);
         }
         public String rendered(boolean asJson) { return asJson ? json : human; }
     }
