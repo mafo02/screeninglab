@@ -31,12 +31,11 @@ class ScreeningProfileTest {
     }
 
     @Test
-    void requiresSelections() {
-        assertThrows(IllegalArgumentException.class, () -> new ScreeningProfile(
-                new PolicyReference("p", "1"), Set.of(), List.of(new DatasetIdentity("d", "1")),
-                Set.of(MatchingStrategy.EXACT_NAME)));
-        assertThrows(IllegalArgumentException.class, () -> new ScreeningProfile(
-                new PolicyReference("p", "1"), Set.of(new SubjectRole("debtor")), List.of(),
-                Set.of(MatchingStrategy.EXACT_NAME)));
+    void retainsInvalidSelectionForCompilerDiagnostics() {
+        ScreeningProfile empty = new ScreeningProfile(new PolicyReference("p", "1"), Set.of(), Set.of(),
+                List.of(), Set.of(), screeninglab.normalization.NormalizationMode.IDENTITY);
+        assertEquals(Set.of(), empty.applicableRoles());
+        assertEquals(List.of(), empty.datasets());
+        assertEquals(Set.of(), empty.strategies());
     }
 }

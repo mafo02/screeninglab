@@ -16,8 +16,49 @@ class LaboratorySessionTest {
         assertEquals(1_000, session.population().size());
         assertEquals(100, session.configuration().dataset().recordCount());
         assertEquals(100, session.configuration().workload().requestCount());
+        var roles = session.configuration().policies().get(0).applicableRoles();
+        for (int i = 0; i < screeninglab.lab.workload.RequestProfile.STRESS.subjectCount(); i++)
+            assertTrue(roles.contains(screeninglab.lab.workload.RequestProfile.STRESS.roleAt(i)));
         assertFalse(session.datasetReady());
         assertFalse(session.workloadReady());
+        assertFalse(session.snapshotReady());
+    }
+
+    @Test
+    void compilationPublishesImmutableSnapshotAndWorkloadOnlyEditsRetainIt() {
+        LaboratorySession session = new LaboratorySession();
+        session.generateDataset();
+        var snapshot = session.compileSnapshot();
+        assertTrue(session.snapshotReady());
+        assertEquals(2, snapshot.policies().size());
+        assertEquals(600, snapshot.preparedNameCount());
+        session.setConfiguration(session.configuration().withValue("workload.seed", "987"));
+        assertTrue(session.snapshotReady());
+        assertEquals(snapshot, session.snapshot());
+        session.setConfiguration(session.configuration().withValue("snapshot.id", "renamed"));
+        assertFalse(session.snapshotReady());
+    }
+
+    @Test
+    void policyChangesInvalidateOnlySnapshotAndValidationDoesNotPublish() {
+        LaboratorySession session = new LaboratorySession();
+        session.generateDataset();
+        session.prepareWorkload();
+        session.validatePolicies();
+        assertFalse(session.snapshotReady());
+        session.compileSnapshot();
+        LaboratoryConfiguration current = session.configuration();
+        var first = current.policies().get(0);
+        var changed = new screeninglab.domain.policy.ScreeningProfile(first.identity(), first.applicableRoles(),
+                first.requiredRoles(), first.datasets(), first.strategies(),
+                screeninglab.normalization.NormalizationMode.IDENTITY);
+        var policies = new java.util.ArrayList<>(current.policies());
+        policies.set(0, changed);
+        session.setConfiguration(new LaboratoryConfiguration(current.vocabularyVersion(), current.population(),
+                current.dataset(), current.workload(), current.snapshotId(), policies));
+        assertTrue(session.datasetReady());
+        assertTrue(session.workloadReady());
+        assertFalse(session.snapshotReady());
     }
 
     @Test

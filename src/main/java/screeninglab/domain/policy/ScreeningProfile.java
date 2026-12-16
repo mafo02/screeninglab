@@ -10,27 +10,28 @@ import java.util.Collections;
 import screeninglab.domain.identity.SubjectRole;
 import screeninglab.domain.input.PolicyReference;
 import screeninglab.domain.sanctions.DatasetIdentity;
+import screeninglab.normalization.NormalizationMode;
 
 /** Versioned, data-only selection of roles, datasets and supported strategies. */
 public record ScreeningProfile(
         PolicyReference identity,
         Set<SubjectRole> applicableRoles,
+        Set<SubjectRole> requiredRoles,
         List<DatasetIdentity> datasets,
-        Set<MatchingStrategy> strategies) {
+        Set<MatchingStrategy> strategies,
+        NormalizationMode normalizationMode) {
     public ScreeningProfile {
         Objects.requireNonNull(identity, "identity");
         applicableRoles = immutableRoles(applicableRoles);
+        requiredRoles = immutableRoles(requiredRoles);
         datasets = List.copyOf(Objects.requireNonNull(datasets, "datasets"));
         strategies = Collections.unmodifiableSet(new TreeSet<>(Objects.requireNonNull(strategies, "strategies")));
-        if (applicableRoles.isEmpty()) {
-            throw new IllegalArgumentException("applicableRoles must not be empty");
-        }
-        if (datasets.isEmpty()) {
-            throw new IllegalArgumentException("datasets must not be empty");
-        }
-        if (strategies.isEmpty()) {
-            throw new IllegalArgumentException("strategies must not be empty");
-        }
+        Objects.requireNonNull(normalizationMode, "normalizationMode");
+    }
+
+    public ScreeningProfile(PolicyReference identity, Set<SubjectRole> applicableRoles,
+            List<DatasetIdentity> datasets, Set<MatchingStrategy> strategies) {
+        this(identity, applicableRoles, Set.of(), datasets, strategies, NormalizationMode.IDENTITY);
     }
 
     private static Set<SubjectRole> immutableRoles(Collection<SubjectRole> roles) {

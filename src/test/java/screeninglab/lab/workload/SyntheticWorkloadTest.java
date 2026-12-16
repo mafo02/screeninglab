@@ -33,7 +33,7 @@ import screeninglab.domain.sanctions.ListedEntity;
 import screeninglab.domain.sanctions.SanctionsDataset;
 import screeninglab.domain.sanctions.SourceIdentity;
 import screeninglab.lab.synthetic.GenerationFixtures;
-import screeninglab.lab.synthetic.FingerprintWriter;
+import screeninglab.fingerprint.FingerprintWriter;
 import screeninglab.lab.synthetic.population.SyntheticIdentityId;
 import screeninglab.lab.synthetic.population.PopulationConfiguration;
 import screeninglab.lab.synthetic.population.SyntheticPopulation;

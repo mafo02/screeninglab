@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import screeninglab.lab.synthetic.FingerprintWriter;
+import screeninglab.fingerprint.FingerprintWriter;
 
 /** Immutable, versioned UTF-8 vocabulary used by the virtual population. */
 public record NameVocabulary(

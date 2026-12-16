@@ -41,6 +41,13 @@ class LaboratoryReplTest {
                 "dataset generate",
                 "dataset summary",
                 "dataset inspect 0",
+                "policy list",
+                "policy validate",
+                "normalize NFC_LOWER_ROOT \"Straße\"",
+                "compare NFC_LOWER_ROOT \"Straße\" STRASSE",
+                "snapshot compile",
+                "snapshot summary",
+                "snapshot inspect NFC_LOWER_ROOT 0",
                 "workload prepare",
                 "workload summary",
                 "workload inspect 99",
@@ -68,6 +75,11 @@ class LaboratoryReplTest {
         assertEquals(0, status);
         assertTrue(output.contains("Dataset lab-dataset v1"));
         assertTrue(output.contains("Record 0"));
+        assertTrue(output.contains("synthetic-policy:1"));
+        assertTrue(output.contains("Policies valid"));
+        assertTrue(output.contains("Comparison: different"));
+        assertTrue(output.contains("Snapshot lab-snapshot:"));
+        assertTrue(output.contains("Prepared record 0"));
         assertTrue(output.contains("Workload lab-workload: 100 requests"));
         assertTrue(output.contains("Request 99"));
         assertTrue(output.contains("Truth for request"));

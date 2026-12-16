@@ -13,7 +13,8 @@ import screeninglab.domain.sanctions.SanctionsDataset;
 import screeninglab.domain.sanctions.SourceIdentity;
 import screeninglab.lab.synthetic.DeterministicPermutation;
 import screeninglab.lab.synthetic.DeterministicValues;
-import screeninglab.lab.synthetic.FingerprintWriter;
+import screeninglab.fingerprint.FingerprintWriter;
+import screeninglab.fingerprint.CanonicalSanctionsFingerprint;
 import screeninglab.lab.synthetic.population.SyntheticIdentityId;
 import screeninglab.lab.synthetic.population.SyntheticPopulation;
 
@@ -133,25 +134,6 @@ public final class SyntheticSanctionsGenerator {
 
     /** Logical dataset identity/version is intentionally excluded from canonical content. */
     public static String contentFingerprint(SanctionsDataset dataset) {
-        FingerprintWriter writer = new FingerprintWriter()
-                .putString("screeninglab-canonical-sanctions-content-v1")
-                .putInt(dataset.entities().size());
-        for (ListedEntity entity : dataset.entities()) {
-            writer.putString(entity.identity().authority())
-                    .putString(entity.identity().source())
-                    .putString(entity.identity().recordId())
-                    .putInt(entity.names().size());
-            for (IdentityName name : entity.names()) {
-                writer.putString(name.value())
-                        .putString(name.provenance().source())
-                        .putString(name.provenance().recordReference())
-                        .putString(name.provenance().attributeReference());
-            }
-            writer.putInt(entity.designations().size());
-            for (Designation designation : entity.designations()) {
-                writer.putString(designation.programme()).putString(designation.value());
-            }
-        }
-        return writer.finishHex();
+        return CanonicalSanctionsFingerprint.contentFingerprint(dataset);
     }
 }

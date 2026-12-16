@@ -37,6 +37,20 @@ class LaboratoryConfigFileTest {
     }
 
     @Test
+    void versionOneConfigurationMigratesToDocumentedDefaultPolicies() throws IOException {
+        java.util.TreeMap<String, String> old = new java.util.TreeMap<>(LaboratoryConfigFile.values(LaboratoryConfiguration.defaults()));
+        old.keySet().removeIf(key -> key.startsWith("policy.") || key.equals("snapshot.id"));
+        old.put("schema.version", "1");
+        Path file = directory.resolve("v1.properties");
+        Files.writeString(file, old.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue())
+                .collect(java.util.stream.Collectors.joining("\n")));
+        LaboratoryConfiguration migrated = LaboratoryConfigFile.read(file);
+        assertEquals("lab-snapshot", migrated.snapshotId());
+        assertEquals(2, migrated.policies().size());
+        assertEquals("NFC_LOWER_ROOT", migrated.policies().get(0).normalizationMode().name());
+    }
+
+    @Test
     void defaultSaveNeverOverwritesWithoutExplicitForce() throws IOException {
         Path file = directory.resolve("lab.properties");
         LaboratoryConfigFile.write(file, LaboratoryConfiguration.defaults(), false);

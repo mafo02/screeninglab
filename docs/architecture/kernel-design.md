@@ -16,6 +16,10 @@ The Maven project remains one module. Packages express responsibilities and depe
 | `screeninglab.domain.policy` | Versioned profile data, role and dataset selection, and supported strategy identifiers. |
 | `screeninglab.domain.outcome` | Execution status, screening decision, findings, mandatory evidence and evaluation attribution. |
 | `screeninglab.domain.snapshot` | Logical snapshot identity used for attribution. |
+| `screeninglab.normalization` | Pure, versioned name comparison transformations, independent of control and laboratory code. |
+| `screeninglab.prepared` | Deeply immutable prepared names, records, datasets, compiled policies, snapshots and manifests. Depends only on canonical domain values and normalization identifiers. |
+| `screeninglab.control.compilation` | Sequential validation and compilation of canonical datasets and versioned profiles. Does not depend on screening or laboratory packages. |
+| `screeninglab.fingerprint` | Versioned SHA-256 field encoding and canonical sanctions content encodings shared by control and the laboratory. |
 | `screeninglab.screening` | Synchronous engine contract over canonical requests and outcomes. |
 
 `domain.identity` is shared vocabulary. `domain.input` may refer to a policy reference; `domain.policy` may refer to roles and dataset identities. `domain.outcome` composes the attribution and evidence values from the domain packages. The screening contract depends on canonical input, outcome and snapshot identity. No domain package depends on the engine contract or an engine implementation, and no engine-specific representation is exposed by the contract.
@@ -26,7 +30,13 @@ No package is created solely as a placeholder. The implementation uses ordinary 
 
 Canonical values preserve source assertions and their provenance. A name value is validated but never trimmed, case-folded, transliterated or otherwise normalised. Source authority, source and record identifiers remain a composite source identity; equal names do not merge records across sources.
 
-Prepared representations will be derived from canonical intelligence and validated policy outside the request path. Engine-specific representations may later be built from prepared state, but their format and optimisation remain implementation details. Neither representation is introduced here because M1.1 does not implement compilation or an engine.
+Canonical values preserve source assertions and provenance. M1.3 adds prepared names that pair each original `IdentityName` with a comparison value; prepared entities retain the original `ListedEntity` and source order. A prepared dataset is specific to one normalization mode. Policies share a prepared dataset instance when they select the same canonical dataset and mode. No source records are merged, and no global cache or engine-specific index is maintained.
+
+`IDENTITY:1` returns the input Java string unchanged. `NFC_LOWER_ROOT:1` applies NFC, lowercase with `Locale.ROOT`, then NFC again. It performs no trimming, whitespace or punctuation changes, accent removal, transliteration, token reordering or full Unicode case folding. Original values and provenance remain canonical and unchanged. The Java runtime version is recorded because Unicode behavior is runtime-dependent.
+
+Compilation validates identities, references, roles, strategies, selected names and cross-dataset source overlap before preparing collections. It is sequential and stateless. The initial limits are 16 policies and 2,000,000 aggregate prepared-name entries across distinct dataset/mode pairs; these are entry-count limits, not heap guarantees. Only a complete validated snapshot is returned. The laboratory publishes it after compilation succeeds.
+
+Fingerprints use SHA-256 with a domain/version string and ordered length-prefixed UTF-8 strings plus fixed-width big-endian integers and booleans. Canonical record and name lists retain source order; role and strategy sets sort by stable identifiers. Dataset fingerprints include dataset identity, every source identity, original name and provenance, and designations. Policy fingerprints include identity, roles, dataset selections, matching strategy and normalization semantics. The semantic snapshot fingerprint includes these values and prepared comparison strings, excluding logical snapshot identity, compiler/runtime version and operational timing. The existing M1.2 synthetic-content fingerprint keeps its original encoding and identity-exclusion boundary.
 
 ## Functional core and imperative shell
 
@@ -42,7 +52,7 @@ When engine implementations are introduced, independent requests must be safe to
 
 Execution status is distinct from screening decision. Completed outcomes have a determined decision and complete request, context, policy, snapshot and engine attribution. Incomplete outcomes are undetermined but may retain positive findings with evidence. Failed and rejected outcomes are undetermined. Rejection uses an explicit unavailable-attribution value because no evaluation was admitted; it cannot be confused with missing attribution on a completed evaluation. Findings require at least one attributable name comparison observation.
 
-This model reports screening conclusions only. It does not decide whether a payment proceeds, is held or is rejected.
+This model reports screening conclusions only. It does not decide whether a payment proceeds, is held or is rejected. M1.3 does not evaluate requests; required-role and matching semantics are defined for M1.4 only.
 
 ## Interchangeability and differential verification
 

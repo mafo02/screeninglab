@@ -1,5 +1,7 @@
 package screeninglab.lab.synthetic;
 
+import screeninglab.fingerprint.FingerprintWriter;
+
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;

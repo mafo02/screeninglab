@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import screeninglab.domain.identity.SubjectType;
 import screeninglab.lab.synthetic.DeterministicValues;
-import screeninglab.lab.synthetic.FingerprintWriter;
+import screeninglab.fingerprint.FingerprintWriter;
 
 /** Deterministic random-access virtual population; identities are generated on demand. */
 public final class SyntheticPopulation {

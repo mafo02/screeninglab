@@ -20,6 +20,12 @@ import screeninglab.lab.workload.RequestTruth;
 import screeninglab.lab.workload.Scenario;
 import screeninglab.lab.workload.SubjectTruth;
 import screeninglab.lab.workload.SyntheticWorkload;
+import screeninglab.domain.policy.ScreeningProfile;
+import screeninglab.normalization.NormalizationMode;
+import screeninglab.prepared.CompiledSnapshot;
+import screeninglab.prepared.CompiledPolicy;
+import screeninglab.prepared.PreparedDataset;
+import screeninglab.prepared.PreparedEntity;
 
 /** Command semantics shared by the REPL and headless CLI. */
 public final class LaboratoryCommands {
@@ -62,6 +68,18 @@ public final class LaboratoryCommands {
             }
             if (!session.datasetReady()) session.generateDataset();
             if (!session.workloadReady()) session.prepareWorkload();
+        } else if (command.equals("snapshot") && operation.equals("inspect")) {
+            if (tokens.size() != 3 && tokens.size() != 4) throw usage("snapshot inspect <record-ordinal> | <mode> <record-ordinal>");
+            if (tokens.size() == 4) enumToken(NormalizationMode.class, tokens.get(2), "normalization mode");
+            int ordinal = parseInt(tokens.get(tokens.size() - 1), "record ordinal");
+            if (ordinal < 0 || ordinal >= session.configuration().dataset().recordCount())
+                throw new IndexOutOfBoundsException("record ordinal out of range: " + ordinal);
+            if (!session.datasetReady()) session.generateDataset();
+            if (!session.snapshotReady()) session.compileSnapshot();
+        } else if ((command.equals("snapshot") && (operation.equals("compile") || operation.equals("summary")))
+                || (command.equals("policy") && operation.equals("validate"))) {
+            if (!session.datasetReady()) session.generateDataset();
+            if (command.equals("snapshot") && operation.equals("summary") && !session.snapshotReady()) session.compileSnapshot();
         }
     }
 
@@ -77,6 +95,10 @@ public final class LaboratoryCommands {
             case "dataset" -> dataset(args, json);
             case "workload" -> workload(args, json);
             case "truth" -> truth(args, json);
+            case "policy" -> policy(args, json);
+            case "normalize" -> normalize(args, json);
+            case "compare" -> compare(args, json);
+            case "snapshot" -> snapshot(args, json);
             case "quit", "exit" -> {
                 requireCount(args, 0, "quit");
                 yield Result.output("Goodbye.", envelope("quit", "{\"quit\":true}", json), true);
@@ -94,6 +116,10 @@ public final class LaboratoryCommands {
                     + "  population inspect <ordinal>  Generate one population identity\n"
                     + "  dataset generate|summary|inspect <ordinal>\n"
                     + "  workload prepare|summary|inspect <ordinal>|fingerprint\n"
+                    + "  policy list|show <id> [version]|validate\n"
+                    + "  normalize <mode> <name>       Show a comparison value\n"
+                    + "  compare <mode> <a> <b>        Compare normalized values\n"
+                    + "  snapshot compile|summary|inspect <selector>\n"
                     + "  truth inspect <ordinal>       Show separate identity ground truth\n"
                     + "  quit                           Leave the laboratory\n"
                     + "Ordinals are zero-based. Dataset and workload readiness is shown by 'status'.";
@@ -105,6 +131,10 @@ public final class LaboratoryCommands {
             case "dataset" -> "dataset generate; dataset summary; dataset inspect <ordinal>. Generation replaces the active dataset and clears prepared workload state.";
             case "workload" -> "workload prepare; workload summary; workload inspect <ordinal>; workload fingerprint. Fingerprinting streams the full workload only when explicitly requested.";
             case "truth" -> "truth inspect <ordinal>: shows synthetic identity and source-record associations separately from canonical request inspection.";
+            case "policy" -> "policy list; policy show <id> [version]; policy validate (against the active or generated dataset).";
+            case "normalize" -> "normalize <IDENTITY|NFC_LOWER_ROOT> <name>: show the original and comparison value.";
+            case "compare" -> "compare <IDENTITY|NFC_LOWER_ROOT> <a> <b>: compare normalized Java strings.";
+            case "snapshot" -> "snapshot compile; snapshot summary; snapshot inspect <record-ordinal> [or <mode> <record-ordinal> when selection is ambiguous]. Compilation is sequential and bounded.";
             case "help" -> "help [command]: list commands or show help for one command.";
             case "quit", "exit" -> "quit: exit the REPL cleanly.";
             default -> throw new IllegalArgumentException("no help for command: " + command);
@@ -130,6 +160,8 @@ public final class LaboratoryCommands {
                 + ",\"workloadConfiguration\":{\"id\":" + quote(c.workload().workloadId())
                 + ",\"requests\":" + c.workload().requestCount() + ",\"profile\":" + quote(c.workload().profile().name()) + "}"
                 + ",\"workloadReady\":" + session.workloadReady()
+                + ",\"snapshotReady\":" + session.snapshotReady()
+                + ",\"snapshotSemanticFingerprint\":" + (session.snapshotReady() ? quote(session.snapshot().manifest().semanticFingerprint()) : "null")
                 + ",\"preparedRequests\":" + (session.workloadReady() ? session.workload().size() : "null") + "}";
         String human = "Population: " + c.population().populationId() + " ("
                 + (c.population().peopleCount() + (long)c.population().organisationCount()) + " identities)\n"
@@ -139,6 +171,7 @@ public final class LaboratoryCommands {
                 + "Workload configuration: " + c.workload().workloadId() + " (" + c.workload().requestCount()
                 + " requests, " + c.workload().profile() + "); "
                 + (session.workloadReady() ? "prepared" : "not prepared");
+        human += "\nSnapshot: " + (session.snapshotReady() ? "compiled " + session.snapshot().manifest().semanticFingerprint() : "not compiled");
         return Result.output(human, envelope("status", data, json), false);
     }
 
@@ -149,7 +182,7 @@ public final class LaboratoryCommands {
             case "show" -> {
                 requireCount(args.subList(1, args.size()), 0, "config show");
                 Map<String, String> values = LaboratoryConfigFile.values(session.configuration());
-                StringBuilder data = new StringBuilder("{\"schemaVersion\":\"1\",\"values\":{");
+                StringBuilder data = new StringBuilder("{\"schemaVersion\":\"" + LaboratoryConfiguration.SCHEMA_VERSION + "\",\"values\":{");
                 boolean first = true;
                 for (Map.Entry<String, String> entry : new java.util.TreeMap<>(values).entrySet()) {
                     if (!first) data.append(',');
@@ -307,6 +340,152 @@ public final class LaboratoryCommands {
             }
             default -> throw new IllegalArgumentException("unknown workload operation: " + args.get(0));
         };
+    }
+
+    private Result policy(List<String> args, boolean json) {
+        if (args.isEmpty()) throw usage("policy list|show <id> [version]|validate");
+        return switch (args.get(0).toLowerCase(java.util.Locale.ROOT)) {
+            case "list" -> {
+                requireCount(args.subList(1, args.size()), 0, "policy list");
+                String data = "[" + session.configuration().policies().stream().map(p ->
+                        "{\"id\":" + quote(p.identity().policyId()) + ",\"version\":" + quote(p.identity().version())
+                                + ",\"normalizationMode\":" + quote(p.normalizationMode().name()) + "}")
+                        .collect(java.util.stream.Collectors.joining(",")) + "]";
+                String human = session.configuration().policies().stream().map(p -> p.identity().policyId() + ":"
+                        + p.identity().version() + " (" + p.normalizationMode() + ")")
+                        .collect(java.util.stream.Collectors.joining("\n"));
+                yield simple("policy list", human, data, json);
+            }
+            case "show" -> {
+                if (args.size() < 2 || args.size() > 3) throw usage("policy show <id> [version]");
+                List<ScreeningProfile> found = session.configuration().policies().stream()
+                        .filter(p -> p.identity().policyId().equals(args.get(1)))
+                        .filter(p -> args.size() == 2 || p.identity().version().equals(args.get(2))).toList();
+                if (found.isEmpty()) throw new IllegalArgumentException("unknown policy: " + args.get(1));
+                if (found.size() != 1) throw new IllegalArgumentException("ambiguous policy; specify a version");
+                ScreeningProfile p = found.get(0);
+                CompiledPolicyView view = new CompiledPolicyView(p);
+                yield simple("policy show", view.human(), view.json(), json);
+            }
+            case "validate" -> {
+                requireCount(args.subList(1, args.size()), 0, "policy validate");
+                CompiledSnapshot checked = session.validatePolicies();
+                yield simple("policy validate", "Policies valid for the active canonical dataset ("
+                        + checked.manifest().policies().size() + " policies).",
+                        "{\"valid\":true,\"policyCount\":" + checked.manifest().policies().size() + "}", json);
+            }
+            default -> throw new IllegalArgumentException("unknown policy operation: " + args.get(0));
+        };
+    }
+
+    private Result normalize(List<String> args, boolean json) {
+        if (args.size() != 2) throw usage("normalize <mode> <name>");
+        NormalizationMode mode = enumToken(NormalizationMode.class, args.get(0), "normalization mode");
+        String value = mode.normalize(args.get(1));
+        return simple("normalize", "Mode: " + mode + "; original: " + args.get(1) + "; comparison: " + value,
+                "{\"mode\":" + quote(mode.name()) + ",\"version\":" + quote(mode.version())
+                        + ",\"original\":" + quote(args.get(1)) + ",\"comparison\":" + quote(value) + "}", json);
+    }
+
+    private Result compare(List<String> args, boolean json) {
+        if (args.size() != 3) throw usage("compare <mode> <a> <b>");
+        NormalizationMode mode = enumToken(NormalizationMode.class, args.get(0), "normalization mode");
+        String a = mode.normalize(args.get(1));
+        String b = mode.normalize(args.get(2));
+        boolean equal = a.equals(b);
+        return simple("compare", "Comparison: " + (equal ? "equal" : "different") + " (" + mode + ")",
+                "{\"mode\":" + quote(mode.name()) + ",\"left\":" + quote(a) + ",\"right\":"
+                        + quote(b) + ",\"equal\":" + equal + "}", json);
+    }
+
+    private Result snapshot(List<String> args, boolean json) {
+        if (args.isEmpty()) throw usage("snapshot compile|summary|inspect <mode> <record-ordinal>");
+        return switch (args.get(0).toLowerCase(java.util.Locale.ROOT)) {
+            case "compile" -> {
+                requireCount(args.subList(1, args.size()), 0, "snapshot compile");
+                CompiledSnapshot compiled = session.compileSnapshot();
+                yield snapshotResult("snapshot compile", compiled, json);
+            }
+            case "summary" -> {
+                requireCount(args.subList(1, args.size()), 0, "snapshot summary");
+                if (!session.snapshotReady()) throw new IllegalStateException("no compiled snapshot; run 'snapshot compile' first");
+                yield snapshotResult("snapshot summary", session.snapshot(), json);
+            }
+            case "inspect" -> {
+                if (args.size() != 2 && args.size() != 3) throw usage("snapshot inspect <record-ordinal> | <mode> <record-ordinal>");
+                if (!session.snapshotReady()) throw new IllegalStateException("no compiled snapshot; run 'snapshot compile' first");
+                NormalizationMode mode = args.size() == 3 ? enumToken(NormalizationMode.class, args.get(1), "normalization mode") : null;
+                int ordinal = parseInt(args.get(args.size() - 1), "record ordinal");
+                List<PreparedDataset> matches = session.snapshot().datasets().stream()
+                        .filter(d -> mode == null || d.normalizationMode() == mode).toList();
+                if (matches.size() != 1) throw new IllegalArgumentException("dataset selection is ambiguous; specify a normalization mode");
+                PreparedDataset dataset = matches.get(0);
+                if (ordinal < 0 || ordinal >= dataset.entities().size()) throw new IndexOutOfBoundsException("record ordinal out of range: " + ordinal);
+                PreparedEntity entity = dataset.entities().get(ordinal);
+                String names = entity.names().stream().map(n -> "{\"original\":" + quote(n.original().value())
+                        + ",\"comparison\":" + quote(n.comparisonValue()) + ",\"source\":"
+                        + quote(n.original().provenance().source()) + ",\"recordReference\":"
+                        + quote(n.original().provenance().recordReference()) + ",\"attributeReference\":"
+                        + quote(n.original().provenance().attributeReference()) + "}").collect(java.util.stream.Collectors.joining(","));
+                String data = "{\"datasetId\":" + quote(dataset.identity().datasetId()) + ",\"datasetVersion\":"
+                        + quote(dataset.identity().version()) + ",\"mode\":" + quote(mode.name()) + ",\"ordinal\":"
+                        + ordinal + ",\"sourceIdentity\":" + sourceIdentity(entity.original().identity()) + ",\"names\":[" + names + "]}";
+                yield simple("snapshot inspect", "Prepared record " + ordinal + " in " + dataset.identity() + " (" + mode + ")\n"
+                        + entity.names().stream().map(n -> n.original().value() + " => " + n.comparisonValue())
+                                .collect(java.util.stream.Collectors.joining("\n")), data, json);
+            }
+            default -> throw new IllegalArgumentException("unknown snapshot operation: " + args.get(0));
+        };
+    }
+
+    private Result snapshotResult(String command, CompiledSnapshot snapshot, boolean json) {
+        var m = snapshot.manifest();
+        List<String> modes = snapshot.datasets().stream().map(d -> d.normalizationMode().name()).distinct().sorted().toList();
+        int selections = snapshot.policies().values().stream().mapToInt(p -> p.datasets().size()).sum();
+        int sharedReferences = Math.max(0, selections - snapshot.datasets().size());
+        String datasetManifest = m.datasets().stream().map(d -> "{\"datasetId\":" + quote(d.datasetId())
+                + ",\"version\":" + quote(d.version()) + ",\"contentFingerprint\":" + quote(d.contentFingerprint())
+                + ",\"normalizationMode\":" + quote(d.normalizationMode()) + ",\"normalizationVersion\":"
+                + quote(d.normalizationVersion()) + "}").collect(java.util.stream.Collectors.joining(","));
+        String policyManifest = m.policies().stream().map(p -> "{\"policyId\":" + quote(p.policyId())
+                + ",\"version\":" + quote(p.version()) + ",\"contentFingerprint\":" + quote(p.contentFingerprint())
+                + ",\"matchingStrategies\":" + strings(p.matchingStrategies())
+                + ",\"matchingSemanticsVersion\":" + quote(p.matchingSemanticsVersion())
+                + ",\"normalizationMode\":" + quote(p.normalizationMode()) + ",\"normalizationVersion\":"
+                + quote(p.normalizationVersion()) + "}").collect(java.util.stream.Collectors.joining(","));
+        String data = "{\"snapshotId\":" + quote(m.identity().snapshotId()) + ",\"version\":" + quote(m.identity().version())
+                + ",\"semanticFingerprint\":" + quote(m.semanticFingerprint()) + ",\"compilerVersion\":"
+                + quote(m.compilerVersion()) + ",\"javaRuntimeVersion\":" + quote(m.javaRuntimeVersion())
+                + ",\"datasetCount\":" + snapshot.datasets().size() + ",\"policyCount\":" + snapshot.policies().size()
+                + ",\"preparedNameCount\":" + snapshot.preparedNameCount() + ",\"normalizationModes\":" + strings(modes)
+                + ",\"policyDatasetSelections\":" + selections + ",\"sharedPreparedDatasetReferences\":" + sharedReferences
+                + ",\"datasets\":[" + datasetManifest + "],\"policies\":[" + policyManifest + "]}";
+        return simple(command, "Snapshot " + m.identity().snapshotId() + ":" + m.identity().version() + "\nSemantic fingerprint: "
+                + m.semanticFingerprint() + "\nDatasets: " + snapshot.datasets().size() + "; policies: "
+                + snapshot.policies().size() + "; prepared names: " + snapshot.preparedNameCount() + "; modes: " + modes
+                + "; shared prepared references: " + sharedReferences, data, json);
+    }
+
+    private static <E extends Enum<E>> E enumToken(Class<E> type, String value, String name) {
+        try { return Enum.valueOf(type, value.toUpperCase(java.util.Locale.ROOT)); }
+        catch (IllegalArgumentException exception) { throw new IllegalArgumentException("unsupported " + name + ": " + value); }
+    }
+
+    private record CompiledPolicyView(ScreeningProfile profile) {
+        String human() { return profile.identity().policyId() + ":" + profile.identity().version() + "\nApplicable roles: "
+                + profile.applicableRoles() + "\nRequired roles: " + profile.requiredRoles() + "\nDatasets: " + profile.datasets()
+                + "\nStrategy: " + profile.strategies().stream().map(s -> s.name() + ":" + s.version()).toList()
+                + "\nNormalization: " + profile.normalizationMode() + ":"
+                + profile.normalizationMode().version(); }
+        String json() { return "{\"id\":" + quote(profile.identity().policyId()) + ",\"version\":" + quote(profile.identity().version())
+                + ",\"applicableRoles\":" + strings(profile.applicableRoles().stream().map(r -> r.value()).sorted().toList())
+                + ",\"requiredRoles\":" + strings(profile.requiredRoles().stream().map(r -> r.value()).sorted().toList())
+                + ",\"datasets\":" + strings(profile.datasets().stream().map(d -> d.datasetId() + ":" + d.version()).toList())
+                + ",\"strategies\":" + strings(profile.strategies().stream().map(Enum::name).sorted().toList())
+                + ",\"matchingSemanticsVersion\":" + quote(screeninglab.domain.policy.MatchingStrategy.EXACT_NAME.version())
+                + ",\"matchingStrategies\":" + strings(profile.strategies().stream()
+                        .map(s -> s.name() + ":" + s.version()).sorted().toList())
+                + ",\"normalizationMode\":" + quote(profile.normalizationMode().name()) + "}"; }
     }
 
     private Result truth(List<String> args, boolean json) {

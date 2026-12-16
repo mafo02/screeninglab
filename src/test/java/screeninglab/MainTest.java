@@ -86,6 +86,23 @@ class MainTest {
     }
 
     @Test
+    void headlessPolicyNormalizationAndSnapshotCommandsAreStructured() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int normalized = Main.run(new String[] {"--json", "compare", "NFC_LOWER_ROOT", "Straße", "STRASSE"},
+                new ByteArrayInputStream(new byte[0]), stream(out), stream(err));
+        assertEquals(0, normalized);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"equal\":false"));
+        out.reset(); err.reset();
+        int compiled = Main.run(new String[] {"--json", "snapshot", "summary"},
+                new ByteArrayInputStream(new byte[0]), stream(out), stream(err));
+        assertEquals(0, compiled);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"semanticFingerprint\":"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"preparedNameCount\":600"));
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
     void helpIsHeadlessAndDocumentsJsonAndConfiguration() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int status = Main.run(new String[] {"--help"}, new ByteArrayInputStream(new byte[0]),

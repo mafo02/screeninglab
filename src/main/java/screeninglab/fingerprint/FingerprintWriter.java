@@ -1,4 +1,4 @@
-package screeninglab.lab.synthetic;
+package screeninglab.fingerprint;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

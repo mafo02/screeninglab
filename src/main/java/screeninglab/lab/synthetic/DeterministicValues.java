@@ -1,5 +1,7 @@
 package screeninglab.lab.synthetic;
 
+import screeninglab.fingerprint.FingerprintWriter;
+
 /** Stateless, domain-separated SHA-256 counter derivation for random-access synthetic values. */
 public final class DeterministicValues {
     public static final String ALGORITHM = "sha256-counter-v1";

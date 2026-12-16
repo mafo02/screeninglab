@@ -20,7 +20,7 @@ import screeninglab.domain.input.SourceReference;
 import screeninglab.domain.sanctions.SourceIdentity;
 import screeninglab.lab.synthetic.DeterministicPermutation;
 import screeninglab.lab.synthetic.DeterministicValues;
-import screeninglab.lab.synthetic.FingerprintWriter;
+import screeninglab.fingerprint.FingerprintWriter;
 import screeninglab.lab.synthetic.population.SyntheticIdentityId;
 import screeninglab.lab.synthetic.population.SyntheticPopulation;
 import screeninglab.lab.synthetic.sanctions.SyntheticSanctionsDataset;

@@ -5,9 +5,15 @@ import java.time.DateTimeException;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.List;
+import java.util.Set;
 import screeninglab.domain.input.PolicyReference;
 import screeninglab.domain.input.ScreeningPurpose;
+import screeninglab.domain.identity.SubjectRole;
+import screeninglab.domain.policy.MatchingStrategy;
+import screeninglab.domain.policy.ScreeningProfile;
 import screeninglab.domain.sanctions.DatasetIdentity;
+import screeninglab.normalization.NormalizationMode;
 import screeninglab.lab.synthetic.population.NameVocabulary;
 import screeninglab.lab.synthetic.population.PopulationConfiguration;
 import screeninglab.lab.synthetic.population.SyntheticPopulation;
@@ -23,8 +29,11 @@ public record LaboratoryConfiguration(
         String vocabularyVersion,
         PopulationConfiguration population,
         SyntheticDatasetConfiguration dataset,
-        SyntheticWorkloadConfiguration workload) {
-    public static final String SCHEMA_VERSION = "1";
+        SyntheticWorkloadConfiguration workload,
+        String snapshotId,
+        List<ScreeningProfile> policies) {
+    public static final String SCHEMA_VERSION = "2";
+    public static final int MAX_POLICIES = 16;
     public static final int MAX_TEXT_FIELD_CHARS = 256;
     public static final int MAX_ALIASES_PER_IDENTITY = 100;
     public static final int MAX_POPULATION_IDENTITIES = 10_000_000;
@@ -37,6 +46,32 @@ public record LaboratoryConfiguration(
         Objects.requireNonNull(population, "population");
         Objects.requireNonNull(dataset, "dataset");
         Objects.requireNonNull(workload, "workload");
+        requireBoundedText(snapshotId, "snapshot.id");
+        policies = List.copyOf(Objects.requireNonNull(policies, "policies"));
+        if (policies.isEmpty()) throw new IllegalArgumentException("at least one screening policy is required");
+        if (policies.size() > MAX_POLICIES) throw new IllegalArgumentException("policy count exceeds laboratory limit of " + MAX_POLICIES);
+        java.util.HashSet<PolicyReference> policyIds = new java.util.HashSet<>();
+        for (ScreeningProfile policy : policies) {
+            requireBoundedText(policy.identity().policyId(), "policy.id");
+            requireBoundedText(policy.identity().version(), "policy.version");
+            for (SubjectRole role : policy.applicableRoles()) requireBoundedText(role.value(), "policy.applicable-role");
+            for (SubjectRole role : policy.requiredRoles()) requireBoundedText(role.value(), "policy.required-role");
+            for (DatasetIdentity ref : policy.datasets()) {
+                requireBoundedText(ref.datasetId(), "policy.dataset-id");
+                requireBoundedText(ref.version(), "policy.dataset-version");
+            }
+            if (!policyIds.add(policy.identity())) throw new IllegalArgumentException("duplicate policy identity: " + policy.identity());
+            if (policy.applicableRoles().isEmpty() || policy.datasets().isEmpty() || policy.strategies().isEmpty())
+                throw new IllegalArgumentException("policy " + policy.identity() + " requires roles, datasets and strategies");
+            if (!policy.applicableRoles().containsAll(policy.requiredRoles()))
+                throw new IllegalArgumentException("policy " + policy.identity() + " has required roles outside applicable roles");
+            if (!policy.strategies().equals(Set.of(MatchingStrategy.EXACT_NAME)))
+                throw new IllegalArgumentException("policy " + policy.identity() + " uses unsupported matching strategies");
+            if (new java.util.HashSet<>(policy.datasets()).size() != policy.datasets().size())
+                throw new IllegalArgumentException("policy " + policy.identity() + " has duplicate dataset references");
+            for (DatasetIdentity ref : policy.datasets()) if (!ref.equals(dataset.identity()))
+                throw new IllegalArgumentException("policy " + policy.identity() + " references unresolved dataset " + ref);
+        }
         requireBoundedText(vocabularyVersion, "vocabulary.version");
         requireBoundedText(population.populationId(), "population.id");
         requireBoundedText(dataset.identity().datasetId(), "dataset.id");
@@ -76,6 +111,24 @@ public record LaboratoryConfiguration(
         validateDependencies(population, dataset, workload);
     }
 
+    public LaboratoryConfiguration(String vocabularyVersion, PopulationConfiguration population,
+            SyntheticDatasetConfiguration dataset, SyntheticWorkloadConfiguration workload) {
+        this(vocabularyVersion, population, dataset, workload, "lab-snapshot", defaultPolicies(dataset.identity()));
+    }
+
+    public static List<ScreeningProfile> defaultPolicies(DatasetIdentity dataset) {
+        java.util.TreeSet<SubjectRole> roles = new java.util.TreeSet<>(java.util.Comparator.comparing(SubjectRole::value));
+        for (String role : List.of("debtor", "creditor", "debtor-agent", "creditor-agent", "intermediary-agent",
+                "remittance", "ultimate-debtor", "ultimate-creditor")) roles.add(new SubjectRole(role));
+        for (int i = 9; i <= 32; i++) roles.add(new SubjectRole("related-party-" + i));
+        Set<SubjectRole> required = Set.of(new SubjectRole("debtor"));
+        return List.of(
+                new ScreeningProfile(new PolicyReference("synthetic-policy", "1"), roles, required,
+                        List.of(dataset), Set.of(MatchingStrategy.EXACT_NAME), NormalizationMode.NFC_LOWER_ROOT),
+                new ScreeningProfile(new PolicyReference("synthetic-policy-identity", "1"), roles, required,
+                        List.of(dataset), Set.of(MatchingStrategy.EXACT_NAME), NormalizationMode.IDENTITY));
+    }
+
     public static LaboratoryConfiguration defaults() {
         PopulationConfiguration population = new PopulationConfiguration("lab-population", 600, 400, 2,
                 17L, SyntheticPopulation.GENERATOR_VERSION);
@@ -103,7 +156,8 @@ public record LaboratoryConfiguration(
         SyntheticDatasetConfiguration d = dataset;
         SyntheticWorkloadConfiguration w = workload;
         switch (key) {
-            case "vocabulary.version" -> { return new LaboratoryConfiguration(value, p, d, w); }
+            case "vocabulary.version" -> { return updated(value, p, d, w); }
+            case "snapshot.id" -> { return new LaboratoryConfiguration(vocabularyVersion, p, d, w, value, policies); }
             case "population.id" -> p = new PopulationConfiguration(value, p.peopleCount(), p.organisationCount(),
                     p.aliasesPerIdentity(), p.seed(), p.generatorVersion());
             case "population.people" -> p = new PopulationConfiguration(p.populationId(), integer(value, key),
@@ -186,13 +240,25 @@ public record LaboratoryConfiguration(
                         int total = scenarioTotal(counts);
                         w = workload(w.workloadId(), total, w.seed(), w.generatorVersion(), w.profile(), w.policy(),
                                 w.purpose(), w.firstEvaluationTime(), w.evaluationIntervalMillis(), counts);
-                        return new LaboratoryConfiguration(vocabularyVersion, p, d, w);
+                        return updated(vocabularyVersion, p, d, w);
                     }
                 }
                 throw new IllegalArgumentException("unknown configuration key: " + key);
             }
         }
-        return new LaboratoryConfiguration(vocabularyVersion, p, d, w);
+        return updated(vocabularyVersion, p, d, w);
+    }
+
+    private LaboratoryConfiguration updated(String vocabulary, PopulationConfiguration p,
+            SyntheticDatasetConfiguration d, SyntheticWorkloadConfiguration w) {
+        List<ScreeningProfile> nextPolicies = policies;
+        if (!dataset.identity().equals(d.identity())) {
+            nextPolicies = policies.stream().map(policy -> new ScreeningProfile(policy.identity(),
+                    policy.applicableRoles(), policy.requiredRoles(),
+                    policy.datasets().stream().map(ref -> ref.equals(dataset.identity()) ? d.identity() : ref).toList(),
+                    policy.strategies(), policy.normalizationMode())).toList();
+        }
+        return new LaboratoryConfiguration(vocabulary, p, d, w, snapshotId, nextPolicies);
     }
 
     private static SyntheticDatasetConfiguration dataset(
