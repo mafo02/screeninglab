@@ -1,0 +1,137 @@
+package screeninglab.lab.session;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+class LaboratorySessionTest {
+    @Test
+    void defaultsAreSmallAndDoNotGenerateDatasetOrWorkloadAtStartup() {
+        LaboratorySession session = new LaboratorySession();
+
+        assertEquals(1_000, session.population().size());
+        assertEquals(100, session.configuration().dataset().recordCount());
+        assertEquals(100, session.configuration().workload().requestCount());
+        assertFalse(session.datasetReady());
+        assertFalse(session.workloadReady());
+    }
+
+    @Test
+    void generationPreparationAndDirectInspectionPublishOnlyReadyValues() {
+        LaboratorySession session = new LaboratorySession();
+
+        assertThrows(IllegalStateException.class, session::requireDataset);
+        session.generateDataset();
+        assertTrue(session.datasetReady());
+        assertFalse(session.workloadReady());
+        session.prepareWorkload();
+        assertTrue(session.workloadReady());
+        assertNotNull(session.requireWorkload().requestAt(99));
+    }
+
+    @Test
+    void workloadOnlyChangeInvalidatesWorkloadButRetainsDataset() {
+        LaboratorySession session = new LaboratorySession();
+        session.generateDataset();
+        session.prepareWorkload();
+        String oldDatasetFingerprint = session.dataset().contentFingerprint();
+
+        session.setConfiguration(session.configuration().withValue("workload.seed", "987"));
+
+        assertTrue(session.datasetReady());
+        assertFalse(session.workloadReady());
+        assertEquals(oldDatasetFingerprint, session.dataset().contentFingerprint());
+    }
+
+    @Test
+    void datasetAndPopulationChangesInvalidateAllDependentValues() {
+        LaboratorySession session = new LaboratorySession();
+        session.generateDataset();
+        session.prepareWorkload();
+        session.setConfiguration(session.configuration().withValue("dataset.seed", "991"));
+        assertFalse(session.datasetReady());
+        assertFalse(session.workloadReady());
+
+        session.generateDataset();
+        session.prepareWorkload();
+        session.setConfiguration(session.configuration().withValue("population.seed", "993"));
+        assertFalse(session.datasetReady());
+        assertFalse(session.workloadReady());
+    }
+
+    @Test
+    void invalidEditDoesNotChangeEffectiveConfigurationOrExistingState() {
+        LaboratorySession session = new LaboratorySession();
+        session.generateDataset();
+        session.prepareWorkload();
+        LaboratoryConfiguration before = session.configuration();
+        String fingerprint = session.dataset().contentFingerprint();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> session.setConfiguration(before.withValue("population.people", "-1")));
+        assertEquals(before, session.configuration());
+        assertEquals(fingerprint, session.dataset().contentFingerprint());
+        assertTrue(session.workloadReady());
+    }
+
+    @Test
+    void infeasibleWorkloadEditPreservesPreviouslyPreparedState() {
+        LaboratorySession session = new LaboratorySession();
+        session.generateDataset();
+        session.prepareWorkload();
+        LaboratoryConfiguration before = session.configuration();
+        String oldFingerprint = session.workload().configurationFingerprint();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> session.setConfiguration(before.withValue("workload.profile", "MINIMAL")));
+
+        assertEquals(before, session.configuration());
+        assertTrue(session.datasetReady());
+        assertTrue(session.workloadReady());
+        assertEquals(oldFingerprint, session.workload().configurationFingerprint());
+    }
+
+    @Test
+    void infeasibleDatasetEditIsRejectedWithoutReplacingValidState() {
+        LaboratorySession session = new LaboratorySession();
+        session.generateDataset();
+        session.prepareWorkload();
+        LaboratoryConfiguration before = session.configuration();
+        String oldFingerprint = session.dataset().contentFingerprint();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> session.setConfiguration(before.withValue("dataset.source-a-records", "2000")));
+
+        assertEquals(before, session.configuration());
+        assertTrue(session.datasetReady());
+        assertTrue(session.workloadReady());
+        assertEquals(oldFingerprint, session.dataset().contentFingerprint());
+    }
+
+    @Test
+    void largeWorkloadCanBeInspectedDirectlyAtHighOrdinal() {
+        LaboratoryConfiguration configuration = LaboratoryConfiguration.defaults()
+                .withValue("workload.scenario.clean-negative", "999923");
+        LaboratorySession session = new LaboratorySession(configuration);
+        session.generateDataset();
+        session.prepareWorkload();
+
+        assertEquals(1_000_000, session.workload().size());
+        assertEquals(999_999, session.workload().requestAt(999_999).ordinal());
+    }
+
+    @Test
+    void laboratoryConfigurationAppliesExplicitResourceBounds() {
+        LaboratoryConfiguration defaults = LaboratoryConfiguration.defaults();
+        assertThrows(IllegalArgumentException.class,
+                () -> defaults.withValue("population.people", "10000001"));
+        assertThrows(IllegalArgumentException.class,
+                () -> defaults.withValue("dataset.source-a-records", "99961"));
+        assertThrows(IllegalArgumentException.class,
+                () -> defaults.withValue("workload.scenario.clean-negative", "1000000000"));
+    }
+}

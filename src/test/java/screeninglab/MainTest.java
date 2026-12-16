@@ -1,30 +1,102 @@
 package screeninglab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
-
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import screeninglab.lab.session.LaboratoryConfigFile;
+import screeninglab.lab.session.LaboratoryConfiguration;
 
 class MainTest {
+    @TempDir
+    Path directory;
+
     @Test
-    void printsApplicationNameAndCurrentJavaRuntimeVersion() {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        PrintStream originalOut = System.out;
+    void noArgumentsStartsTheLineOrientedReplAndEofExitsCleanly() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int status = Main.run(new String[0], new ByteArrayInputStream("help\nquit\n".getBytes(StandardCharsets.UTF_8)),
+                stream(out), stream(err));
 
-        try (PrintStream capturedOut = new PrintStream(output, true, StandardCharsets.UTF_8)) {
-            System.setOut(capturedOut);
-            Main.main(new String[0]);
-        } finally {
-            System.setOut(originalOut);
-        }
+        assertEquals(0, status);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("Commands:"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("Goodbye."));
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
 
-        String[] lines = output.toString(StandardCharsets.UTF_8).split("\\R");
-        assertEquals("ScreeningLab", lines[0]);
-        assertTrue(lines[1].startsWith("Java version: "));
-        assertEquals("Java version: " + Runtime.version(), lines[1]);
+    @Test
+    void replAlsoExitsCleanlyWhenInputEndsWithoutQuit() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int status = Main.run(new String[0], new ByteArrayInputStream("status\n".getBytes(StandardCharsets.UTF_8)),
+                stream(out), stream(new ByteArrayOutputStream()));
+
+        assertEquals(0, status);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("Goodbye."));
+    }
+
+    @Test
+    void headlessInspectionReturnsStructuredDataAndDiagnosticsStayOnStderr() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int status = Main.run(new String[] {"--json", "workload", "inspect", "99"},
+                new ByteArrayInputStream(new byte[0]), stream(out), stream(err));
+
+        assertEquals(0, status);
+        assertTrue(out.toString(StandardCharsets.UTF_8).startsWith("{\"format\":\"screeninglab-json-v1\""));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"ordinal\":99"));
+        assertFalse(out.toString(StandardCharsets.UTF_8).contains("syntheticIdentityId"));
+        assertFalse(out.toString(StandardCharsets.UTF_8).contains("sourceIdentities"));
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void invalidHeadlessCommandHasNonzeroStatusAndNoStackTrace() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int status = Main.run(new String[] {"not-a-command"}, new ByteArrayInputStream(new byte[0]),
+                stream(out), stream(err));
+
+        assertEquals(2, status);
+        assertEquals("", out.toString(StandardCharsets.UTF_8));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("unknown command"));
+        assertFalse(err.toString(StandardCharsets.UTF_8).contains("at screeninglab"));
+    }
+
+    @Test
+    void explicitConfigurationSupportsHeadlessDatasetAndTruthPreparation() throws Exception {
+        Path config = directory.resolve("laboratory.properties");
+        LaboratoryConfigFile.write(config, LaboratoryConfiguration.defaults(), false);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int status = Main.run(new String[] {"--config", config.toString(), "--json", "truth", "inspect", "42"},
+                new ByteArrayInputStream(new byte[0]), stream(out), stream(err));
+
+        assertEquals(0, status);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"command\":\"truth inspect\""));
+        assertFalse(out.toString(StandardCharsets.UTF_8).contains("\"request\":"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"syntheticIdentityId\""));
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void helpIsHeadlessAndDocumentsJsonAndConfiguration() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int status = Main.run(new String[] {"--help"}, new ByteArrayInputStream(new byte[0]),
+                stream(out), stream(new ByteArrayOutputStream()));
+
+        assertEquals(0, status);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("--config FILE"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("screeninglab-json-v1"));
+    }
+
+    private static PrintStream stream(ByteArrayOutputStream bytes) {
+        return new PrintStream(bytes, true, StandardCharsets.UTF_8);
     }
 }
