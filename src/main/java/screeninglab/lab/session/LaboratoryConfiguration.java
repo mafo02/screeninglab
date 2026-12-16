@@ -25,6 +25,8 @@ public record LaboratoryConfiguration(
         SyntheticDatasetConfiguration dataset,
         SyntheticWorkloadConfiguration workload) {
     public static final String SCHEMA_VERSION = "1";
+    public static final int MAX_TEXT_FIELD_CHARS = 256;
+    public static final int MAX_ALIASES_PER_IDENTITY = 100;
     public static final int MAX_POPULATION_IDENTITIES = 10_000_000;
     public static final int MAX_DATASET_RECORDS = 100_000;
     public static final int MAX_DATASET_NAME_ENTRIES = 1_000_000;
@@ -35,6 +37,19 @@ public record LaboratoryConfiguration(
         Objects.requireNonNull(population, "population");
         Objects.requireNonNull(dataset, "dataset");
         Objects.requireNonNull(workload, "workload");
+        requireBoundedText(vocabularyVersion, "vocabulary.version");
+        requireBoundedText(population.populationId(), "population.id");
+        requireBoundedText(dataset.identity().datasetId(), "dataset.id");
+        requireBoundedText(dataset.identity().version(), "dataset.version");
+        requireBoundedText(dataset.authority(), "dataset.authority");
+        requireBoundedText(dataset.sourceA(), "dataset.source-a");
+        requireBoundedText(dataset.sourceB(), "dataset.source-b");
+        requireBoundedText(workload.workloadId(), "workload.id");
+        requireBoundedText(workload.policy().policyId(), "workload.policy-id");
+        requireBoundedText(workload.policy().version(), "workload.policy-version");
+        if (population.aliasesPerIdentity() > MAX_ALIASES_PER_IDENTITY) {
+            throw new IllegalArgumentException("population.aliases exceeds laboratory limit of " + MAX_ALIASES_PER_IDENTITY);
+        }
         long populationSize = (long) population.peopleCount() + population.organisationCount();
         if (populationSize > MAX_POPULATION_IDENTITIES) {
             throw new IllegalArgumentException("population exceeds laboratory limit of " + MAX_POPULATION_IDENTITIES);
@@ -227,6 +242,12 @@ public record LaboratoryConfiguration(
         Objects.requireNonNull(value, name);
         if (value.isBlank()) {
             throw new IllegalArgumentException(name + " must not be blank");
+        }
+    }
+
+    private static void requireBoundedText(String value, String key) {
+        if (value.length() > MAX_TEXT_FIELD_CHARS) {
+            throw new IllegalArgumentException(key + " exceeds laboratory limit of " + MAX_TEXT_FIELD_CHARS + " characters");
         }
     }
 

@@ -133,5 +133,9 @@ class LaboratorySessionTest {
                 () -> defaults.withValue("dataset.source-a-records", "99961"));
         assertThrows(IllegalArgumentException.class,
                 () -> defaults.withValue("workload.scenario.clean-negative", "1000000000"));
+        assertThrows(IllegalArgumentException.class,
+                () -> defaults.withValue("population.aliases", "101"));
+        assertThrows(IllegalArgumentException.class,
+                () -> defaults.withValue("workload.id", "x".repeat(LaboratoryConfiguration.MAX_TEXT_FIELD_CHARS + 1)));
     }
 }
