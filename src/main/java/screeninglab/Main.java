@@ -81,7 +81,7 @@ public final class Main {
                 + "Usage: java -jar screening-lab-0.1.0-SNAPSHOT.jar [--config FILE] [--json] COMMAND [ARGS...]\n"
                 + "       java -jar screening-lab-0.1.0-SNAPSHOT.jar   (start the REPL)\n\n"
                 + LaboratoryCommands.helpText("") + "\n\n"
-                + "Headless commands prepare required dataset/workload values in this process.\n"
+                + "Headless screen and engine commands prepare their required dataset/snapshot/workload values in this process.\n"
                 + "Use --json for screeninglab-json-v1 structured output. See README for the full command and configuration guide.";
     }
 

@@ -1,6 +1,6 @@
 # ScreeningLab
 
-ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. It contains the canonical domain model, deterministic synthetic data and workload, separately held identity ground truth, and an immutable policy and snapshot compiler. Screening execution is not implemented.
+ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. It contains the canonical domain model, deterministic synthetic data and workload, separately held identity ground truth, an immutable policy and snapshot compiler, and an exhaustive reference screening engine.
 
 ## Requirements and build
 
@@ -43,6 +43,10 @@ compare NFC_LOWER_ROOT "Straße" "STRASSE"
 snapshot compile
 snapshot summary
 snapshot inspect NFC_LOWER_ROOT 0
+engine prepare
+engine summary
+screen 42
+truth inspect 42
 quit
 ```
 
@@ -74,9 +78,12 @@ All ordinals are zero-based. Population ordinals range from zero to population s
 | `snapshot compile` | Compile and publish a complete immutable in-session snapshot. |
 | `snapshot summary` | Show snapshot identity, semantic fingerprint, counts and runtime/compiler metadata. |
 | `snapshot inspect <record-ordinal> [<mode> <record-ordinal>]` | Inspect original and prepared names; specify a mode when multiple prepared datasets make the ordinal ambiguous. |
+| `engine prepare` | Bind the reference engine to the current compiled snapshot. |
+| `engine summary` | Show engine identity and bound snapshot fingerprint. |
+| `screen <ordinal>` | Evaluate one prepared workload request and return every finding and mandatory evidence pair. |
 | `quit` | Exit the REPL. |
 
-Population or dataset setting changes clear the active dataset, workload and compiled snapshot. Policy or snapshot-ID changes clear only the compiled snapshot. Workload-only changes clear the prepared workload. Successful dataset generation replaces the active dataset and clears dependent state. Failed configuration loads and invalid edits preserve current state. Compilation publishes state only after complete validation and preparation succeed.
+Population or dataset setting changes clear the active dataset, workload, compiled snapshot and bound engine. Policy or snapshot-ID changes clear only the compiled snapshot and engine. Workload-only changes clear the prepared workload but retain the compatible snapshot and engine. Successful dataset generation replaces the active dataset and clears dependent state. Successful recompilation clears the prior engine. Failed configuration loads and invalid edits preserve current state. Compilation publishes state only after complete validation and preparation succeed.
 
 ## Defaults and reproducibility
 
@@ -90,11 +97,19 @@ Default policies are `synthetic-policy:1` (`NFC_LOWER_ROOT`) and `synthetic-poli
 
 Snapshot compilation is sequential, stateless and engine-independent. Compatible policies share the same immutable prepared dataset instance. The manifest contains dataset and policy fingerprints, semantic fingerprint, semantic versions, compiler version, Java runtime version and logical snapshot identity. The semantic fingerprint uses SHA-256 over versioned length-prefixed UTF-8 strings and big-endian integers; role and strategy sets are sorted, ordered source lists retain their order. It includes canonical source assertions, provenance, designations, logical dataset and policy identities, selections and prepared comparison values; it excludes logical snapshot ID/version, runtime/compiler metadata and elapsed time. The laboratory derives snapshot version deterministically from the dataset, policy semantics and runtime version. Existing M1.2 synthetic content fingerprints retain their original bytes and scope (they exclude logical dataset identity).
 
+## Reference screening semantics
+
+The reference engine is bound to one compiled snapshot and has identity `reference-screening-engine:1`. It resolves only the exact policy ID and version carried by a request. It selects subjects by applicable role, requires every configured required role to have a selected subject with a usable name, and requires every selected subject to have at least one usable name. An empty request or a request with no selected subjects is incomplete. Incomplete evaluations remain undetermined while retaining all valid positive findings. Unknown policies and duplicate subject IDs are rejected without findings.
+
+Matching is exhaustive and name-only. Each usable request name is normalized once for the policy mode. Every selected listed record and name is inspected; exact equality under `EXACT_NAME:1` creates evidence containing original names and provenance. Results preserve request-subject, policy-dataset, source-record, request-name and listed-name order. Findings remain separate for distinct subjects and source records. Types, purpose and designations do not add implicit filters. `MATCH` reports a configured comparison result, not confirmed identity or a payment disposition.
+
+Screening semantics are specified independently of Java in [screening-semantics.md](docs/architecture/screening-semantics.md), including the cross-language blank-name predicate, evidence ordering and compatibility requirements for Go, Rust and Zig. The engine is a correctness reference, not an optimized matcher. Full evidence is never truncated: result size may grow with the number of subject/listed-name comparisons, and existing generation limits do not guarantee bounded result memory. No performance claim or resource envelope is made.
+
 The bundled population, canonical dataset and workload are regenerated from configuration in each process. No generated data or session state is persisted. Population and workload generation remain random-access; dataset records and their membership index are materialized. `workload fingerprint` streams every generated request and its truth, so it takes time proportional to the request count and is never run implicitly by configuration edits, preparation, summaries or inspection.
 
 ## Headless CLI
 
-One-shot commands use the same command layer as the REPL. Dataset and workload prerequisites are generated in that process when needed; separate invocations do not share memory. For example:
+One-shot commands use the same command layer as the REPL. The headless screen command prepares the dataset, snapshot, workload and engine needed for that request in-process; separate invocations do not share memory. For example:
 
 ```sh
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --help
@@ -102,12 +117,13 @@ java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json dataset summary
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json policy validate
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json snapshot summary
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json snapshot inspect NFC_LOWER_ROOT 0
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json screen 42
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --config "lab settings.properties" --json workload inspect 42
 java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --config "lab settings.properties" truth inspect 42
 ```
 
-`--json` emits the versioned `screeninglab-json-v1` structure on stdout for summaries and inspections. Errors and actionable diagnostics go to stderr and return exit status 2; successful commands return 0. Canonical request inspection contains no synthetic identity IDs or source-membership truth; use `truth inspect` for those separate lab-only associations. No shell is invoked or command text evaluated.
+`--json` emits the versioned `screeninglab-json-v1` structure on stdout for summaries, inspections and screening outcomes. Valid `COMPLETED`, `INCOMPLETE`, `REJECTED` and `FAILED` outcomes are results and return status 0; invalid arguments or missing REPL prerequisites go to stderr with exit status 2. Screening output contains attribution and the full mandatory evidence, but no synthetic identity truth. Use `truth inspect` separately to view lab-only associations. No shell is invoked or command text evaluated.
 
 ## Intended architecture
 
-The design separates a latency-sensitive data plane from control-plane preparation. The canonical kernel boundary and package dependencies are documented in [the kernel design](docs/architecture/kernel-design.md). Synthetic generation boundaries, reproducibility, scenario invariants and fingerprinting are documented in [the synthetic generation architecture](docs/architecture/synthetic-generation.md). Domain and screening packages do not depend on the laboratory console or synthetic generation.
+The design separates a latency-sensitive data plane from control-plane preparation. The canonical kernel boundary and package dependencies are documented in [the kernel design](docs/architecture/kernel-design.md). Synthetic generation boundaries, reproducibility, scenario invariants and fingerprinting are documented in [the synthetic generation architecture](docs/architecture/synthetic-generation.md). Domain, prepared, normalization and screening packages do not depend on the laboratory console or synthetic generation.

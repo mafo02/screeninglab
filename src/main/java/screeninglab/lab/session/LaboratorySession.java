@@ -12,6 +12,7 @@ import screeninglab.fingerprint.CanonicalSanctionsFingerprint;
 import screeninglab.fingerprint.FingerprintWriter;
 import screeninglab.prepared.CompiledSnapshot;
 import screeninglab.domain.policy.ScreeningProfile;
+import screeninglab.screening.reference.ReferenceScreeningEngine;
 
 /** Single-threaded, explicit laboratory state. Generated values publish only after successful creation. */
 public final class LaboratorySession {
@@ -20,6 +21,7 @@ public final class LaboratorySession {
     private SyntheticSanctionsDataset dataset;
     private SyntheticWorkload workload;
     private CompiledSnapshot snapshot;
+    private ReferenceScreeningEngine engine;
 
     public LaboratorySession() {
         this(LaboratoryConfiguration.defaults());
@@ -35,7 +37,9 @@ public final class LaboratorySession {
     public SyntheticSanctionsDataset dataset() { return dataset; }
     public SyntheticWorkload workload() { return workload; }
     public CompiledSnapshot snapshot() { return snapshot; }
+    public ReferenceScreeningEngine engine() { return engine; }
     public boolean snapshotReady() { return snapshot != null; }
+    public boolean engineReady() { return engine != null; }
     public boolean datasetReady() { return dataset != null; }
     public boolean workloadReady() { return workload != null; }
 
@@ -59,7 +63,10 @@ public final class LaboratorySession {
         if (workloadChanged) {
             workload = null;
         }
-        if (snapshotChanged) snapshot = null;
+        if (snapshotChanged) {
+            snapshot = null;
+            engine = null;
+        }
     }
 
     public void reset() {
@@ -72,6 +79,7 @@ public final class LaboratorySession {
         dataset = generated;
         workload = null;
         snapshot = null;
+        engine = null;
         return generated;
     }
 
@@ -82,7 +90,15 @@ public final class LaboratorySession {
         CompiledSnapshot compiled = compiler.compile(new SnapshotIdentity(configuration.snapshotId(), version),
                 java.util.List.of(dataset.canonicalDataset()), configuration.policies(), Runtime.version().toString());
         snapshot = compiled;
+        engine = null;
         return compiled;
+    }
+
+    public ReferenceScreeningEngine prepareEngine() {
+        if (snapshot == null) throw new IllegalStateException("no compiled snapshot; run 'snapshot compile' first");
+        ReferenceScreeningEngine prepared = new ReferenceScreeningEngine(snapshot);
+        engine = prepared;
+        return prepared;
     }
 
     public CompiledSnapshot validatePolicies() {
@@ -106,6 +122,11 @@ public final class LaboratorySession {
             throw new IllegalStateException("no prepared workload; run 'workload prepare' first");
         }
         return workload;
+    }
+
+    public ReferenceScreeningEngine requireEngine() {
+        if (engine == null) throw new IllegalStateException("no prepared engine; run 'engine prepare' first");
+        return engine;
     }
 
     public SyntheticSanctionsDataset requireDataset() {

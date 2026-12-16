@@ -49,6 +49,9 @@ class LaboratoryReplTest {
                 "snapshot summary",
                 "snapshot inspect NFC_LOWER_ROOT 0",
                 "workload prepare",
+                "engine prepare",
+                "engine summary",
+                "screen 99",
                 "workload summary",
                 "workload inspect 99",
                 "truth inspect 99",
@@ -80,6 +83,9 @@ class LaboratoryReplTest {
         assertTrue(output.contains("Comparison: different"));
         assertTrue(output.contains("Snapshot lab-snapshot:"));
         assertTrue(output.contains("Prepared record 0"));
+        assertTrue(output.contains("Engine reference-screening-engine:1"));
+        assertTrue(output.contains("Request 99 -> COMPLETED"));
+        assertTrue(output.contains("Attribution: request lab-workload/request/99"));
         assertTrue(output.contains("Workload lab-workload: 100 requests"));
         assertTrue(output.contains("Request 99"));
         assertTrue(output.contains("Truth for request"));

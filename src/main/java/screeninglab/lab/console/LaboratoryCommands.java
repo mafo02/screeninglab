@@ -26,6 +26,13 @@ import screeninglab.prepared.CompiledSnapshot;
 import screeninglab.prepared.CompiledPolicy;
 import screeninglab.prepared.PreparedDataset;
 import screeninglab.prepared.PreparedEntity;
+import screeninglab.screening.reference.ReferenceScreeningEngine;
+import screeninglab.domain.outcome.EvaluationAttribution;
+import screeninglab.domain.outcome.OutcomeAttribution;
+import screeninglab.domain.outcome.ScreeningFinding;
+import screeninglab.domain.outcome.ScreeningOutcome;
+import screeninglab.domain.outcome.MatchingEvidence;
+import screeninglab.domain.outcome.UnavailableAttribution;
 
 /** Command semantics shared by the REPL and headless CLI. */
 public final class LaboratoryCommands {
@@ -80,6 +87,19 @@ public final class LaboratoryCommands {
                 || (command.equals("policy") && operation.equals("validate"))) {
             if (!session.datasetReady()) session.generateDataset();
             if (command.equals("snapshot") && operation.equals("summary") && !session.snapshotReady()) session.compileSnapshot();
+        } else if (command.equals("engine") && (operation.equals("prepare") || operation.equals("summary"))
+                && tokens.size() == 2) {
+            if (!session.datasetReady()) session.generateDataset();
+            if (!session.snapshotReady()) session.compileSnapshot();
+            if (operation.equals("summary") && !session.engineReady()) session.prepareEngine();
+        } else if (command.equals("screen") && tokens.size() == 2) {
+            long ordinal = parseLong(tokens.get(1), "ordinal");
+            if (ordinal < 0 || ordinal >= session.configuration().workload().requestCount())
+                throw new IndexOutOfBoundsException("request ordinal out of range: " + ordinal);
+            if (!session.datasetReady()) session.generateDataset();
+            if (!session.snapshotReady()) session.compileSnapshot();
+            if (!session.workloadReady()) session.prepareWorkload();
+            if (!session.engineReady()) session.prepareEngine();
         }
     }
 
@@ -99,6 +119,8 @@ public final class LaboratoryCommands {
             case "normalize" -> normalize(args, json);
             case "compare" -> compare(args, json);
             case "snapshot" -> snapshot(args, json);
+            case "engine" -> engine(args, json);
+            case "screen" -> screen(args, json);
             case "quit", "exit" -> {
                 requireCount(args, 0, "quit");
                 yield Result.output("Goodbye.", envelope("quit", "{\"quit\":true}", json), true);
@@ -120,12 +142,14 @@ public final class LaboratoryCommands {
                     + "  normalize <mode> <name>       Show a comparison value\n"
                     + "  compare <mode> <a> <b>        Compare normalized values\n"
                     + "  snapshot compile|summary|inspect <selector>\n"
+                    + "  engine prepare|summary\n"
+                    + "  screen <ordinal>              Evaluate one prepared workload request\n"
                     + "  truth inspect <ordinal>       Show separate identity ground truth\n"
                     + "  quit                           Leave the laboratory\n"
-                    + "Ordinals are zero-based. Dataset and workload readiness is shown by 'status'.";
+                    + "Ordinals are zero-based. Dataset, workload, snapshot and engine readiness is shown by 'status'.";
         }
         return switch (command) {
-            case "status" -> "status: shows active population configuration and whether a dataset and workload are ready.";
+            case "status" -> "status: shows active configuration and dataset, workload, snapshot and engine readiness.";
             case "config" -> "config show; config set <key> <value>; config load <file>; config save <file> [--force]; config reset. Scenario counts determine workload request count. Files use schema-versioned UTF-8 properties.";
             case "population" -> "population inspect <ordinal>: generates one identity directly; valid range is 0 through population size minus one.";
             case "dataset" -> "dataset generate; dataset summary; dataset inspect <ordinal>. Generation replaces the active dataset and clears prepared workload state.";
@@ -135,6 +159,8 @@ public final class LaboratoryCommands {
             case "normalize" -> "normalize <IDENTITY|NFC_LOWER_ROOT> <name>: show the original and comparison value.";
             case "compare" -> "compare <IDENTITY|NFC_LOWER_ROOT> <a> <b>: compare normalized Java strings.";
             case "snapshot" -> "snapshot compile; snapshot summary; snapshot inspect <record-ordinal> [or <mode> <record-ordinal> when selection is ambiguous]. Compilation is sequential and bounded.";
+            case "engine" -> "engine prepare: bind the reference engine to the current compiled snapshot; engine summary: show engine and snapshot identity.";
+            case "screen" -> "screen <ordinal>: evaluate one prepared workload request. Requires dataset, compiled snapshot, workload and engine preparation in the REPL.";
             case "help" -> "help [command]: list commands or show help for one command.";
             case "quit", "exit" -> "quit: exit the REPL cleanly.";
             default -> throw new IllegalArgumentException("no help for command: " + command);
@@ -162,6 +188,11 @@ public final class LaboratoryCommands {
                 + ",\"workloadReady\":" + session.workloadReady()
                 + ",\"snapshotReady\":" + session.snapshotReady()
                 + ",\"snapshotSemanticFingerprint\":" + (session.snapshotReady() ? quote(session.snapshot().manifest().semanticFingerprint()) : "null")
+                + ",\"engineReady\":" + session.engineReady()
+                + ",\"engineIdentity\":" + (session.engineReady() ? "{\"name\":" + quote(session.engine().identity().name())
+                        + ",\"version\":" + quote(session.engine().identity().version()) + "}" : "null")
+                + ",\"engineSnapshot\":" + (session.engineReady() ? "{\"snapshotId\":" + quote(session.engine().snapshot().snapshotId())
+                        + ",\"version\":" + quote(session.engine().snapshot().version()) + "}" : "null")
                 + ",\"preparedRequests\":" + (session.workloadReady() ? session.workload().size() : "null") + "}";
         String human = "Population: " + c.population().populationId() + " ("
                 + (c.population().peopleCount() + (long)c.population().organisationCount()) + " identities)\n"
@@ -172,6 +203,9 @@ public final class LaboratoryCommands {
                 + " requests, " + c.workload().profile() + "); "
                 + (session.workloadReady() ? "prepared" : "not prepared");
         human += "\nSnapshot: " + (session.snapshotReady() ? "compiled " + session.snapshot().manifest().semanticFingerprint() : "not compiled");
+        human += "\nEngine: " + (session.engineReady() ? session.engine().identity().name() + ":"
+                + session.engine().identity().version() + " bound to " + session.engine().snapshot().snapshotId()
+                + ":" + session.engine().snapshot().version() : "not prepared");
         return Result.output(human, envelope("status", data, json), false);
     }
 
@@ -464,6 +498,112 @@ public final class LaboratoryCommands {
                 + m.semanticFingerprint() + "\nDatasets: " + snapshot.datasets().size() + "; policies: "
                 + snapshot.policies().size() + "; prepared names: " + snapshot.preparedNameCount() + "; modes: " + modes
                 + "; shared prepared references: " + sharedReferences, data, json);
+    }
+
+    private Result engine(List<String> args, boolean json) {
+        if (args.isEmpty()) throw usage("engine prepare|summary");
+        return switch (args.get(0).toLowerCase(java.util.Locale.ROOT)) {
+            case "prepare" -> {
+                requireCount(args.subList(1, args.size()), 0, "engine prepare");
+                yield engineResult("engine prepare", session.prepareEngine(), json);
+            }
+            case "summary" -> {
+                requireCount(args.subList(1, args.size()), 0, "engine summary");
+                yield engineResult("engine summary", session.requireEngine(), json);
+            }
+            default -> throw new IllegalArgumentException("unknown engine operation: " + args.get(0));
+        };
+    }
+
+    private Result engineResult(String command, ReferenceScreeningEngine engine, boolean json) {
+        var boundSnapshot = session.snapshot();
+        String data = "{\"engineName\":" + quote(engine.identity().name()) + ",\"engineVersion\":"
+                + quote(engine.identity().version()) + ",\"snapshotId\":" + quote(engine.snapshot().snapshotId())
+                + ",\"snapshotVersion\":" + quote(engine.snapshot().version())
+                + ",\"semanticFingerprint\":" + quote(boundSnapshot.manifest().semanticFingerprint()) + "}";
+        String human = "Engine " + engine.identity().name() + ":" + engine.identity().version() + "\nBound snapshot: "
+                + engine.snapshot().snapshotId() + ":" + engine.snapshot().version() + "\nSemantic fingerprint: "
+                + boundSnapshot.manifest().semanticFingerprint();
+        return simple(command, human, data, json);
+    }
+
+    private Result screen(List<String> args, boolean json) {
+        if (args.size() != 1) throw usage("screen <ordinal>");
+        long ordinal = parseLong(args.get(0), "ordinal");
+        GeneratedRequest generated = session.requireWorkload().requestAt(ordinal);
+        ScreeningOutcome outcome = session.requireEngine().evaluate(generated.request());
+        return Result.output(outcomeHuman(ordinal, outcome), envelope("screen", outcomeJson(outcome), json), false);
+    }
+
+    private static String outcomeJson(ScreeningOutcome outcome) {
+        StringBuilder json = new StringBuilder("{\"status\":").append(quote(outcome.status().name()))
+                .append(",\"decision\":").append(quote(outcome.decision().name())).append(",\"attribution\":")
+                .append(attributionJson(outcome.attribution())).append(",\"findings\":[");
+        for (int i = 0; i < outcome.findings().size(); i++) {
+            if (i > 0) json.append(',');
+            ScreeningFinding finding = outcome.findings().get(i);
+            json.append("{\"subjectId\":").append(quote(finding.subjectId().value()))
+                    .append(",\"sourceIdentity\":").append(sourceIdentity(finding.listedEntity())).append(",\"evidence\":[");
+            for (int j = 0; j < finding.evidence().size(); j++) {
+                if (j > 0) json.append(',');
+                MatchingEvidence evidence = finding.evidence().get(j);
+                json.append("{\"subjectName\":").append(nameEvidenceJson(evidence.subjectName()))
+                        .append(",\"listedName\":").append(nameEvidenceJson(evidence.listedName()))
+                        .append(",\"strategy\":").append(quote(evidence.strategy().name()))
+                        .append(",\"strategyVersion\":").append(quote(evidence.strategy().version())).append('}');
+            }
+            json.append("]}");
+        }
+        return json.append("]}").toString();
+    }
+
+    private static String attributionJson(OutcomeAttribution attribution) {
+        if (attribution instanceof EvaluationAttribution a) {
+            return "{\"kind\":\"evaluation\",\"requestId\":" + quote(a.requestId().value())
+                    + ",\"evaluatedAt\":" + quote(a.context().evaluatedAt().toString()) + ",\"policyId\":"
+                    + quote(a.policy().policyId()) + ",\"policyVersion\":" + quote(a.policy().version())
+                    + ",\"snapshotId\":" + quote(a.snapshot().snapshotId()) + ",\"snapshotVersion\":"
+                    + quote(a.snapshot().version()) + ",\"engineName\":" + quote(a.engine().name())
+                    + ",\"engineVersion\":" + quote(a.engine().version()) + "}";
+        }
+        return "{\"kind\":\"unavailable\",\"reason\":" + quote(((UnavailableAttribution) attribution).reason()) + "}";
+    }
+
+    private static String nameEvidenceJson(IdentityName name) {
+        return "{\"value\":" + quote(name.value()) + ",\"provenance\":{\"source\":"
+                + quote(name.provenance().source()) + ",\"recordReference\":"
+                + quote(name.provenance().recordReference()) + ",\"attributeReference\":"
+                + quote(name.provenance().attributeReference()) + "}}";
+    }
+
+    private static String outcomeHuman(long ordinal, ScreeningOutcome outcome) {
+        StringBuilder human = new StringBuilder("Request ").append(ordinal).append(" -> ")
+                .append(outcome.status()).append(" / ").append(outcome.decision()).append('\n');
+        if (outcome.attribution() instanceof EvaluationAttribution a) {
+            human.append("Attribution: request ").append(a.requestId().value()).append("; policy ")
+                    .append(a.policy().policyId()).append(':').append(a.policy().version()).append("; snapshot ")
+                    .append(a.snapshot().snapshotId()).append(':').append(a.snapshot().version()).append("; engine ")
+                    .append(a.engine().name()).append(':').append(a.engine().version()).append('\n');
+        } else {
+            human.append("Attribution unavailable: ").append(((UnavailableAttribution) outcome.attribution()).reason()).append('\n');
+        }
+        for (ScreeningFinding finding : outcome.findings()) {
+            human.append("Finding: subject ").append(finding.subjectId().value()).append("; source ")
+                    .append(finding.listedEntity().authority()).append('/').append(finding.listedEntity().source())
+                    .append('/').append(finding.listedEntity().recordId()).append('\n');
+            for (MatchingEvidence evidence : finding.evidence()) {
+                human.append("  ").append(evidence.subjectName().value()).append(" == ")
+                        .append(evidence.listedName().value()).append(" via ")
+                        .append(evidence.strategy()).append(':').append(evidence.strategy().version())
+                        .append(" [subject ").append(evidence.subjectName().provenance().source()).append('/')
+                        .append(evidence.subjectName().provenance().recordReference()).append('/')
+                        .append(evidence.subjectName().provenance().attributeReference()).append("; listed ")
+                        .append(evidence.listedName().provenance().source()).append('/')
+                        .append(evidence.listedName().provenance().recordReference()).append('/')
+                        .append(evidence.listedName().provenance().attributeReference()).append("]\n");
+            }
+        }
+        return human.toString().stripTrailing();
     }
 
     private static <E extends Enum<E>> E enumToken(Class<E> type, String value, String name) {

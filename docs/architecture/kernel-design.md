@@ -21,6 +21,7 @@ The Maven project remains one module. Packages express responsibilities and depe
 | `screeninglab.control.compilation` | Sequential validation and compilation of canonical datasets and versioned profiles. Does not depend on screening or laboratory packages. |
 | `screeninglab.fingerprint` | Versioned SHA-256 field encoding and canonical sanctions content encodings shared by control and the laboratory. |
 | `screeninglab.screening` | Synchronous engine contract over canonical requests and outcomes. |
+| `screeninglab.screening.reference` | Snapshot-bound exhaustive reference engine; depends on canonical domain, prepared values and shared normalization only. |
 
 `domain.identity` is shared vocabulary. `domain.input` may refer to a policy reference; `domain.policy` may refer to roles and dataset identities. `domain.outcome` composes the attribution and evidence values from the domain packages. The screening contract depends on canonical input, outcome and snapshot identity. No domain package depends on the engine contract or an engine implementation, and no engine-specific representation is exposed by the contract.
 
@@ -40,23 +41,23 @@ Fingerprints use SHA-256 with a domain/version string and ordered length-prefixe
 
 ## Functional core and imperative shell
 
-Domain values describe input, policy, intelligence, attribution and outcomes. They have no I/O or hidden clock access. Evaluation time is supplied explicitly. Future adapters, controllers and lifecycle components form the imperative shell around this semantic core. This milestone defines values and the engine boundary only; it does not add a controller or runtime lifecycle.
+Domain values describe input, policy, intelligence, attribution and outcomes. They have no I/O or hidden clock access. Evaluation time is supplied explicitly. The reference engine is synchronous, immutable after construction, and has no control-plane, laboratory, I/O, clock, activation or scheduler dependency. Its mutable collections are request-local. The laboratory composes dataset generation, snapshot compilation, workload preparation and engine construction in its explicit session state.
 
 ## Snapshot-bound screening engine
 
-`ScreeningEngine` exposes synchronous evaluation of one canonical request plus immutable engine and snapshot identities. An implementation is prepared against one snapshot and must retain that binding for its lifetime. Each evaluation must use that same snapshot; activation and replacement are separate lifecycle responsibilities. An implementation must not synchronously call the control plane during screening with a valid snapshot.
+`ScreeningEngine` exposes synchronous evaluation of one canonical request plus immutable engine and snapshot identities. `ReferenceScreeningEngine` has the explicit identity `reference-screening-engine:1`, is ready on construction and retains one immutable `CompiledSnapshot`. Every evaluation resolves the exact policy reference from that snapshot. Unknown policies and duplicate request subject IDs are rejected; there is no fallback. The engine exhaustively scans the selected subjects, datasets, records and names, emits all exact-name occurrence evidence in documented order and never short-circuits after a positive. It does not synchronously call the control plane.
 
-When engine implementations are introduced, independent requests must be safe to evaluate concurrently. Functional results and mandatory evidence must be deterministic for equivalent request, context, policy, snapshot and engine versions. Operational timing and worker metadata do not change functional results. The interface does not expose a matching algorithm or require an engine-specific input representation.
+Independent requests can be evaluated concurrently against the same immutable engine. Functional results and mandatory evidence are deterministic for equivalent request, context, policy, snapshot and engine versions. Operational timing and worker metadata do not change functional results. The interface does not expose an engine-specific input representation. The reference implementation is intentionally exhaustive and is the correctness baseline, not a retrieval optimization.
 
 ## Outcome semantics
 
 Execution status is distinct from screening decision. Completed outcomes have a determined decision and complete request, context, policy, snapshot and engine attribution. Incomplete outcomes are undetermined but may retain positive findings with evidence. Failed and rejected outcomes are undetermined. Rejection uses an explicit unavailable-attribution value because no evaluation was admitted; it cannot be confused with missing attribution on a completed evaluation. Findings require at least one attributable name comparison observation.
 
-This model reports screening conclusions only. It does not decide whether a payment proceeds, is held or is rejected. M1.3 does not evaluate requests; required-role and matching semantics are defined for M1.4 only.
+This model reports screening conclusions only. It does not decide whether a payment proceeds, is held or is rejected. The language-independent contract in `docs/architecture/screening-semantics.md` defines required-role coverage, usable-name rules, normalization, exact equality, complete evidence order, findings and aggregation. Incomplete evaluations remain undetermined while retaining valid positives. Rejected requests contain no findings and use unavailable attribution; a failure after evaluation starts retains evaluation attribution and no findings. Unexpected exceptions are not converted into successful outcomes.
 
 ## Interchangeability and differential verification
 
-The engine contract accepts and returns canonical domain values, so implementations can be substituted without changing request semantics. A future exhaustive reference engine remains the correctness baseline; alternative engines can be compared on decisions and mandatory evidence using differential tests. No engine implementation, matching behavior or performance claim is part of M1.1.
+The engine contract accepts and returns canonical domain values, so implementations can be substituted without changing request semantics. The exhaustive reference engine is the correctness baseline against which future indexed engines may be checked on decisions and mandatory evidence. This milestone makes no performance claim and adds no second engine, benchmark or differential harness.
 
 ## Future snapshot activation semantics
 

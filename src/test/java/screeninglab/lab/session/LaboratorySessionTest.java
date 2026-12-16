@@ -3,6 +3,7 @@ package screeninglab.lab.session;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -62,6 +63,37 @@ class LaboratorySessionTest {
     }
 
     @Test
+    void engineBindsToSnapshotSurvivesWorkloadEditsAndClearsOnSnapshotReplacement() {
+        LaboratorySession session = new LaboratorySession();
+        session.generateDataset();
+        session.compileSnapshot();
+        session.prepareWorkload();
+        var engine = session.prepareEngine();
+        assertTrue(session.engineReady());
+        assertEquals(session.snapshot().manifest().identity(), engine.snapshot());
+
+        session.setConfiguration(session.configuration().withValue("workload.seed", "777"));
+        assertTrue(session.snapshotReady());
+        assertTrue(session.engineReady());
+        assertEquals(engine, session.engine());
+        assertFalse(session.workloadReady());
+
+        session.prepareWorkload();
+        session.compileSnapshot();
+        assertTrue(session.snapshotReady());
+        assertFalse(session.engineReady());
+
+        session.prepareEngine();
+        session.setConfiguration(session.configuration().withValue("snapshot.id", "replacement"));
+        assertFalse(session.snapshotReady());
+        assertFalse(session.engineReady());
+
+        session.generateDataset();
+        assertFalse(session.snapshotReady());
+        assertFalse(session.engineReady());
+    }
+
+    @Test
     void generationPreparationAndDirectInspectionPublishOnlyReadyValues() {
         LaboratorySession session = new LaboratorySession();
 
@@ -109,6 +141,8 @@ class LaboratorySessionTest {
         LaboratorySession session = new LaboratorySession();
         session.generateDataset();
         session.prepareWorkload();
+        session.compileSnapshot();
+        var engine = session.prepareEngine();
         LaboratoryConfiguration before = session.configuration();
         String fingerprint = session.dataset().contentFingerprint();
 
@@ -117,6 +151,8 @@ class LaboratorySessionTest {
         assertEquals(before, session.configuration());
         assertEquals(fingerprint, session.dataset().contentFingerprint());
         assertTrue(session.workloadReady());
+        assertTrue(session.snapshotReady());
+        assertSame(engine, session.engine());
     }
 
     @Test
