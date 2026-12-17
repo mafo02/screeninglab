@@ -1,6 +1,7 @@
 # ScreeningLab shared benchmark protocol
 
-Protocol version: `screeninglab-benchmark-protocol-v1`  
+Protocol version: `screeninglab-benchmark-protocol-v1`
+
 Status: normative for M1 benchmark reports; suite definitions in this milestone remain draft until their fixture references are resolved.
 
 ## 1. Purpose and scope
