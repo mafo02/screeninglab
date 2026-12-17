@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:screeninglab:benchmark-report:schema:1",
+  "title": "ScreeningLab benchmark report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "protocol_version",
+    "report_kind",
+    "run_id",
+    "generated_at_utc",
+    "state",
+    "implementation",
+    "environment",
+    "suite",
+    "workloads",
+    "runtime_metrics",
+    "diagnostics"
+  ],
+  "properties": {
+    "schema_version": {"const": "screeninglab-benchmark-report-v1"},
+    "protocol_version": {"const": "screeninglab-benchmark-protocol-v1"},
+    "report_kind": {"enum": ["measured", "example"]},
+    "run_id": {"type": "string", "minLength": 1},
+    "generated_at_utc": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "state": {"enum": ["complete", "failed", "aborted"]},
+    "implementation": {"$ref": "#/$defs/implementation"},
+    "environment": {"$ref": "#/$defs/environment"},
+    "suite": {"$ref": "#/$defs/suiteAttribution"},
+    "workloads": {"type": "array", "items": {"$ref": "#/$defs/workloadResult"}},
+    "runtime_metrics": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_-]*)+$"},
+      "additionalProperties": {"$ref": "#/$defs/runtimeMetric"}
+    },
+    "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"report_kind": {"const": "measured"}}, "required": ["report_kind"]},
+      "then": {
+        "properties": {
+          "suite": {
+            "properties": {
+              "suite_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+            }
+          },
+          "implementation": {
+            "properties": {
+              "commit": {"type": "string", "minLength": 7}
+            }
+          },
+          "workloads": {
+            "items": {
+              "properties": {
+                "snapshot_semantic_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                "fixture_hashes": {
+                  "properties": {
+                    "manifest.json": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "datasets.json": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "policies.json": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "cases.jsonl": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"state": {"const": "complete"}}, "required": ["state"]},
+      "then": {
+        "properties": {
+          "workloads": {
+            "minItems": 1,
+            "items": {
+              "properties": {
+                "state": {"const": "complete"},
+                "conformance": {"properties": {"status": {"const": "passed"}}},
+                "repetitions": {
+                  "minItems": 1,
+                  "items": {"properties": {"state": {"const": "complete"}, "digest_validation": {"properties": {"matches_untimed": {"const": true}}}}}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "identifier": {"type": "string", "minLength": 1, "maxLength": 128},
+    "sha256OrNull": {"oneOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
+    "exactNonNegativeInteger": {
+      "oneOf": [
+        {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}
+      ]
+    },
+    "safeNonNegativeInteger": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "nullableExactInteger": {"oneOf": [{"$ref": "#/$defs/exactNonNegativeInteger"}, {"type": "null"}]},
+    "nullableNumber": {"oneOf": [{"type": "number", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}]},
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {"id": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}}
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["language", "engine_id", "engine_version", "algorithm_class", "algorithm", "commit", "dirty", "toolchain_versions", "target_architecture", "optimization_flags", "build_elapsed_ns", "build_measurement_method"],
+      "properties": {
+        "language": {"enum": ["java", "zig", "go", "rust"]},
+        "engine_id": {"type": "string", "minLength": 1},
+        "engine_version": {"type": "string", "minLength": 1},
+        "algorithm_class": {"enum": ["exhaustive", "indexed", "other"]},
+        "algorithm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version", "strategy_id", "strategy_version"],
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "version": {"type": "string", "minLength": 1},
+            "strategy_id": {"type": "string", "minLength": 1},
+            "strategy_version": {"type": "string", "minLength": 1}
+          }
+        },
+        "commit": {"oneOf": [{"type": "string", "minLength": 7}, {"type": "null"}]},
+        "dirty": {"type": "boolean"},
+        "toolchain_versions": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}},
+        "target_architecture": {"type": "string", "minLength": 1},
+        "optimization_flags": {"type": "array", "items": {"type": "string"}},
+        "build_elapsed_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "build_measurement_method": {"type": "string", "minLength": 1}
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["os_name", "os_version", "architecture", "cpu_model", "logical_cores", "physical_cores", "ram_bytes", "power_mode", "affinity_or_limits", "timer", "resource_measurement"],
+      "properties": {
+        "os_name": {"type": "string", "minLength": 1},
+        "os_version": {"type": "string", "minLength": 1},
+        "architecture": {"type": "string", "minLength": 1},
+        "cpu_model": {"type": ["string", "null"]},
+        "logical_cores": {"$ref": "#/$defs/nullableExactInteger"},
+        "physical_cores": {"$ref": "#/$defs/nullableExactInteger"},
+        "ram_bytes": {"$ref": "#/$defs/nullableExactInteger"},
+        "power_mode": {"type": ["string", "null"]},
+        "affinity_or_limits": {"type": ["string", "null"]},
+        "timer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "resolution_ns", "empty_loop_overhead_ns", "calibration_method"],
+          "properties": {
+            "name": {"type": "string", "minLength": 1},
+            "resolution_ns": {"$ref": "#/$defs/nullableExactInteger"},
+            "empty_loop_overhead_ns": {"$ref": "#/$defs/nullableExactInteger"},
+            "calibration_method": {"type": "string", "minLength": 1}
+          }
+        },
+        "resource_measurement": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "scope"],
+          "properties": {
+            "method": {"type": "string", "minLength": 1},
+            "scope": {"const": "whole_process"}
+          }
+        }
+      }
+    },
+    "suiteAttribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suite_id", "suite_version", "suite_sha256", "protocol_profile", "protocol_version", "schema_version", "fixture_schema_version"],
+      "properties": {
+        "suite_id": {"$ref": "#/$defs/identifier"},
+        "suite_version": {"type": "string", "minLength": 1},
+        "suite_sha256": {"$ref": "#/$defs/sha256OrNull"},
+        "protocol_profile": {"const": "closed-loop-sequential-v1"},
+        "protocol_version": {"const": "screeninglab-benchmark-protocol-v1"},
+        "schema_version": {"const": "screeninglab-benchmark-suite-v1"},
+        "fixture_schema_version": {"const": "screeninglab-fixture-bundle-v1"}
+      }
+    },
+    "hashes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest.json", "datasets.json", "policies.json", "cases.jsonl"],
+      "properties": {
+        "manifest.json": {"$ref": "#/$defs/sha256OrNull"},
+        "datasets.json": {"$ref": "#/$defs/sha256OrNull"},
+        "policies.json": {"$ref": "#/$defs/sha256OrNull"},
+        "cases.jsonl": {"$ref": "#/$defs/sha256OrNull"}
+      }
+    },
+    "caseRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "count", "ordering"],
+      "properties": {
+        "start": {"$ref": "#/$defs/safeNonNegativeInteger"},
+        "count": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "ordering": {"const": "ascending-ordinal"}
+      }
+    },
+    "conformance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "expected_origin_counts", "cases_checked", "mismatch_count", "mismatch_examples"],
+      "properties": {
+        "status": {"enum": ["passed", "failed", "not_run"]},
+        "expected_origin_counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["handcrafted", "reference-generated"],
+          "properties": {"handcrafted": {"$ref": "#/$defs/exactNonNegativeInteger"}, "reference-generated": {"$ref": "#/$defs/exactNonNegativeInteger"}}
+        },
+        "cases_checked": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "mismatch_count": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "mismatch_examples": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/mismatch"}}
+      }
+    },
+    "mismatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ordinal", "field_path", "expected", "actual"],
+      "properties": {
+        "ordinal": {"$ref": "#/$defs/safeNonNegativeInteger"},
+        "field_path": {"type": "string", "minLength": 1},
+        "expected": {"type": "string"},
+        "actual": {"type": "string"}
+      }
+    },
+    "identityTruth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "eligible_pairs", "expected_positive_pairs", "observed_positive_pairs", "true_positives", "false_positives", "false_negatives", "true_negatives", "excluded_incomplete", "excluded_rejected", "excluded_failed", "reason"],
+      "properties": {
+        "state": {"enum": ["collected", "not_collected", "unavailable"]},
+        "eligible_pairs": {"$ref": "#/$defs/nullableExactInteger"},
+        "expected_positive_pairs": {"$ref": "#/$defs/nullableExactInteger"},
+        "observed_positive_pairs": {"$ref": "#/$defs/nullableExactInteger"},
+        "true_positives": {"$ref": "#/$defs/nullableExactInteger"},
+        "false_positives": {"$ref": "#/$defs/nullableExactInteger"},
+        "false_negatives": {"$ref": "#/$defs/nullableExactInteger"},
+        "true_negatives": {"$ref": "#/$defs/nullableExactInteger"},
+        "excluded_incomplete": {"$ref": "#/$defs/nullableExactInteger"},
+        "excluded_rejected": {"$ref": "#/$defs/nullableExactInteger"},
+        "excluded_failed": {"$ref": "#/$defs/nullableExactInteger"},
+        "reason": {"type": ["string", "null"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"state": {"const": "collected"}}, "required": ["state"]},
+          "then": {"properties": {
+            "eligible_pairs": {"not": {"type": "null"}},
+            "expected_positive_pairs": {"not": {"type": "null"}},
+            "observed_positive_pairs": {"not": {"type": "null"}},
+            "true_positives": {"not": {"type": "null"}},
+            "false_positives": {"not": {"type": "null"}},
+            "false_negatives": {"not": {"type": "null"}},
+            "true_negatives": {"not": {"type": "null"}},
+            "excluded_incomplete": {"not": {"type": "null"}},
+            "excluded_rejected": {"not": {"type": "null"}},
+            "excluded_failed": {"not": {"type": "null"}},
+            "reason": {"type": "null"}
+          }}
+        },
+        {
+          "if": {"properties": {"state": {"enum": ["not_collected", "unavailable"]}}, "required": ["state"]},
+          "then": {"properties": {
+            "eligible_pairs": {"type": "null"},
+            "expected_positive_pairs": {"type": "null"},
+            "observed_positive_pairs": {"type": "null"},
+            "true_positives": {"type": "null"},
+            "false_positives": {"type": "null"},
+            "false_negatives": {"type": "null"},
+            "true_negatives": {"type": "null"},
+            "excluded_incomplete": {"type": "null"},
+            "excluded_rejected": {"type": "null"},
+            "excluded_failed": {"type": "null"},
+            "reason": {"type": "string", "minLength": 1}
+          }}
+        }
+      ]
+    },
+    "statusCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["COMPLETED", "INCOMPLETE", "FAILED", "REJECTED"],
+      "properties": {
+        "COMPLETED": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "INCOMPLETE": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "FAILED": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "REJECTED": {"$ref": "#/$defs/exactNonNegativeInteger"}
+      }
+    },
+    "decisionCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["NO_FINDING", "POTENTIAL_MATCH", "MATCH", "UNDETERMINED"],
+      "properties": {
+        "NO_FINDING": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "POTENTIAL_MATCH": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "MATCH": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "UNDETERMINED": {"$ref": "#/$defs/exactNonNegativeInteger"}
+      }
+    },
+    "sampleSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "unit", "values"],
+          "properties": {
+            "kind": {"const": "inline"},
+            "unit": {"const": "ns"},
+            "values": {"type": "array", "items": {"$ref": "#/$defs/exactNonNegativeInteger"}}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "path", "count", "sha256", "encoding", "unit"],
+          "properties": {
+            "kind": {"const": "sidecar"},
+            "path": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?![A-Za-z]:)(?!.*//)(?!.*(?:^|/)\\.{1,2}(?:/|$))[A-Za-z0-9._/-]+$"},
+            "count": {"$ref": "#/$defs/exactNonNegativeInteger"},
+            "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "encoding": {"const": "utf-8-lf-decimal-nanoseconds-v1"},
+            "unit": {"const": "ns"}
+          }
+        }
+      ]
+    },
+    "latency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sample_count", "minimum_ns", "maximum_ns", "mean_ns", "p50_ns", "p95_ns", "p99_ns", "p99_9_ns", "low_sample_percentiles", "samples"],
+      "properties": {
+        "sample_count": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "minimum_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "maximum_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "mean_ns": {"$ref": "#/$defs/nullableNumber"},
+        "p50_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "p95_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "p99_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "p99_9_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "low_sample_percentiles": {"type": "array", "uniqueItems": true, "items": {"enum": ["p50", "p95", "p99", "p99.9"]}},
+        "samples": {"$ref": "#/$defs/sampleSource"}
+      }
+    },
+    "digestValidation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "measured_sha256", "untimed_sha256", "matches_untimed"],
+      "properties": {
+        "algorithm": {"const": "screeninglab-semantic-outcome-checksum-v1"},
+        "measured_sha256": {"$ref": "#/$defs/sha256OrNull"},
+        "untimed_sha256": {"$ref": "#/$defs/sha256OrNull"},
+        "matches_untimed": {"type": ["boolean", "null"]}
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["process_user_cpu_ns", "process_system_cpu_ns", "peak_rss_bytes", "scope", "method"],
+      "properties": {
+        "process_user_cpu_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "process_system_cpu_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "peak_rss_bytes": {"$ref": "#/$defs/nullableExactInteger"},
+        "scope": {"const": "whole_process"},
+        "method": {"type": "string", "minLength": 1}
+      }
+    },
+    "repetition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repetition_id", "state", "phase_durations_ns", "attempted_evaluations", "returned_evaluations", "status_counts", "decision_counts", "subjects_submitted", "subjects_selected", "loop_elapsed_ns", "throughput_evaluations_per_second", "latency", "digest_validation", "resources", "diagnostics"],
+      "properties": {
+        "repetition_id": {"type": "string", "minLength": 1},
+        "state": {"enum": ["complete", "failed", "aborted"]},
+        "phase_durations_ns": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["process_startup", "fixture_integrity_parse", "snapshot_compile", "request_materialization", "semantic_conformance", "warmup", "measured_loop", "untimed_digest_validation", "report_writing"],
+          "properties": {
+            "process_startup": {"$ref": "#/$defs/nullableExactInteger"},
+            "fixture_integrity_parse": {"$ref": "#/$defs/nullableExactInteger"},
+            "snapshot_compile": {"$ref": "#/$defs/nullableExactInteger"},
+            "request_materialization": {"$ref": "#/$defs/nullableExactInteger"},
+            "semantic_conformance": {"$ref": "#/$defs/nullableExactInteger"},
+            "warmup": {"$ref": "#/$defs/nullableExactInteger"},
+            "measured_loop": {"$ref": "#/$defs/nullableExactInteger"},
+            "untimed_digest_validation": {"$ref": "#/$defs/nullableExactInteger"},
+            "report_writing": {"$ref": "#/$defs/nullableExactInteger"}
+          }
+        },
+        "attempted_evaluations": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "returned_evaluations": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "status_counts": {"$ref": "#/$defs/statusCounts"},
+        "decision_counts": {"$ref": "#/$defs/decisionCounts"},
+        "subjects_submitted": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "subjects_selected": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "loop_elapsed_ns": {"$ref": "#/$defs/nullableExactInteger"},
+        "throughput_evaluations_per_second": {"$ref": "#/$defs/nullableNumber"},
+        "latency": {"$ref": "#/$defs/latency"},
+        "digest_validation": {"$ref": "#/$defs/digestValidation"},
+        "resources": {"$ref": "#/$defs/resources"},
+        "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
+      }
+    },
+    "workloadResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workload_id", "state", "fixture_hashes", "snapshot_semantic_fingerprint", "policy", "source_record_count", "name_occurrence_count", "request_count", "subjects_per_request", "case_range", "worker_count", "ordering", "warmup_full_passes", "measured_full_passes", "configured_repetitions", "conformance", "synthetic_identity_metrics", "repetitions"],
+      "properties": {
+        "workload_id": {"$ref": "#/$defs/identifier"},
+        "state": {"enum": ["complete", "failed", "aborted"]},
+        "fixture_hashes": {"$ref": "#/$defs/hashes"},
+        "snapshot_semantic_fingerprint": {"$ref": "#/$defs/sha256OrNull"},
+        "policy": {"$ref": "#/$defs/policy"},
+        "source_record_count": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "name_occurrence_count": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "request_count": {"$ref": "#/$defs/exactNonNegativeInteger"},
+        "subjects_per_request": {"type": "integer", "minimum": 1},
+        "case_range": {"$ref": "#/$defs/caseRange"},
+        "worker_count": {"const": 1},
+        "ordering": {"const": "ascending-ordinal"},
+        "warmup_full_passes": {"type": "integer", "minimum": 0, "maximum": 1},
+        "measured_full_passes": {"const": 1},
+        "configured_repetitions": {"type": "integer", "minimum": 1, "maximum": 3},
+        "conformance": {"$ref": "#/$defs/conformance"},
+        "synthetic_identity_metrics": {"$ref": "#/$defs/identityTruth"},
+        "repetitions": {"type": "array", "items": {"$ref": "#/$defs/repetition"}}
+      }
+    },
+    "runtimeMetric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "unit", "scope", "method", "description"],
+      "properties": {
+        "value": {"type": ["number", "string", "null"]},
+        "unit": {"type": "string", "minLength": 1},
+        "scope": {"type": "string", "minLength": 1},
+        "method": {"type": "string", "minLength": 1},
+        "description": {"type": "string", "minLength": 1}
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["severity", "code", "message"],
+      "properties": {
+        "severity": {"enum": ["info", "warning", "error"]},
+        "code": {"type": "string", "minLength": 1},
+        "message": {"type": "string", "minLength": 1},
+        "workload_id": {"type": ["string", "null"]},
+        "repetition_id": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

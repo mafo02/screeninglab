@@ -1,0 +1,106 @@
+{
+  "schema_version": "screeninglab-benchmark-suite-v1",
+  "suite_id": "smoke-v1",
+  "suite_version": "1",
+  "protocol_version": "screeninglab-benchmark-protocol-v1",
+  "status": "draft",
+  "title": "ScreeningLab conformance and smoke suite v1",
+  "description": "A small fixture preparation and execution check. Not a performance claim.",
+  "fixture_schema_version": "screeninglab-fixture-bundle-v1",
+  "default_execution": {
+    "worker_count": 1,
+    "execution_model": "closed-loop-sequential-v1",
+    "ordering": "ascending-ordinal",
+    "measured_full_passes": 1,
+    "warmup_full_passes": 0,
+    "independent_repetitions": 1
+  },
+  "workloads": [
+    {
+      "workload_id": "SMK-01",
+      "description": "100 source records and 100 requests across all feasible M1.5 scenarios, plus the independent M1.5 handcrafted conformance bundle.",
+      "fixture": {
+        "state": "unresolved",
+        "locator": {"root": "fixture_root", "path": "smoke-v1/SMK-01"},
+        "manifest_sha256": null,
+        "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null},
+        "snapshot": {"id": "screeninglab-smoke-snapshot", "version": null, "semantic_fingerprint": null}
+      },
+      "case_range": {"start": 0, "count": 100, "ordering": "ascending-ordinal"},
+      "definition": {
+        "dataset": {
+          "dataset_id": "smoke-dataset",
+          "dataset_version": "1",
+          "authority": "synthetic-authority",
+          "source_a": "source-a",
+          "source_b": "source-b",
+          "source_record_count": 100,
+          "source_a_records": 50,
+          "source_b_records": 50,
+          "overlap_identities": 10,
+          "distinct_identities": 90,
+          "aliases_per_record": 2,
+          "name_occurrences_per_record": 3
+        },
+        "request": {
+          "workload_id": "smoke-workload",
+          "request_count": 100,
+          "subject_profile": "TYPICAL",
+          "subjects_per_request": 4,
+          "request_names_per_subject": 1,
+          "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"},
+          "purpose": "EXECUTION",
+          "policy": {"id": "smoke-policy", "version": "1"},
+          "required_roles": ["debtor"],
+          "applicable_roles_in_profile_order": ["debtor", "creditor", "debtor-agent", "creditor-agent"],
+          "scenario_composition": [
+            {"scenario": "CLEAN_NEGATIVE", "requests": 20},
+            {"scenario": "EXACT_PRIMARY", "requests": 15},
+            {"scenario": "EXACT_ALIAS", "requests": 15},
+            {"scenario": "CASE_VARIATION", "requests": 10},
+            {"scenario": "IDENTICAL_NAME_COLLISION", "requests": 10},
+            {"scenario": "CROSS_SOURCE_LISTING", "requests": 10},
+            {"scenario": "MULTIPLE_LISTED_SUBJECTS", "requests": 10},
+            {"scenario": "REPEATED_IDENTITY", "requests": 10}
+          ],
+          "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+          "first_evaluation_time": "2026-01-01T00:00:00Z",
+          "evaluation_interval_ms": 1000
+        }
+      },
+      "origin": {
+        "kind": "synthetic",
+        "population": {"people": 600, "organisations": 400, "aliases_per_identity": 2, "seed": 17, "generator_version": "population-v1"},
+        "dataset_seed": 29,
+        "dataset_generator_version": "sanctions-dataset-v1",
+        "workload_seed": 31,
+        "workload_generator_version": "request-workload-v1",
+        "vocabulary_version": "v1",
+        "deterministic_algorithm": "sha256-counter-v1",
+        "first_evaluation_time": "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms": 1000
+      },
+      "execution": {
+        "worker_count": 1,
+        "execution_model": "closed-loop-sequential-v1",
+        "ordering": "ascending-ordinal",
+        "measured_full_passes": 1,
+        "warmup_full_passes": 0,
+        "independent_repetitions": 1
+      },
+      "conformance_fixtures": [
+        {
+          "origin": "handcrafted",
+          "locator": {"root": "repository", "path": "docs/conformance/handcrafted"},
+          "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+          "payload_sha256": {
+            "datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+            "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+            "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+          },
+          "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}
+        }
+      ]
+    }
+  ]
+}

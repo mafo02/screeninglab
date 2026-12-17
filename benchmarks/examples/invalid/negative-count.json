@@ -1,0 +1,196 @@
+{
+  "schema_version": "screeninglab-benchmark-report-v1",
+  "protocol_version": "screeninglab-benchmark-protocol-v1",
+  "report_kind": "example",
+  "run_id": "example-complete-only",
+  "generated_at_utc": "2026-01-01T00:00:00Z",
+  "state": "complete",
+  "implementation": {
+    "language": "java",
+    "engine_id": "illustrative-reference",
+    "engine_version": "example",
+    "algorithm_class": "exhaustive",
+    "algorithm": {
+      "id": "exhaustive-reference-example",
+      "version": "1",
+      "strategy_id": "EXACT_NAME",
+      "strategy_version": "1"
+    },
+    "commit": null,
+    "dirty": false,
+    "toolchain_versions": {
+      "runtime": "illustrative only"
+    },
+    "target_architecture": "illustrative-architecture",
+    "optimization_flags": [],
+    "build_elapsed_ns": null,
+    "build_measurement_method": "illustrative; no build was timed"
+  },
+  "environment": {
+    "os_name": "illustrative OS",
+    "os_version": "example",
+    "architecture": "illustrative-architecture",
+    "cpu_model": null,
+    "logical_cores": null,
+    "physical_cores": null,
+    "ram_bytes": null,
+    "power_mode": null,
+    "affinity_or_limits": null,
+    "timer": {
+      "name": "illustrative monotonic timer",
+      "resolution_ns": 1,
+      "empty_loop_overhead_ns": 1,
+      "calibration_method": "illustrative; no calibration was run"
+    },
+    "resource_measurement": {
+      "method": "illustrative; no resource collection was run",
+      "scope": "whole_process"
+    }
+  },
+  "suite": {
+    "suite_id": "example-suite",
+    "suite_version": "1",
+    "suite_sha256": null,
+    "protocol_profile": "closed-loop-sequential-v1",
+    "protocol_version": "screeninglab-benchmark-protocol-v1",
+    "schema_version": "screeninglab-benchmark-suite-v1",
+    "fixture_schema_version": "screeninglab-fixture-bundle-v1"
+  },
+  "workloads": [
+    {
+      "workload_id": "EXAMPLE-01",
+      "state": "complete",
+      "fixture_hashes": {
+        "manifest.json": null,
+        "datasets.json": null,
+        "policies.json": null,
+        "cases.jsonl": null
+      },
+      "snapshot_semantic_fingerprint": null,
+      "policy": {
+        "id": "example-policy",
+        "version": "1"
+      },
+      "source_record_count": 4,
+      "name_occurrence_count": 12,
+      "request_count": 3,
+      "subjects_per_request": 2,
+      "case_range": {
+        "start": 0,
+        "count": 3,
+        "ordering": "ascending-ordinal"
+      },
+      "worker_count": 1,
+      "ordering": "ascending-ordinal",
+      "warmup_full_passes": 0,
+      "measured_full_passes": 1,
+      "configured_repetitions": 1,
+      "conformance": {
+        "status": "passed",
+        "expected_origin_counts": {
+          "handcrafted": 3,
+          "reference-generated": 0
+        },
+        "cases_checked": 3,
+        "mismatch_count": 0,
+        "mismatch_examples": []
+      },
+      "synthetic_identity_metrics": {
+        "state": "not_collected",
+        "eligible_pairs": null,
+        "expected_positive_pairs": null,
+        "observed_positive_pairs": null,
+        "true_positives": null,
+        "false_positives": null,
+        "false_negatives": null,
+        "true_negatives": null,
+        "excluded_incomplete": null,
+        "excluded_rejected": null,
+        "excluded_failed": null,
+        "reason": "Illustrative report; synthetic identity truth was not collected."
+      },
+      "repetitions": [
+        {
+          "repetition_id": "rep-01",
+          "state": "complete",
+          "phase_durations_ns": {
+            "process_startup": 1000000,
+            "fixture_integrity_parse": 1000000,
+            "snapshot_compile": 1000000,
+            "request_materialization": 1000000,
+            "semantic_conformance": 1000000,
+            "warmup": 0,
+            "measured_loop": 6000,
+            "untimed_digest_validation": 1000000,
+            "report_writing": 1000000
+          },
+          "attempted_evaluations": 3,
+          "returned_evaluations": -1,
+          "status_counts": {
+            "COMPLETED": 3,
+            "INCOMPLETE": 0,
+            "FAILED": 0,
+            "REJECTED": 0
+          },
+          "decision_counts": {
+            "NO_FINDING": 1,
+            "POTENTIAL_MATCH": 0,
+            "MATCH": 2,
+            "UNDETERMINED": 0
+          },
+          "subjects_submitted": 6,
+          "subjects_selected": 6,
+          "loop_elapsed_ns": 6000,
+          "throughput_evaluations_per_second": 500000,
+          "latency": {
+            "sample_count": 3,
+            "minimum_ns": 1000,
+            "maximum_ns": 3000,
+            "mean_ns": 2000,
+            "p50_ns": 2000,
+            "p95_ns": 3000,
+            "p99_ns": 3000,
+            "p99_9_ns": 3000,
+            "low_sample_percentiles": [
+              "p50",
+              "p95",
+              "p99",
+              "p99.9"
+            ],
+            "samples": {
+              "kind": "inline",
+              "unit": "ns",
+              "values": [
+                1000,
+                2000,
+                3000
+              ]
+            }
+          },
+          "digest_validation": {
+            "algorithm": "screeninglab-semantic-outcome-checksum-v1",
+            "measured_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "untimed_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "matches_untimed": true
+          },
+          "resources": {
+            "process_user_cpu_ns": null,
+            "process_system_cpu_ns": null,
+            "peak_rss_bytes": null,
+            "scope": "whole_process",
+            "method": "illustrative; no resource collection was run"
+          },
+          "diagnostics": []
+        }
+      ]
+    }
+  ],
+  "runtime_metrics": {},
+  "diagnostics": [
+    {
+      "severity": "info",
+      "code": "EXAMPLE_NOT_MEASURED",
+      "message": "Every value in this report is illustrative protocol data, not a benchmark measurement."
+    }
+  ]
+}
