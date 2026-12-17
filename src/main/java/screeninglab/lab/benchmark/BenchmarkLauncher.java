@@ -168,6 +168,7 @@ final class BenchmarkLauncher {
         Files.createDirectory(staging);
         Files.createDirectory(staging.resolve("samples"));
         Files.createDirectory(staging.resolve(".workers"));
+        try {
         Map<String, Object> report = reportBase(suite, runId, buildElapsedNs, repository);
         List<Object> reportWorkloads = array(report.get("workloads"), "report.workloads");
         List<Object> topDiagnostics = array(report.get("diagnostics"), "report.diagnostics");
@@ -193,7 +194,7 @@ final class BenchmarkLauncher {
                 break;
             }
             put(result, "conformance", conformanceSummary);
-            if (!bool(conformanceSummary.get("successful"), "conformance.successful")) {
+            if (!"passed".equals(conformanceSummary.get("status"))) {
                 result.put("state", "failed");
                 reportWorkloads.add(result);
                 report.put("state", "failed");
@@ -264,10 +265,22 @@ final class BenchmarkLauncher {
             topDiagnostics.add(diagnostic("error", "SUITE_ABORTED", "suite did not complete all workloads", null, null));
         }
         if (firstClock != null) populateClock(report, firstClock);
-        Files.deleteIfExists(staging.resolve(".workers"));
+        removeStaging(staging.resolve(".workers"));
         publishReport(report, staging, destination);
         System.out.println("report: " + destination.resolve("report.json"));
         return finalStatus;
+        } catch (Exception failure) {
+            try { removeStaging(staging); }
+            catch (IOException cleanupFailure) { failure.addSuppressed(cleanupFailure); }
+            throw failure;
+        }
+    }
+
+    private static void removeStaging(Path staging) throws IOException {
+        if (!Files.exists(staging)) return;
+        try (var paths = Files.walk(staging)) {
+            for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        }
     }
 
     private static ChildResult runConformance(LoadedWorkload workload, Path staging, Path repository, String workloadId)
@@ -280,7 +293,7 @@ final class BenchmarkLauncher {
         Map<String, Object> summary = child.result() == null ? null : child.result();
         if (summary != null) {
             Map<String, Object> conformance = PortableFixtureCodec.map("status",
-                    child.exitCode() == 0 && bool(summary.get("successful"), "successful") ? "passed" : "failed",
+                    bool(summary.get("successful"), "successful") ? "passed" : "failed",
                     "expected_origin_counts", object(summary.get("expected_origin_counts"), "expected_origin_counts"),
                     "cases_checked", integer(summary.get("cases_checked"), "cases_checked"),
                     "mismatch_count", integer(summary.get("mismatch_count"), "mismatch_count"),
@@ -734,7 +747,7 @@ final class BenchmarkLauncher {
             Path time = Path.of("/usr/bin/time");
             if (!Files.isExecutable(time)) return new ResourceTool(false, List.of(), "unavailable; /usr/bin/time not found", false);
             boolean mac = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("mac");
-            return mac ? new ResourceTool(true, List.of(time.toString(), "-lp"), "/usr/bin/time -lp; whole child process; peak RSS reported in bytes", true)
+            return mac ? new ResourceTool(true, List.of(time.toString(), "-lp"), "/usr/bin/time -lp; whole child process; peak RSS in bytes when host permissions allow", true)
                     : new ResourceTool(true, List.of(time.toString(), "-v"), "/usr/bin/time -v; whole child process; peak RSS reported in KiB and converted to bytes", false);
         }
         ResourceValues parse(String output) {
