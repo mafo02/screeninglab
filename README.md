@@ -16,7 +16,7 @@ Build, run tests and create the executable JAR with:
 
 ## Shared benchmark protocol
 
-The language-independent benchmark protocol, JSON schemas, draft smoke/reference suites and illustrative report examples are under [`specifications/`](specifications/benchmark-protocol.md) and [`benchmarks/`](benchmarks/README.md). Suite fixtures remain unresolved until M1.7; M1.6 adds no benchmark runner or measurements. See [`docs/roadmap.md`](docs/roadmap.md) for the agreed follow-up sequence.
+The language-independent benchmark protocol, published smoke/reference suites, portable fixture corpus and report schemas are under [`specifications/`](specifications/benchmark-protocol.md) and [`benchmarks/`](benchmarks/README.md). Run `./bench.sh --suite smoke-v1` for the packaged smoke check or `./bench.sh` for the complete reference suite. See [`docs/roadmap.md`](docs/roadmap.md) for the agreed follow-up sequence.
 
 ## Start the laboratory
 

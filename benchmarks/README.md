@@ -1,6 +1,6 @@
 # Benchmark suites and reports
 
-This directory contains suite definitions and small report examples for the language-independent [M1.6 benchmark protocol](../specifications/benchmark-protocol.md). No benchmark runner or performance measurements are included in this milestone.
+This directory contains the published benchmark suites, materialized corpus location, measured report output location and small examples for the language-independent [M1.6 benchmark protocol](../specifications/benchmark-protocol.md).
 
 ## Suites and state
 
@@ -8,15 +8,15 @@ This directory contains suite definitions and small report examples for the lang
 - [`suites/reference-v1.json`](suites/reference-v1.json) defines REF-01 through REF-08 from the M1.6 workload matrix.
 - [`examples/`](examples/) contains protocol examples only. `report_kind=example` means no value is a measurement.
 
-Both suites have `status: draft`. Their canonical workload fixture bundles have not yet been materialized, so their locators are plans and their manifest/payload/snapshot hashes are explicitly null. A future runner MUST reject them until M1.7 materializes the inputs, validates them independently, records their real hashes and publishes a new suite byte sequence. The suite file's SHA-256 is calculated over its exact UTF-8 bytes by a runner; it is not embedded in that file. Changing suite semantics or a resolved fixture requires a new suite version.
+M1.7 publishes these suites as version 2 with resolved fixtures and exact hashes. The runner rejects draft suites, unresolved references, tampered bytes, unsupported versions and unsafe paths. The suite file's SHA-256 is calculated over its exact UTF-8 bytes and reported separately; it is not embedded in that file. Changing suite semantics or a resolved fixture requires a new suite version.
 
-The M1.5 handcrafted bundle used as a pre-run conformance fixture already exists at `docs/conformance/handcrafted/`. Its exact manifest and payload hashes are recorded in each suite. That bundle is not a substitute for the unresolved benchmark workload bundle: each benchmark workload also carries its own expected outcomes and full ordered evidence.
+The M1.5 handcrafted bundle used as a pre-run conformance fixture already exists at `docs/conformance/handcrafted/`. Its exact manifest and payload hashes are recorded in each suite. Each benchmark workload also carries its own expected outcomes and full ordered evidence.
 
-## Proposed workload definitions
+## Published workload definitions
 
 All reference workloads use `NFC_LOWER_ROOT:1`, `EXACT_NAME:1`, one request-name assertion per subject, three listed-name occurrences per source record (one primary plus two aliases), and a single selected policy requiring `debtor`. Applicable roles follow the profile's order in `RequestProfile`: MINIMAL is `[debtor]`; TYPICAL adds `creditor`, `debtor-agent`, `creditor-agent`; COMPLEX adds `intermediary-agent`, `remittance`, `ultimate-debtor`, `ultimate-creditor`. Subject fillers remain present according to the profile. Cases are ordered by zero-based ascending ordinal; per-outcome finding/evidence ordering is the M1.4 contract.
 
-Synthetic reference definitions use population seed 17, dataset seed 29, workload seed 31; `population-v1`, `sanctions-dataset-v1`, `request-workload-v1`, vocabulary `v1`, and `sha256-counter-v1`. Evaluation begins at `2026-01-01T00:00:00Z`, interval 1,000 ms, purpose `EXECUTION`, aliases per identity/record 2. Dataset record counts are source A + source B. Except where noted, 10,000 source records means 5,000 per source, overlap 1,000, 9,000 distinct listed identities; the proposed population is 7,200 people plus 4,800 organisations. REF-01 uses 1,000 records (500 per source, overlap 100, 900 distinct identities) and a 1,200-person/800-organisation population. These populations leave unlisted identities for workload fillers and meet the M1.5 total population and dataset bounds. Fixture generation and policy validation in M1.7 remain required before publication.
+Synthetic reference definitions use population seed 17, dataset seed 29, workload seed 31; `population-v1`, `sanctions-dataset-v1`, `request-workload-v1`, vocabulary `v1`, and `sha256-counter-v1`. Evaluation begins at `2026-01-01T00:00:00Z`, interval 1,000 ms, purpose `EXECUTION`, aliases per identity/record 2. Dataset record counts are source A + source B. Except where noted, 10,000 source records means 5,000 per source, overlap 1,000, 9,000 distinct listed identities; the population is 7,200 people plus 4,800 organisations. REF-01 uses 1,000 records (500 per source, overlap 100, 900 distinct identities) and a 1,200-person/800-organisation population. These populations leave unlisted identities for workload fillers and meet the M1.5 total population and dataset bounds. M1.7 materializes and validates these inputs.
 
 | Workload | Source records / requests | Subjects | Scenario or case composition | Additional bound |
 |---|---:|---:|---|---|
@@ -29,11 +29,11 @@ Synthetic reference definitions use population seed 17, dataset seed 29, workloa
 | REF-07 | 10,000 / 1,000 | 4 | 300 clean negative; 100 each of the other seven feasible M1.5 scenarios | Mixed typical workload. |
 | REF-08 | 10,000 / 10,000 | 4 | 3,000 clean negative; 1,000 each of the other seven feasible M1.5 scenarios | Finite sequential evaluation; not file ingestion, concurrent batch or sustained duration. |
 
-All synthetic scenario counts sum to their request count. `EXACT_ALIAS` requires at least one alias, `CROSS_SOURCE_LISTING` requires positive overlap, and `MULTIPLE_LISTED_SUBJECTS` / `REPEATED_IDENTITY` require at least two subjects. The proposed datasets have two aliases, positive overlap where used, and enough distinct/unlisted identities for the profiles. REF-04's minimum finding rate is a fixture acceptance condition, not an assumed measured result.
+All synthetic scenario counts sum to their request count. `EXACT_ALIAS` requires at least one alias, `CROSS_SOURCE_LISTING` requires positive overlap, and `MULTIPLE_LISTED_SUBJECTS` / `REPEATED_IDENTITY` require at least two subjects. The datasets have two aliases, positive overlap where used, and enough distinct/unlisted identities for the profiles. REF-04's minimum finding rate is a fixture acceptance condition; its measured fixture result is recorded in the M1.7 review report.
 
 ### Handcrafted fixture recipes
 
-M1.5's current vocabulary contains Latin and Latin-extended values, and its synthetic workload scenarios do not construct repeated matching occurrences in two distinct source records. REF-05 and REF-06 therefore use explicit canonical JSON bundles, not independently regenerated values in each engine. Their `recipe_id` and ordered cases become immutable when materialized in M1.7.
+M1.5's current vocabulary contains Latin and Latin-extended values, and its synthetic workload scenarios do not construct repeated matching occurrences in two distinct source records. REF-05 and REF-06 therefore use explicit canonical JSON bundles, not independently regenerated values in each engine. Their `recipe_id` and ordered cases were materialized and published in M1.7.
 
 REF-05 contains two sources with 500 records each, 100 cross-source identity memberships, 900 distinct identities, and three ordered name occurrences per source record. Each request has four subjects, one name per subject; one subject is the target and the other three are unique nonmatching fillers. Groups are ordinal-contiguous and ordered as listed in the suite. Within each 250-case group, use these fixed case mappings:
 
@@ -50,13 +50,19 @@ REF-06 has two different `SourceIdentity` records (one per source) sharing a col
 
 ## Fixture preparation and publication
 
+Operators can materialize the canonical corpus with `./tools/materialize-benchmark-corpus.sh`. The command accepts `--fixtures DIR`, `--suite-output DIR`, `--archive FILE` and an optional `--suite smoke-v1|reference-v1`; relative paths resolve from the calling directory. It refuses to overwrite an existing bundle or archive. Materialization validates every expected outcome with the independent M1.5 comparator. Keep the published fixture bytes unchanged after verification.
+
+The operator command is `./bench.sh` for the complete reference suite, or `./bench.sh --suite smoke-v1` for the smoke suite. `implementations/java/bench.sh` forwards the same options. Defaults are the checked-in suite definitions, `benchmarks/fixtures/` and `benchmarks/results/`; explicit relative suite, fixture and output paths resolve from the caller's working directory. The script packages the executable once per invocation before starting fresh worker JVMs. `./bench.sh --help` prints usage without building.
+
+M1.7 produces a versioned ZIP corpus archive with a `SHA256SUMS` inventory. The archive is a local artifact until an external retention location is selected; do not treat local generation as a stable retrieval identifier.
+
 Each workload fixture is the existing M1.5 directory bundle: `manifest.json`, `datasets.json`, `policies.json` and `cases.jsonl`. No prepared Java memory image or new benchmark-specific request format is permitted. Preserve original names, provenance, dataset/policy order, evidence occurrence order and independently authored expected outcomes. Keep synthetic identity truth separate from engine input. Verify the M1.5 payload hashes before preparation and run complete semantic conformance before warmup or measurement.
 
-The future fixture root defaults to `benchmarks/fixtures/`; `--fixtures <directory>` supplies an alternate root. A suite locator with root `fixture_root` resolves beneath that directory. A locator with root `repository` resolves beneath repository root. Reject absolute paths, `..`, symlinks or normalized paths that escape the declared root, missing files, unsupported versions, hash mismatch or noncontiguous case ordinals. Hash the exact suite and payload bytes; do not normalize JSON before hashing.
+The fixture root defaults to `benchmarks/fixtures/`; `--fixtures <directory>` supplies an alternate root. A suite locator with root `fixture_root` resolves beneath that directory. A locator with root `repository` resolves beneath repository root. The Java runner rejects absolute fixture locators, `..`, symlinks, paths that escape the declared root, missing files, unsupported versions, hash mismatch or noncontiguous case ordinals. It hashes exact suite and payload bytes; it does not normalize JSON before hashing.
 
-Large materialized bundles and measured report bundles are ignored by Git under `benchmarks/fixtures/` and `benchmarks/results/`. Retain exact fixture bytes, generation configuration, manifest, suite file and suite hash in an external versioned artifact store with access controls and integrity retention appropriate to the experiment. Record a stable retrieval identifier in experiment notes; the portable report itself must remain self-contained and cannot depend on that store. Do not edit a materialized fixture in place. Small conformance fixtures, schemas, suite definitions and clearly labeled examples remain in Git.
+Large materialized bundles and measured report bundles are ignored by Git under `benchmarks/fixtures/` and `benchmarks/results/`. Retain exact fixture bytes, generation configuration, manifest, suite file and suite hash in an external versioned artifact store with access controls and integrity retention appropriate to the experiment. Record a stable retrieval identifier in experiment notes; the portable report itself must remain self-contained and cannot depend on that store. Do not edit a materialized fixture in place. Small conformance fixtures, schemas, suite definitions and clearly labeled examples remain in Git. M1.7 creates a local archive but does not publish to an external store.
 
-Publication steps for M1.7 or a later suite version:
+Publication steps for this corpus or a later suite version:
 
 1. Materialize the canonical bundle once from the suite's fixed generator inputs or handcrafted recipe.
 2. Verify counts, feasibility, policy/snapshot identity, semantic fingerprint, case ordinals, full expected outcomes and applicable M1.5 hashes.
@@ -66,7 +72,7 @@ Publication steps for M1.7 or a later suite version:
 
 ## Invocation and reports
 
-The future scripts and exact exit codes are specified in [benchmark-protocol.md](../specifications/benchmark-protocol.md). From repository root, an implementation accepts the same `--suite`, `--output` and `--fixtures` arguments. The default is `reference-v1`; smoke is opt-in. M1.6 creates no `bench.sh` files. A runner records one report bundle per invocation in `benchmarks/results/` (or the selected output directory), publishes through a temporary sibling and never overwrites an existing bundle.
+The scripts and exact exit codes are specified in [benchmark-protocol.md](../specifications/benchmark-protocol.md). From any working directory, the Java entry points accept the same `--suite`, `--output` and `--fixtures` arguments. The default is `reference-v1`; smoke is opt-in. A runner records one report bundle per invocation in `benchmarks/results/` (or the selected output directory), publishes through a temporary sibling and never overwrites an existing bundle.
 
 Each report bundle contains `report.json` and all referenced sidecars. The report stores relative bundle paths and hashes; it contains no mandatory absolute machine paths. V1 reference-suite latency samples use one exact decimal nanosecond value per JSONL line in evaluation order. The suite's three repetitions are retained separately; do not merge samples or average per-repetition percentiles. Failed or aborted diagnostics are retained when possible and never converted to success.
 

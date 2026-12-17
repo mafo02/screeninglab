@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.LongFunction;
 import screeninglab.domain.policy.ScreeningProfile;
 import screeninglab.domain.sanctions.DatasetIdentity;
 import screeninglab.domain.sanctions.SanctionsDataset;
@@ -76,6 +77,68 @@ public final class PortableFixtureExporter {
                             "version", snapshot.manifest().identity().version(),
                             "semanticFingerprint", snapshot.manifest().semanticFingerprint()),
                     "payloadSha256", hashes);
+            Files.writeString(temporary.resolve("manifest.json"), FixtureJson.write(manifest) + "\n", StandardCharsets.UTF_8);
+            try { Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE); }
+            catch (AtomicMoveNotSupportedException exception) { Files.move(temporary, target); }
+        } catch (IOException | RuntimeException exception) {
+            removeTemporary(temporary);
+            throw exception;
+        }
+    }
+
+    /** Writes cases supplied by an independent oracle or an authored fixture recipe. */
+    public void exportCases(Path destination, CompiledSnapshot snapshot, long start, long count,
+            LongFunction<PortableFixtureCase> caseAt) throws IOException {
+        exportCases(destination, snapshot, start, count, null, caseAt);
+    }
+
+    /** Writes cases and optional generator configuration provenance in the existing M1.5 manifest. */
+    public void exportCases(Path destination, CompiledSnapshot snapshot, long start, long count,
+            String workloadConfigurationFingerprint, LongFunction<PortableFixtureCase> caseAt) throws IOException {
+        if (start < 0 || count <= 0) throw new IllegalArgumentException("fixture range must be nonnegative and nonempty");
+        long end = Math.addExact(start, count);
+        if (end > screeninglab.lab.session.LaboratoryConfiguration.MAX_WORKLOAD_REQUESTS)
+            throw new IllegalArgumentException("fixture range exceeds the supported case limit");
+        if (snapshot == null || caseAt == null) throw new NullPointerException("snapshot and caseAt are required");
+        Path target = destination.toAbsolutePath().normalize();
+        if (Files.exists(target)) throw new IllegalArgumentException("fixture destination already exists: " + target);
+        Path parent = target.getParent();
+        if (parent == null || !Files.isDirectory(parent))
+            throw new IllegalArgumentException("fixture destination parent directory does not exist: " + parent);
+        List<SanctionsDataset> datasets = canonicalDatasets(snapshot);
+        validateUnicode(snapshot);
+        List<ScreeningProfile> policies = profiles(snapshot);
+        Path temporary = Files.createTempDirectory(parent, "." + target.getFileName() + ".tmp-");
+        try {
+            Files.writeString(temporary.resolve(PortableFixtureCodec.DATASETS_FILE),
+                    FixtureJson.write(PortableFixtureCodec.datasetsPayload(datasets)) + "\n", StandardCharsets.UTF_8);
+            Files.writeString(temporary.resolve(PortableFixtureCodec.POLICIES_FILE),
+                    FixtureJson.write(PortableFixtureCodec.policiesPayload(policies)) + "\n", StandardCharsets.UTF_8);
+            Path cases = temporary.resolve(PortableFixtureCodec.CASES_FILE);
+            try (BufferedWriter writer = Files.newBufferedWriter(cases, StandardCharsets.UTF_8)) {
+                for (long ordinal = start; ordinal < end; ordinal++) {
+                    PortableFixtureCase row = java.util.Objects.requireNonNull(caseAt.apply(ordinal), "fixture case");
+                    if (row.ordinal() != ordinal) throw new IllegalArgumentException("fixture source returned a noncontiguous ordinal");
+                    writer.write(FixtureJson.write(PortableFixtureCodec.caseRow(ordinal, row.request(),
+                            row.expectedOutcome(), row.identityTruth(), row.expectedOutcomeOrigin())));
+                    writer.write('\n');
+                }
+            }
+            Map<String, Object> hashes = new LinkedHashMap<>();
+            hashes.put(PortableFixtureCodec.DATASETS_FILE, PortableFixtureCodec.sha256(temporary.resolve(PortableFixtureCodec.DATASETS_FILE)));
+            hashes.put(PortableFixtureCodec.POLICIES_FILE, PortableFixtureCodec.sha256(temporary.resolve(PortableFixtureCodec.POLICIES_FILE)));
+            hashes.put(PortableFixtureCodec.CASES_FILE, PortableFixtureCodec.sha256(cases));
+            Map<String, Object> manifest = PortableFixtureCodec.map("schemaVersion", PortableFixtureCodec.SCHEMA,
+                    "producer", PortableFixtureCodec.map("name", "ScreeningLab benchmark fixture materializer",
+                            "version", "1", "runtime", Runtime.version().toString()),
+                    "datasetCount", datasets.size(), "policyCount", policies.size(), "caseCount", count,
+                    "ordinalRange", PortableFixtureCodec.map("start", start, "count", count),
+                    "snapshot", PortableFixtureCodec.map("id", snapshot.manifest().identity().snapshotId(),
+                            "version", snapshot.manifest().identity().version(),
+                            "semanticFingerprint", snapshot.manifest().semanticFingerprint()),
+                    "payloadSha256", hashes);
+            if (workloadConfigurationFingerprint != null)
+                manifest.put("workloadConfigurationFingerprint", workloadConfigurationFingerprint);
             Files.writeString(temporary.resolve("manifest.json"), FixtureJson.write(manifest) + "\n", StandardCharsets.UTF_8);
             try { Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE); }
             catch (AtomicMoveNotSupportedException exception) { Files.move(temporary, target); }

@@ -2,7 +2,7 @@
 
 Protocol version: `screeninglab-benchmark-protocol-v1`
 
-Status: normative for M1 benchmark reports; suite definitions in this milestone remain draft until their fixture references are resolved.
+Status: normative for M1 benchmark reports; smoke-v1 and reference-v1 suite version 2 were published by M1.7 with resolved fixture references.
 
 ## 1. Purpose and scope
 
@@ -20,7 +20,7 @@ A suite is the exact UTF-8 byte sequence of one suite JSON file. Its identity is
 
 A workload's canonical input identity includes the fixture manifest SHA-256, all three exact M1.5 payload SHA-256 values, fixture schema version, snapshot semantic fingerprint, exact policy ID/version, ordinal range, and execution settings. Payload hashes establish byte integrity; they do not prove semantic equivalence. Fixture data MUST be materialized once, published, hashed and reused. Implementations MUST NOT generate separate inputs they consider equivalent.
 
-`benchmarks/suites/smoke-v1.json` and `reference-v1.json` are intentionally marked `draft`. Their benchmark fixture locators and hashes are unresolved until M1.7 materializes and validates the bundles. A measured runner MUST refuse a draft suite or unresolved fixture. Null hashes in these plans mean “not materialized”; they are not wildcard values and MUST NOT be substituted with invented hashes. The already checked-in M1.5 handcrafted bundle is referenced with its actual hashes for pre-run semantic conformance.
+The published `benchmarks/suites/smoke-v1.json` and `reference-v1.json` files use suite version 2 and resolved benchmark fixture hashes. A measured runner MUST refuse a draft suite or unresolved fixture. Null hashes are not wildcard values and MUST NOT be substituted with invented hashes. The checked-in M1.5 handcrafted bundle is also referenced with its exact hashes for pre-run semantic conformance.
 
 Fixture paths are slash-separated relative paths under either an explicitly selected fixture root or the repository root, as declared by the suite. Paths MUST be nonempty, MUST NOT be absolute, contain a drive prefix, empty segment, `.` or `..` segment, or escape the chosen root after normalization. Required files MUST exist. A runner MUST verify `manifest.json` and payload hashes before timing and enforce M1.5 schema, ordinals and references.
 

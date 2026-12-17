@@ -1,124 +1,1027 @@
 {
-  "schema_version": "screeninglab-benchmark-suite-v1",
-  "suite_id": "reference-v1",
-  "suite_version": "1",
-  "protocol_version": "screeninglab-benchmark-protocol-v1",
-  "status": "draft",
-  "title": "ScreeningLab exhaustive reference suite v1",
-  "description": "Proposed finite sequential workloads. The bundle locators and their hashes remain unresolved until M1.7 materializes and validates every fixture.",
-  "fixture_schema_version": "screeninglab-fixture-bundle-v1",
-  "default_execution": {
-    "worker_count": 1,
-    "execution_model": "closed-loop-sequential-v1",
-    "ordering": "ascending-ordinal",
-    "measured_full_passes": 1,
-    "warmup_full_passes": 1,
-    "independent_repetitions": 3
+  "schema_version" : "screeninglab-benchmark-suite-v1",
+  "suite_id" : "reference-v1",
+  "suite_version" : "2",
+  "protocol_version" : "screeninglab-benchmark-protocol-v1",
+  "status" : "published",
+  "title" : "ScreeningLab exhaustive reference suite v1",
+  "description" : "Published finite sequential workloads with materialized, independently validated fixture bundles.",
+  "fixture_schema_version" : "screeninglab-fixture-bundle-v1",
+  "default_execution" : {
+    "worker_count" : 1,
+    "execution_model" : "closed-loop-sequential-v1",
+    "ordering" : "ascending-ordinal",
+    "measured_full_passes" : 1,
+    "warmup_full_passes" : 1,
+    "independent_repetitions" : 3
   },
-  "workloads": [
-    {
-      "workload_id": "REF-01",
-      "description": "Minimal profile with one selected subject and basic positive/negative paths.",
-      "fixture": {"state": "unresolved", "locator": {"root": "fixture_root", "path": "reference-v1/REF-01"}, "manifest_sha256": null, "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null}, "snapshot": {"id": "reference-v1-REF-01", "version": null, "semantic_fingerprint": null}},
-      "case_range": {"start": 0, "count": 1000, "ordering": "ascending-ordinal"},
-      "definition": {
-        "dataset": {"dataset_id": "ref-01-dataset", "dataset_version": "1", "authority": "synthetic-authority", "source_a": "source-a", "source_b": "source-b", "source_record_count": 1000, "source_a_records": 500, "source_b_records": 500, "overlap_identities": 100, "distinct_identities": 900, "aliases_per_record": 2, "name_occurrences_per_record": 3},
-        "request": {"workload_id": "ref-01-workload", "request_count": 1000, "subject_profile": "MINIMAL", "subjects_per_request": 1, "request_names_per_subject": 1, "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"}, "purpose": "EXECUTION", "policy": {"id": "ref-01-policy", "version": "1"}, "required_roles": ["debtor"], "applicable_roles_in_profile_order": ["debtor"], "scenario_composition": [{"scenario": "CLEAN_NEGATIVE", "requests": 250}, {"scenario": "EXACT_PRIMARY", "requests": 250}, {"scenario": "EXACT_ALIAS", "requests": 250}, {"scenario": "CASE_VARIATION", "requests": 250}], "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000}
+  "workloads" : [ {
+    "workload_id" : "REF-01",
+    "description" : "Minimal profile with one selected subject and basic positive/negative paths.",
+    "fixture" : {
+      "state" : "resolved",
+      "locator" : {
+        "root" : "fixture_root",
+        "path" : "reference-v1/REF-01"
       },
-      "origin": {"kind": "synthetic", "population": {"people": 1200, "organisations": 800, "aliases_per_identity": 2, "seed": 17, "generator_version": "population-v1"}, "dataset_seed": 29, "dataset_generator_version": "sanctions-dataset-v1", "workload_seed": 31, "workload_generator_version": "request-workload-v1", "vocabulary_version": "v1", "deterministic_algorithm": "sha256-counter-v1", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000},
-      "execution": {"worker_count": 1, "execution_model": "closed-loop-sequential-v1", "ordering": "ascending-ordinal", "measured_full_passes": 1, "warmup_full_passes": 1, "independent_repetitions": 3},
-      "conformance_fixtures": [{"origin": "handcrafted", "locator": {"root": "repository", "path": "docs/conformance/handcrafted"}, "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec", "payload_sha256": {"datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc", "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b", "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"}, "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}}]
+      "manifest_sha256" : "0d216db4561c895d2ed36e0cf55eb9a27665162b80a10ea9d45e8cc4eb43cf43",
+      "payload_sha256" : {
+        "datasets.json" : "bac398d72a921e334b50a31a8988db6b6f0b2c23f59225e3d62e5ac86aab2d1d",
+        "policies.json" : "9a60144f6ad6499add1c29e9dd2094e8db4cc3fbb9bb46397db40ad1ad442b10",
+        "cases.jsonl" : "891363e9c1e0a6b52b669c8eb25bf2fff8f5f08e768df7c0b74148dd8edccc7d"
+      },
+      "snapshot" : {
+        "id" : "reference-v1-REF-01",
+        "version" : "2d4b16f5ced6e8577002b845c93862939d333d69f1482291aad006927017a78c",
+        "semantic_fingerprint" : "886a1be3643616bab0dddce064b749b4f8caefeef417a27606d6a85515560735"
+      }
     },
-    {
-      "workload_id": "REF-02",
-      "description": "Typical four-subject profile with the complete feasible synthetic scenario mix.",
-      "fixture": {"state": "unresolved", "locator": {"root": "fixture_root", "path": "reference-v1/REF-02"}, "manifest_sha256": null, "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null}, "snapshot": {"id": "reference-v1-REF-02", "version": null, "semantic_fingerprint": null}},
-      "case_range": {"start": 0, "count": 1000, "ordering": "ascending-ordinal"},
-      "definition": {
-        "dataset": {"dataset_id": "ref-02-dataset", "dataset_version": "1", "authority": "synthetic-authority", "source_a": "source-a", "source_b": "source-b", "source_record_count": 10000, "source_a_records": 5000, "source_b_records": 5000, "overlap_identities": 1000, "distinct_identities": 9000, "aliases_per_record": 2, "name_occurrences_per_record": 3},
-        "request": {"workload_id": "ref-02-workload", "request_count": 1000, "subject_profile": "TYPICAL", "subjects_per_request": 4, "request_names_per_subject": 1, "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"}, "purpose": "EXECUTION", "policy": {"id": "ref-02-policy", "version": "1"}, "required_roles": ["debtor"], "applicable_roles_in_profile_order": ["debtor", "creditor", "debtor-agent", "creditor-agent"], "scenario_composition": [{"scenario": "CLEAN_NEGATIVE", "requests": 300}, {"scenario": "EXACT_PRIMARY", "requests": 100}, {"scenario": "EXACT_ALIAS", "requests": 100}, {"scenario": "CASE_VARIATION", "requests": 100}, {"scenario": "IDENTICAL_NAME_COLLISION", "requests": 100}, {"scenario": "CROSS_SOURCE_LISTING", "requests": 100}, {"scenario": "MULTIPLE_LISTED_SUBJECTS", "requests": 100}, {"scenario": "REPEATED_IDENTITY", "requests": 100}], "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000}
-      },
-      "origin": {"kind": "synthetic", "population": {"people": 7200, "organisations": 4800, "aliases_per_identity": 2, "seed": 17, "generator_version": "population-v1"}, "dataset_seed": 29, "dataset_generator_version": "sanctions-dataset-v1", "workload_seed": 31, "workload_generator_version": "request-workload-v1", "vocabulary_version": "v1", "deterministic_algorithm": "sha256-counter-v1", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000},
-      "execution": {"worker_count": 1, "execution_model": "closed-loop-sequential-v1", "ordering": "ascending-ordinal", "measured_full_passes": 1, "warmup_full_passes": 1, "independent_repetitions": 3},
-      "conformance_fixtures": [{"origin": "handcrafted", "locator": {"root": "repository", "path": "docs/conformance/handcrafted"}, "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec", "payload_sha256": {"datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc", "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b", "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"}, "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}}]
+    "case_range" : {
+      "start" : 0,
+      "count" : 1000,
+      "ordering" : "ascending-ordinal"
     },
-    {
-      "workload_id": "REF-03",
-      "description": "Complex eight-subject profile with the complete feasible synthetic scenario mix.",
-      "fixture": {"state": "unresolved", "locator": {"root": "fixture_root", "path": "reference-v1/REF-03"}, "manifest_sha256": null, "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null}, "snapshot": {"id": "reference-v1-REF-03", "version": null, "semantic_fingerprint": null}},
-      "case_range": {"start": 0, "count": 1000, "ordering": "ascending-ordinal"},
-      "definition": {
-        "dataset": {"dataset_id": "ref-03-dataset", "dataset_version": "1", "authority": "synthetic-authority", "source_a": "source-a", "source_b": "source-b", "source_record_count": 10000, "source_a_records": 5000, "source_b_records": 5000, "overlap_identities": 1000, "distinct_identities": 9000, "aliases_per_record": 2, "name_occurrences_per_record": 3},
-        "request": {"workload_id": "ref-03-workload", "request_count": 1000, "subject_profile": "COMPLEX", "subjects_per_request": 8, "request_names_per_subject": 1, "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"}, "purpose": "EXECUTION", "policy": {"id": "ref-03-policy", "version": "1"}, "required_roles": ["debtor"], "applicable_roles_in_profile_order": ["debtor", "creditor", "debtor-agent", "creditor-agent", "intermediary-agent", "remittance", "ultimate-debtor", "ultimate-creditor"], "scenario_composition": [{"scenario": "CLEAN_NEGATIVE", "requests": 300}, {"scenario": "EXACT_PRIMARY", "requests": 100}, {"scenario": "EXACT_ALIAS", "requests": 100}, {"scenario": "CASE_VARIATION", "requests": 100}, {"scenario": "IDENTICAL_NAME_COLLISION", "requests": 100}, {"scenario": "CROSS_SOURCE_LISTING", "requests": 100}, {"scenario": "MULTIPLE_LISTED_SUBJECTS", "requests": 100}, {"scenario": "REPEATED_IDENTITY", "requests": 100}], "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000}
+    "definition" : {
+      "dataset" : {
+        "dataset_id" : "ref-01-dataset",
+        "dataset_version" : "1",
+        "authority" : "synthetic-authority",
+        "source_a" : "source-a",
+        "source_b" : "source-b",
+        "source_record_count" : 1000,
+        "source_a_records" : 500,
+        "source_b_records" : 500,
+        "overlap_identities" : 100,
+        "distinct_identities" : 900,
+        "aliases_per_record" : 2,
+        "name_occurrences_per_record" : 3
       },
-      "origin": {"kind": "synthetic", "population": {"people": 7200, "organisations": 4800, "aliases_per_identity": 2, "seed": 17, "generator_version": "population-v1"}, "dataset_seed": 29, "dataset_generator_version": "sanctions-dataset-v1", "workload_seed": 31, "workload_generator_version": "request-workload-v1", "vocabulary_version": "v1", "deterministic_algorithm": "sha256-counter-v1", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000},
-      "execution": {"worker_count": 1, "execution_model": "closed-loop-sequential-v1", "ordering": "ascending-ordinal", "measured_full_passes": 1, "warmup_full_passes": 1, "independent_repetitions": 3},
-      "conformance_fixtures": [{"origin": "handcrafted", "locator": {"root": "repository", "path": "docs/conformance/handcrafted"}, "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec", "payload_sha256": {"datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc", "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b", "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"}, "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}}]
+      "request" : {
+        "workload_id" : "ref-01-workload",
+        "request_count" : 1000,
+        "subject_profile" : "MINIMAL",
+        "subjects_per_request" : 1,
+        "request_names_per_subject" : 1,
+        "normalization" : {
+          "id" : "NFC_LOWER_ROOT",
+          "version" : "1"
+        },
+        "purpose" : "EXECUTION",
+        "policy" : {
+          "id" : "ref-01-policy",
+          "version" : "1"
+        },
+        "required_roles" : [ "debtor" ],
+        "applicable_roles_in_profile_order" : [ "debtor" ],
+        "scenario_composition" : [ {
+          "scenario" : "CLEAN_NEGATIVE",
+          "requests" : 250
+        }, {
+          "scenario" : "EXACT_PRIMARY",
+          "requests" : 250
+        }, {
+          "scenario" : "EXACT_ALIAS",
+          "requests" : 250
+        }, {
+          "scenario" : "CASE_VARIATION",
+          "requests" : 250
+        } ],
+        "ordering" : "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+        "first_evaluation_time" : "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms" : 1000
+      }
     },
-    {
-      "workload_id": "REF-04",
-      "description": "Match-heavy typical profile. At least 900 of 1,000 requests are designed to contain findings; fixture validation must confirm the target.",
-      "fixture": {"state": "unresolved", "locator": {"root": "fixture_root", "path": "reference-v1/REF-04"}, "manifest_sha256": null, "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null}, "snapshot": {"id": "reference-v1-REF-04", "version": null, "semantic_fingerprint": null}},
-      "case_range": {"start": 0, "count": 1000, "ordering": "ascending-ordinal"},
-      "definition": {
-        "dataset": {"dataset_id": "ref-04-dataset", "dataset_version": "1", "authority": "synthetic-authority", "source_a": "source-a", "source_b": "source-b", "source_record_count": 10000, "source_a_records": 5000, "source_b_records": 5000, "overlap_identities": 1000, "distinct_identities": 9000, "aliases_per_record": 2, "name_occurrences_per_record": 3},
-        "request": {"workload_id": "ref-04-workload", "request_count": 1000, "subject_profile": "TYPICAL", "subjects_per_request": 4, "request_names_per_subject": 1, "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"}, "purpose": "EXECUTION", "policy": {"id": "ref-04-policy", "version": "1"}, "required_roles": ["debtor"], "applicable_roles_in_profile_order": ["debtor", "creditor", "debtor-agent", "creditor-agent"], "scenario_composition": [{"scenario": "CLEAN_NEGATIVE", "requests": 100}, {"scenario": "EXACT_PRIMARY", "requests": 150}, {"scenario": "EXACT_ALIAS", "requests": 150}, {"scenario": "CASE_VARIATION", "requests": 150}, {"scenario": "IDENTICAL_NAME_COLLISION", "requests": 150}, {"scenario": "CROSS_SOURCE_LISTING", "requests": 150}, {"scenario": "MULTIPLE_LISTED_SUBJECTS", "requests": 75}, {"scenario": "REPEATED_IDENTITY", "requests": 75}], "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000, "finding_target": {"minimum_requests_with_findings": 900, "minimum_rate": 0.8}}
+    "origin" : {
+      "kind" : "synthetic",
+      "population" : {
+        "people" : 1200,
+        "organisations" : 800,
+        "aliases_per_identity" : 2,
+        "seed" : 17,
+        "generator_version" : "population-v1"
       },
-      "origin": {"kind": "synthetic", "population": {"people": 7200, "organisations": 4800, "aliases_per_identity": 2, "seed": 17, "generator_version": "population-v1"}, "dataset_seed": 29, "dataset_generator_version": "sanctions-dataset-v1", "workload_seed": 31, "workload_generator_version": "request-workload-v1", "vocabulary_version": "v1", "deterministic_algorithm": "sha256-counter-v1", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000},
-      "execution": {"worker_count": 1, "execution_model": "closed-loop-sequential-v1", "ordering": "ascending-ordinal", "measured_full_passes": 1, "warmup_full_passes": 1, "independent_repetitions": 3},
-      "conformance_fixtures": [{"origin": "handcrafted", "locator": {"root": "repository", "path": "docs/conformance/handcrafted"}, "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec", "payload_sha256": {"datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc", "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b", "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"}, "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}}]
+      "dataset_seed" : 29,
+      "dataset_generator_version" : "sanctions-dataset-v1",
+      "workload_seed" : 31,
+      "workload_generator_version" : "request-workload-v1",
+      "vocabulary_version" : "v1",
+      "deterministic_algorithm" : "sha256-counter-v1",
+      "first_evaluation_time" : "2026-01-01T00:00:00Z",
+      "evaluation_interval_ms" : 1000
     },
-    {
-      "workload_id": "REF-05",
-      "description": "Handcrafted multilingual workload because the current v1 vocabulary does not produce the required contextual casing and multiple-script corpus.",
-      "fixture": {"state": "unresolved", "locator": {"root": "fixture_root", "path": "reference-v1/REF-05"}, "manifest_sha256": null, "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null}, "snapshot": {"id": "reference-v1-REF-05", "version": null, "semantic_fingerprint": null}},
-      "case_range": {"start": 0, "count": 1000, "ordering": "ascending-ordinal"},
-      "definition": {
-        "dataset": {"dataset_id": "ref-05-dataset", "dataset_version": "1", "authority": "benchmark-fixture-authority", "source_a": "source-a", "source_b": "source-b", "source_record_count": 1000, "source_a_records": 500, "source_b_records": 500, "overlap_identities": 100, "distinct_identities": 900, "aliases_per_record": 2, "name_occurrences_per_record": 3},
-        "request": {"workload_id": "ref-05-workload", "request_count": 1000, "subject_profile": "TYPICAL", "subjects_per_request": 4, "request_names_per_subject": 1, "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"}, "purpose": "EXECUTION", "policy": {"id": "ref-05-policy", "version": "1"}, "required_roles": ["debtor"], "applicable_roles_in_profile_order": ["debtor", "creditor", "debtor-agent", "creditor-agent"], "scenario_composition": [{"scenario": "composed-decomposed-accent-positive", "requests": 250}, {"scenario": "contextual-greek-sigma", "requests": 250}, {"scenario": "multi-script-exact", "requests": 250}, {"scenario": "multi-script-near-miss", "requests": 250}], "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000}
-      },
-      "origin": {"kind": "handcrafted", "recipe_id": "ref-05-multilingual-fixture", "recipe_version": "1", "case_groups": [{"scenario": "composed-decomposed-accent-positive", "requests": 250}, {"scenario": "contextual-greek-sigma", "requests": 250}, {"scenario": "multi-script-exact", "requests": 250}, {"scenario": "multi-script-near-miss", "requests": 250}], "name_occurrences_per_record": 3},
-      "execution": {"worker_count": 1, "execution_model": "closed-loop-sequential-v1", "ordering": "ascending-ordinal", "measured_full_passes": 1, "warmup_full_passes": 1, "independent_repetitions": 3},
-      "conformance_fixtures": [{"origin": "handcrafted", "locator": {"root": "repository", "path": "docs/conformance/handcrafted"}, "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec", "payload_sha256": {"datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc", "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b", "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"}, "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}}]
+    "execution" : {
+      "worker_count" : 1,
+      "execution_model" : "closed-loop-sequential-v1",
+      "ordering" : "ascending-ordinal",
+      "measured_full_passes" : 1,
+      "warmup_full_passes" : 1,
+      "independent_repetitions" : 3
     },
-    {
-      "workload_id": "REF-06",
-      "description": "Handcrafted collision corpus with two distinct source records sharing the collision name; repeated name occurrences are retained and bounded.",
-      "fixture": {"state": "unresolved", "locator": {"root": "fixture_root", "path": "reference-v1/REF-06"}, "manifest_sha256": null, "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null}, "snapshot": {"id": "reference-v1-REF-06", "version": null, "semantic_fingerprint": null}},
-      "case_range": {"start": 0, "count": 1000, "ordering": "ascending-ordinal"},
-      "definition": {
-        "dataset": {"dataset_id": "ref-06-dataset", "dataset_version": "1", "authority": "benchmark-fixture-authority", "source_a": "source-a", "source_b": "source-b", "source_record_count": 1000, "source_a_records": 500, "source_b_records": 500, "overlap_identities": 0, "distinct_identities": 1000, "aliases_per_record": 2, "name_occurrences_per_record": 3},
-        "request": {"workload_id": "ref-06-workload", "request_count": 1000, "subject_profile": "TYPICAL", "subjects_per_request": 4, "request_names_per_subject": 1, "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"}, "purpose": "EXECUTION", "policy": {"id": "ref-06-policy", "version": "1"}, "required_roles": ["debtor"], "applicable_roles_in_profile_order": ["debtor", "creditor", "debtor-agent", "creditor-agent"], "scenario_composition": [{"scenario": "controlled-collision", "requests": 1000}], "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000}
+    "conformance_fixtures" : [ {
+      "origin" : "handcrafted",
+      "locator" : {
+        "root" : "repository",
+        "path" : "docs/conformance/handcrafted"
       },
-      "origin": {"kind": "handcrafted", "recipe_id": "ref-06-two-record-repeat-collision", "recipe_version": "1", "case_groups": [{"scenario": "controlled-collision", "requests": 1000}], "name_occurrences_per_record": 3},
-      "execution": {"worker_count": 1, "execution_model": "closed-loop-sequential-v1", "ordering": "ascending-ordinal", "measured_full_passes": 1, "warmup_full_passes": 1, "independent_repetitions": 3},
-      "conformance_fixtures": [{"origin": "handcrafted", "locator": {"root": "repository", "path": "docs/conformance/handcrafted"}, "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec", "payload_sha256": {"datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc", "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b", "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"}, "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}}]
+      "manifest_sha256" : "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "payload_sha256" : {
+        "datasets.json" : "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+        "policies.json" : "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+        "cases.jsonl" : "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+      },
+      "case_range" : {
+        "start" : 0,
+        "count" : 10,
+        "ordering" : "ascending-ordinal"
+      }
+    } ]
+  }, {
+    "workload_id" : "REF-02",
+    "description" : "Typical four-subject profile with the complete feasible synthetic scenario mix.",
+    "fixture" : {
+      "state" : "resolved",
+      "locator" : {
+        "root" : "fixture_root",
+        "path" : "reference-v1/REF-02"
+      },
+      "manifest_sha256" : "34daeb042de636a19b092611e37c6d3cd0d5efd8a7f525ec1f2bae459fd0f350",
+      "payload_sha256" : {
+        "datasets.json" : "c3e0482f33d7076afd6701ca72b7031aa1eaedfcb1cd3e787fc158b2bf4f4086",
+        "policies.json" : "7fee431ef85b568a4a9ed62a397d2bf4cbe4ab27d8d6ca8c855d43f7e0cb5eb1",
+        "cases.jsonl" : "b7448863e4b84620022f3592013623f409ef9979e15c8ea875d219eb97475c22"
+      },
+      "snapshot" : {
+        "id" : "reference-v1-REF-02",
+        "version" : "2b76ef639f7455a5f2478b77abaa3c5668085515561847fa7dd6df249e946d76",
+        "semantic_fingerprint" : "c4bee2d73b5fc002fc8ffff0e49d305ccb257d01809d0a168dadeb267e9c2aa2"
+      }
     },
-    {
-      "workload_id": "REF-07",
-      "description": "Mixed typical profile with all feasible synthetic scenarios at equal positive-case weights.",
-      "fixture": {"state": "unresolved", "locator": {"root": "fixture_root", "path": "reference-v1/REF-07"}, "manifest_sha256": null, "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null}, "snapshot": {"id": "reference-v1-REF-07", "version": null, "semantic_fingerprint": null}},
-      "case_range": {"start": 0, "count": 1000, "ordering": "ascending-ordinal"},
-      "definition": {
-        "dataset": {"dataset_id": "ref-07-dataset", "dataset_version": "1", "authority": "synthetic-authority", "source_a": "source-a", "source_b": "source-b", "source_record_count": 10000, "source_a_records": 5000, "source_b_records": 5000, "overlap_identities": 1000, "distinct_identities": 9000, "aliases_per_record": 2, "name_occurrences_per_record": 3},
-        "request": {"workload_id": "ref-07-workload", "request_count": 1000, "subject_profile": "TYPICAL", "subjects_per_request": 4, "request_names_per_subject": 1, "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"}, "purpose": "EXECUTION", "policy": {"id": "ref-07-policy", "version": "1"}, "required_roles": ["debtor"], "applicable_roles_in_profile_order": ["debtor", "creditor", "debtor-agent", "creditor-agent"], "scenario_composition": [{"scenario": "CLEAN_NEGATIVE", "requests": 300}, {"scenario": "EXACT_PRIMARY", "requests": 100}, {"scenario": "EXACT_ALIAS", "requests": 100}, {"scenario": "CASE_VARIATION", "requests": 100}, {"scenario": "IDENTICAL_NAME_COLLISION", "requests": 100}, {"scenario": "CROSS_SOURCE_LISTING", "requests": 100}, {"scenario": "MULTIPLE_LISTED_SUBJECTS", "requests": 100}, {"scenario": "REPEATED_IDENTITY", "requests": 100}], "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000}
-      },
-      "origin": {"kind": "synthetic", "population": {"people": 7200, "organisations": 4800, "aliases_per_identity": 2, "seed": 17, "generator_version": "population-v1"}, "dataset_seed": 29, "dataset_generator_version": "sanctions-dataset-v1", "workload_seed": 31, "workload_generator_version": "request-workload-v1", "vocabulary_version": "v1", "deterministic_algorithm": "sha256-counter-v1", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000},
-      "execution": {"worker_count": 1, "execution_model": "closed-loop-sequential-v1", "ordering": "ascending-ordinal", "measured_full_passes": 1, "warmup_full_passes": 1, "independent_repetitions": 3},
-      "conformance_fixtures": [{"origin": "handcrafted", "locator": {"root": "repository", "path": "docs/conformance/handcrafted"}, "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec", "payload_sha256": {"datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc", "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b", "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"}, "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}}]
+    "case_range" : {
+      "start" : 0,
+      "count" : 1000,
+      "ordering" : "ascending-ordinal"
     },
-    {
-      "workload_id": "REF-08",
-      "description": "Large finite sequential workload; not a file-ingestion, concurrent batch or sustained-duration benchmark.",
-      "fixture": {"state": "unresolved", "locator": {"root": "fixture_root", "path": "reference-v1/REF-08"}, "manifest_sha256": null, "payload_sha256": {"datasets.json": null, "policies.json": null, "cases.jsonl": null}, "snapshot": {"id": "reference-v1-REF-08", "version": null, "semantic_fingerprint": null}},
-      "case_range": {"start": 0, "count": 10000, "ordering": "ascending-ordinal"},
-      "definition": {
-        "dataset": {"dataset_id": "ref-08-dataset", "dataset_version": "1", "authority": "synthetic-authority", "source_a": "source-a", "source_b": "source-b", "source_record_count": 10000, "source_a_records": 5000, "source_b_records": 5000, "overlap_identities": 1000, "distinct_identities": 9000, "aliases_per_record": 2, "name_occurrences_per_record": 3},
-        "request": {"workload_id": "ref-08-workload", "request_count": 10000, "subject_profile": "TYPICAL", "subjects_per_request": 4, "request_names_per_subject": 1, "normalization": {"id": "NFC_LOWER_ROOT", "version": "1"}, "purpose": "EXECUTION", "policy": {"id": "ref-08-policy", "version": "1"}, "required_roles": ["debtor"], "applicable_roles_in_profile_order": ["debtor", "creditor", "debtor-agent", "creditor-agent"], "scenario_composition": [{"scenario": "CLEAN_NEGATIVE", "requests": 3000}, {"scenario": "EXACT_PRIMARY", "requests": 1000}, {"scenario": "EXACT_ALIAS", "requests": 1000}, {"scenario": "CASE_VARIATION", "requests": 1000}, {"scenario": "IDENTICAL_NAME_COLLISION", "requests": 1000}, {"scenario": "CROSS_SOURCE_LISTING", "requests": 1000}, {"scenario": "MULTIPLE_LISTED_SUBJECTS", "requests": 1000}, {"scenario": "REPEATED_IDENTITY", "requests": 1000}], "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000}
+    "definition" : {
+      "dataset" : {
+        "dataset_id" : "ref-02-dataset",
+        "dataset_version" : "1",
+        "authority" : "synthetic-authority",
+        "source_a" : "source-a",
+        "source_b" : "source-b",
+        "source_record_count" : 10000,
+        "source_a_records" : 5000,
+        "source_b_records" : 5000,
+        "overlap_identities" : 1000,
+        "distinct_identities" : 9000,
+        "aliases_per_record" : 2,
+        "name_occurrences_per_record" : 3
       },
-      "origin": {"kind": "synthetic", "population": {"people": 7200, "organisations": 4800, "aliases_per_identity": 2, "seed": 17, "generator_version": "population-v1"}, "dataset_seed": 29, "dataset_generator_version": "sanctions-dataset-v1", "workload_seed": 31, "workload_generator_version": "request-workload-v1", "vocabulary_version": "v1", "deterministic_algorithm": "sha256-counter-v1", "first_evaluation_time": "2026-01-01T00:00:00Z", "evaluation_interval_ms": 1000},
-      "execution": {"worker_count": 1, "execution_model": "closed-loop-sequential-v1", "ordering": "ascending-ordinal", "measured_full_passes": 1, "warmup_full_passes": 1, "independent_repetitions": 3},
-      "conformance_fixtures": [{"origin": "handcrafted", "locator": {"root": "repository", "path": "docs/conformance/handcrafted"}, "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec", "payload_sha256": {"datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc", "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b", "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"}, "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"}}]
-    }
-  ]
+      "request" : {
+        "workload_id" : "ref-02-workload",
+        "request_count" : 1000,
+        "subject_profile" : "TYPICAL",
+        "subjects_per_request" : 4,
+        "request_names_per_subject" : 1,
+        "normalization" : {
+          "id" : "NFC_LOWER_ROOT",
+          "version" : "1"
+        },
+        "purpose" : "EXECUTION",
+        "policy" : {
+          "id" : "ref-02-policy",
+          "version" : "1"
+        },
+        "required_roles" : [ "debtor" ],
+        "applicable_roles_in_profile_order" : [ "debtor", "creditor", "debtor-agent", "creditor-agent" ],
+        "scenario_composition" : [ {
+          "scenario" : "CLEAN_NEGATIVE",
+          "requests" : 300
+        }, {
+          "scenario" : "EXACT_PRIMARY",
+          "requests" : 100
+        }, {
+          "scenario" : "EXACT_ALIAS",
+          "requests" : 100
+        }, {
+          "scenario" : "CASE_VARIATION",
+          "requests" : 100
+        }, {
+          "scenario" : "IDENTICAL_NAME_COLLISION",
+          "requests" : 100
+        }, {
+          "scenario" : "CROSS_SOURCE_LISTING",
+          "requests" : 100
+        }, {
+          "scenario" : "MULTIPLE_LISTED_SUBJECTS",
+          "requests" : 100
+        }, {
+          "scenario" : "REPEATED_IDENTITY",
+          "requests" : 100
+        } ],
+        "ordering" : "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+        "first_evaluation_time" : "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms" : 1000
+      }
+    },
+    "origin" : {
+      "kind" : "synthetic",
+      "population" : {
+        "people" : 7200,
+        "organisations" : 4800,
+        "aliases_per_identity" : 2,
+        "seed" : 17,
+        "generator_version" : "population-v1"
+      },
+      "dataset_seed" : 29,
+      "dataset_generator_version" : "sanctions-dataset-v1",
+      "workload_seed" : 31,
+      "workload_generator_version" : "request-workload-v1",
+      "vocabulary_version" : "v1",
+      "deterministic_algorithm" : "sha256-counter-v1",
+      "first_evaluation_time" : "2026-01-01T00:00:00Z",
+      "evaluation_interval_ms" : 1000
+    },
+    "execution" : {
+      "worker_count" : 1,
+      "execution_model" : "closed-loop-sequential-v1",
+      "ordering" : "ascending-ordinal",
+      "measured_full_passes" : 1,
+      "warmup_full_passes" : 1,
+      "independent_repetitions" : 3
+    },
+    "conformance_fixtures" : [ {
+      "origin" : "handcrafted",
+      "locator" : {
+        "root" : "repository",
+        "path" : "docs/conformance/handcrafted"
+      },
+      "manifest_sha256" : "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "payload_sha256" : {
+        "datasets.json" : "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+        "policies.json" : "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+        "cases.jsonl" : "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+      },
+      "case_range" : {
+        "start" : 0,
+        "count" : 10,
+        "ordering" : "ascending-ordinal"
+      }
+    } ]
+  }, {
+    "workload_id" : "REF-03",
+    "description" : "Complex eight-subject profile with the complete feasible synthetic scenario mix.",
+    "fixture" : {
+      "state" : "resolved",
+      "locator" : {
+        "root" : "fixture_root",
+        "path" : "reference-v1/REF-03"
+      },
+      "manifest_sha256" : "a0316f25bed611367488971bf02a76a6c318f22d11329146f009f2a6ee4868e2",
+      "payload_sha256" : {
+        "datasets.json" : "8ffc67f31b41257e79cc2bff1f20f2a1d64fa82630d1f4dba7445258369bb0ed",
+        "policies.json" : "1427ff751b5f2ad03644ad6e2b9eeeb47f6c3414b4d4ba43eb3ab77bb38993cd",
+        "cases.jsonl" : "64b1894a0b32e97ba2eb28376eb6b657a14012ed4b46676c1f1854c19fbff86d"
+      },
+      "snapshot" : {
+        "id" : "reference-v1-REF-03",
+        "version" : "09c59d504ed6c9911582bd914412770287c64a7934f1ac08a6f13a9a97128aca",
+        "semantic_fingerprint" : "ac9ca458e599bc81c6489cdb8fe1afafdcbe12bbf5119cad5bf006e152f3c553"
+      }
+    },
+    "case_range" : {
+      "start" : 0,
+      "count" : 1000,
+      "ordering" : "ascending-ordinal"
+    },
+    "definition" : {
+      "dataset" : {
+        "dataset_id" : "ref-03-dataset",
+        "dataset_version" : "1",
+        "authority" : "synthetic-authority",
+        "source_a" : "source-a",
+        "source_b" : "source-b",
+        "source_record_count" : 10000,
+        "source_a_records" : 5000,
+        "source_b_records" : 5000,
+        "overlap_identities" : 1000,
+        "distinct_identities" : 9000,
+        "aliases_per_record" : 2,
+        "name_occurrences_per_record" : 3
+      },
+      "request" : {
+        "workload_id" : "ref-03-workload",
+        "request_count" : 1000,
+        "subject_profile" : "COMPLEX",
+        "subjects_per_request" : 8,
+        "request_names_per_subject" : 1,
+        "normalization" : {
+          "id" : "NFC_LOWER_ROOT",
+          "version" : "1"
+        },
+        "purpose" : "EXECUTION",
+        "policy" : {
+          "id" : "ref-03-policy",
+          "version" : "1"
+        },
+        "required_roles" : [ "debtor" ],
+        "applicable_roles_in_profile_order" : [ "debtor", "creditor", "debtor-agent", "creditor-agent", "intermediary-agent", "remittance", "ultimate-debtor", "ultimate-creditor" ],
+        "scenario_composition" : [ {
+          "scenario" : "CLEAN_NEGATIVE",
+          "requests" : 300
+        }, {
+          "scenario" : "EXACT_PRIMARY",
+          "requests" : 100
+        }, {
+          "scenario" : "EXACT_ALIAS",
+          "requests" : 100
+        }, {
+          "scenario" : "CASE_VARIATION",
+          "requests" : 100
+        }, {
+          "scenario" : "IDENTICAL_NAME_COLLISION",
+          "requests" : 100
+        }, {
+          "scenario" : "CROSS_SOURCE_LISTING",
+          "requests" : 100
+        }, {
+          "scenario" : "MULTIPLE_LISTED_SUBJECTS",
+          "requests" : 100
+        }, {
+          "scenario" : "REPEATED_IDENTITY",
+          "requests" : 100
+        } ],
+        "ordering" : "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+        "first_evaluation_time" : "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms" : 1000
+      }
+    },
+    "origin" : {
+      "kind" : "synthetic",
+      "population" : {
+        "people" : 7200,
+        "organisations" : 4800,
+        "aliases_per_identity" : 2,
+        "seed" : 17,
+        "generator_version" : "population-v1"
+      },
+      "dataset_seed" : 29,
+      "dataset_generator_version" : "sanctions-dataset-v1",
+      "workload_seed" : 31,
+      "workload_generator_version" : "request-workload-v1",
+      "vocabulary_version" : "v1",
+      "deterministic_algorithm" : "sha256-counter-v1",
+      "first_evaluation_time" : "2026-01-01T00:00:00Z",
+      "evaluation_interval_ms" : 1000
+    },
+    "execution" : {
+      "worker_count" : 1,
+      "execution_model" : "closed-loop-sequential-v1",
+      "ordering" : "ascending-ordinal",
+      "measured_full_passes" : 1,
+      "warmup_full_passes" : 1,
+      "independent_repetitions" : 3
+    },
+    "conformance_fixtures" : [ {
+      "origin" : "handcrafted",
+      "locator" : {
+        "root" : "repository",
+        "path" : "docs/conformance/handcrafted"
+      },
+      "manifest_sha256" : "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "payload_sha256" : {
+        "datasets.json" : "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+        "policies.json" : "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+        "cases.jsonl" : "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+      },
+      "case_range" : {
+        "start" : 0,
+        "count" : 10,
+        "ordering" : "ascending-ordinal"
+      }
+    } ]
+  }, {
+    "workload_id" : "REF-04",
+    "description" : "Match-heavy typical profile. At least 900 of 1,000 requests are designed to contain findings; fixture validation must confirm the target.",
+    "fixture" : {
+      "state" : "resolved",
+      "locator" : {
+        "root" : "fixture_root",
+        "path" : "reference-v1/REF-04"
+      },
+      "manifest_sha256" : "37b0df9ec30ff73f22b370793404f75207a98990473f4eb367fc3767c7fea589",
+      "payload_sha256" : {
+        "datasets.json" : "4bb9a744dcad3cc37e915ccbb72265d1d2e5f98737e71d6c549882cfd104049a",
+        "policies.json" : "3c3ddcaabe883b970e5e91f09bf34979ac0a5bf3d05fa2ec3f392646f19d2e29",
+        "cases.jsonl" : "7ebfd4d0d78b743acbf450af1760f03e4082f56102e4a6949e7860da2566a8ee"
+      },
+      "snapshot" : {
+        "id" : "reference-v1-REF-04",
+        "version" : "6664ea36f8a1555962341f792d9ead5ce18cf625f3359fe801421bcc120746eb",
+        "semantic_fingerprint" : "e99e0dcec73c7ac86d69c45ff1b3b87554a6c36628f0065221892eb5aa05f5e2"
+      }
+    },
+    "case_range" : {
+      "start" : 0,
+      "count" : 1000,
+      "ordering" : "ascending-ordinal"
+    },
+    "definition" : {
+      "dataset" : {
+        "dataset_id" : "ref-04-dataset",
+        "dataset_version" : "1",
+        "authority" : "synthetic-authority",
+        "source_a" : "source-a",
+        "source_b" : "source-b",
+        "source_record_count" : 10000,
+        "source_a_records" : 5000,
+        "source_b_records" : 5000,
+        "overlap_identities" : 1000,
+        "distinct_identities" : 9000,
+        "aliases_per_record" : 2,
+        "name_occurrences_per_record" : 3
+      },
+      "request" : {
+        "workload_id" : "ref-04-workload",
+        "request_count" : 1000,
+        "subject_profile" : "TYPICAL",
+        "subjects_per_request" : 4,
+        "request_names_per_subject" : 1,
+        "normalization" : {
+          "id" : "NFC_LOWER_ROOT",
+          "version" : "1"
+        },
+        "purpose" : "EXECUTION",
+        "policy" : {
+          "id" : "ref-04-policy",
+          "version" : "1"
+        },
+        "required_roles" : [ "debtor" ],
+        "applicable_roles_in_profile_order" : [ "debtor", "creditor", "debtor-agent", "creditor-agent" ],
+        "scenario_composition" : [ {
+          "scenario" : "CLEAN_NEGATIVE",
+          "requests" : 100
+        }, {
+          "scenario" : "EXACT_PRIMARY",
+          "requests" : 150
+        }, {
+          "scenario" : "EXACT_ALIAS",
+          "requests" : 150
+        }, {
+          "scenario" : "CASE_VARIATION",
+          "requests" : 150
+        }, {
+          "scenario" : "IDENTICAL_NAME_COLLISION",
+          "requests" : 150
+        }, {
+          "scenario" : "CROSS_SOURCE_LISTING",
+          "requests" : 150
+        }, {
+          "scenario" : "MULTIPLE_LISTED_SUBJECTS",
+          "requests" : 75
+        }, {
+          "scenario" : "REPEATED_IDENTITY",
+          "requests" : 75
+        } ],
+        "ordering" : "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+        "first_evaluation_time" : "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms" : 1000,
+        "finding_target" : {
+          "minimum_requests_with_findings" : 900,
+          "minimum_rate" : 0.8
+        }
+      }
+    },
+    "origin" : {
+      "kind" : "synthetic",
+      "population" : {
+        "people" : 7200,
+        "organisations" : 4800,
+        "aliases_per_identity" : 2,
+        "seed" : 17,
+        "generator_version" : "population-v1"
+      },
+      "dataset_seed" : 29,
+      "dataset_generator_version" : "sanctions-dataset-v1",
+      "workload_seed" : 31,
+      "workload_generator_version" : "request-workload-v1",
+      "vocabulary_version" : "v1",
+      "deterministic_algorithm" : "sha256-counter-v1",
+      "first_evaluation_time" : "2026-01-01T00:00:00Z",
+      "evaluation_interval_ms" : 1000
+    },
+    "execution" : {
+      "worker_count" : 1,
+      "execution_model" : "closed-loop-sequential-v1",
+      "ordering" : "ascending-ordinal",
+      "measured_full_passes" : 1,
+      "warmup_full_passes" : 1,
+      "independent_repetitions" : 3
+    },
+    "conformance_fixtures" : [ {
+      "origin" : "handcrafted",
+      "locator" : {
+        "root" : "repository",
+        "path" : "docs/conformance/handcrafted"
+      },
+      "manifest_sha256" : "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "payload_sha256" : {
+        "datasets.json" : "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+        "policies.json" : "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+        "cases.jsonl" : "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+      },
+      "case_range" : {
+        "start" : 0,
+        "count" : 10,
+        "ordering" : "ascending-ordinal"
+      }
+    } ]
+  }, {
+    "workload_id" : "REF-05",
+    "description" : "Handcrafted multilingual workload because the current v1 vocabulary does not produce the required contextual casing and multiple-script corpus.",
+    "fixture" : {
+      "state" : "resolved",
+      "locator" : {
+        "root" : "fixture_root",
+        "path" : "reference-v1/REF-05"
+      },
+      "manifest_sha256" : "77714e87c47bb4610169f83af18ce4f074471996b787c1ec3387b23deb9ecd9c",
+      "payload_sha256" : {
+        "datasets.json" : "d2d213808560804cff8d2a65736286c131d2c7a7b32dc4e552e0a7ebcd1df15d",
+        "policies.json" : "4f3d9039f500b2aab3112be1a66ce394efbc3594f78501c93faad172ee5cd1b3",
+        "cases.jsonl" : "f0fb05f2bcbdb8153666d19764e306550392da218056ce408a07b8e0a2a58f54"
+      },
+      "snapshot" : {
+        "id" : "reference-v1-REF-05",
+        "version" : "1",
+        "semantic_fingerprint" : "d3ce954aba526b81972891a11d8773343dbb70c4e8b627d42465636edc58fb8f"
+      }
+    },
+    "case_range" : {
+      "start" : 0,
+      "count" : 1000,
+      "ordering" : "ascending-ordinal"
+    },
+    "definition" : {
+      "dataset" : {
+        "dataset_id" : "ref-05-dataset",
+        "dataset_version" : "1",
+        "authority" : "benchmark-fixture-authority",
+        "source_a" : "source-a",
+        "source_b" : "source-b",
+        "source_record_count" : 1000,
+        "source_a_records" : 500,
+        "source_b_records" : 500,
+        "overlap_identities" : 100,
+        "distinct_identities" : 900,
+        "aliases_per_record" : 2,
+        "name_occurrences_per_record" : 3
+      },
+      "request" : {
+        "workload_id" : "ref-05-workload",
+        "request_count" : 1000,
+        "subject_profile" : "TYPICAL",
+        "subjects_per_request" : 4,
+        "request_names_per_subject" : 1,
+        "normalization" : {
+          "id" : "NFC_LOWER_ROOT",
+          "version" : "1"
+        },
+        "purpose" : "EXECUTION",
+        "policy" : {
+          "id" : "ref-05-policy",
+          "version" : "1"
+        },
+        "required_roles" : [ "debtor" ],
+        "applicable_roles_in_profile_order" : [ "debtor", "creditor", "debtor-agent", "creditor-agent" ],
+        "scenario_composition" : [ {
+          "scenario" : "composed-decomposed-accent-positive",
+          "requests" : 250
+        }, {
+          "scenario" : "contextual-greek-sigma",
+          "requests" : 250
+        }, {
+          "scenario" : "multi-script-exact",
+          "requests" : 250
+        }, {
+          "scenario" : "multi-script-near-miss",
+          "requests" : 250
+        } ],
+        "ordering" : "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+        "first_evaluation_time" : "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms" : 1000
+      }
+    },
+    "origin" : {
+      "kind" : "handcrafted",
+      "recipe_id" : "ref-05-multilingual-fixture",
+      "recipe_version" : "1",
+      "case_groups" : [ {
+        "scenario" : "composed-decomposed-accent-positive",
+        "requests" : 250
+      }, {
+        "scenario" : "contextual-greek-sigma",
+        "requests" : 250
+      }, {
+        "scenario" : "multi-script-exact",
+        "requests" : 250
+      }, {
+        "scenario" : "multi-script-near-miss",
+        "requests" : 250
+      } ],
+      "name_occurrences_per_record" : 3
+    },
+    "execution" : {
+      "worker_count" : 1,
+      "execution_model" : "closed-loop-sequential-v1",
+      "ordering" : "ascending-ordinal",
+      "measured_full_passes" : 1,
+      "warmup_full_passes" : 1,
+      "independent_repetitions" : 3
+    },
+    "conformance_fixtures" : [ {
+      "origin" : "handcrafted",
+      "locator" : {
+        "root" : "repository",
+        "path" : "docs/conformance/handcrafted"
+      },
+      "manifest_sha256" : "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "payload_sha256" : {
+        "datasets.json" : "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+        "policies.json" : "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+        "cases.jsonl" : "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+      },
+      "case_range" : {
+        "start" : 0,
+        "count" : 10,
+        "ordering" : "ascending-ordinal"
+      }
+    } ]
+  }, {
+    "workload_id" : "REF-06",
+    "description" : "Handcrafted collision corpus with two distinct source records sharing the collision name; repeated name occurrences are retained and bounded.",
+    "fixture" : {
+      "state" : "resolved",
+      "locator" : {
+        "root" : "fixture_root",
+        "path" : "reference-v1/REF-06"
+      },
+      "manifest_sha256" : "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7",
+      "payload_sha256" : {
+        "datasets.json" : "700834ee420c2e6683ce9fb0254909c9eb70669d8f6d7dbba9132e618c20bb96",
+        "policies.json" : "8c8727e98a9680e5b50312b8cc26ffacca15468dfd90031120d9fa95e02a98ba",
+        "cases.jsonl" : "5636fe5957f15554d45c520f496f3db0c091077e34541288a117aeb26a2a6c0d"
+      },
+      "snapshot" : {
+        "id" : "reference-v1-REF-06",
+        "version" : "1",
+        "semantic_fingerprint" : "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d"
+      }
+    },
+    "case_range" : {
+      "start" : 0,
+      "count" : 1000,
+      "ordering" : "ascending-ordinal"
+    },
+    "definition" : {
+      "dataset" : {
+        "dataset_id" : "ref-06-dataset",
+        "dataset_version" : "1",
+        "authority" : "benchmark-fixture-authority",
+        "source_a" : "source-a",
+        "source_b" : "source-b",
+        "source_record_count" : 1000,
+        "source_a_records" : 500,
+        "source_b_records" : 500,
+        "overlap_identities" : 0,
+        "distinct_identities" : 1000,
+        "aliases_per_record" : 2,
+        "name_occurrences_per_record" : 3
+      },
+      "request" : {
+        "workload_id" : "ref-06-workload",
+        "request_count" : 1000,
+        "subject_profile" : "TYPICAL",
+        "subjects_per_request" : 4,
+        "request_names_per_subject" : 1,
+        "normalization" : {
+          "id" : "NFC_LOWER_ROOT",
+          "version" : "1"
+        },
+        "purpose" : "EXECUTION",
+        "policy" : {
+          "id" : "ref-06-policy",
+          "version" : "1"
+        },
+        "required_roles" : [ "debtor" ],
+        "applicable_roles_in_profile_order" : [ "debtor", "creditor", "debtor-agent", "creditor-agent" ],
+        "scenario_composition" : [ {
+          "scenario" : "controlled-collision",
+          "requests" : 1000
+        } ],
+        "ordering" : "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+        "first_evaluation_time" : "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms" : 1000
+      }
+    },
+    "origin" : {
+      "kind" : "handcrafted",
+      "recipe_id" : "ref-06-two-record-repeat-collision",
+      "recipe_version" : "1",
+      "case_groups" : [ {
+        "scenario" : "controlled-collision",
+        "requests" : 1000
+      } ],
+      "name_occurrences_per_record" : 3
+    },
+    "execution" : {
+      "worker_count" : 1,
+      "execution_model" : "closed-loop-sequential-v1",
+      "ordering" : "ascending-ordinal",
+      "measured_full_passes" : 1,
+      "warmup_full_passes" : 1,
+      "independent_repetitions" : 3
+    },
+    "conformance_fixtures" : [ {
+      "origin" : "handcrafted",
+      "locator" : {
+        "root" : "repository",
+        "path" : "docs/conformance/handcrafted"
+      },
+      "manifest_sha256" : "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "payload_sha256" : {
+        "datasets.json" : "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+        "policies.json" : "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+        "cases.jsonl" : "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+      },
+      "case_range" : {
+        "start" : 0,
+        "count" : 10,
+        "ordering" : "ascending-ordinal"
+      }
+    } ]
+  }, {
+    "workload_id" : "REF-07",
+    "description" : "Mixed typical profile with all feasible synthetic scenarios at equal positive-case weights.",
+    "fixture" : {
+      "state" : "resolved",
+      "locator" : {
+        "root" : "fixture_root",
+        "path" : "reference-v1/REF-07"
+      },
+      "manifest_sha256" : "e31f6e4b16fa2d6acdc4c2b9af0c4b0ee8761fe6738439b748f1b4d672be0666",
+      "payload_sha256" : {
+        "datasets.json" : "32dd3f5ed8998eedbc8581846eefe6b99951ed61e4a97b01456b1ca20ee3c98d",
+        "policies.json" : "52c5019bcad061efa0dbc2af6a4c3d73049af3e3c7459065d81acadb6233e0bf",
+        "cases.jsonl" : "35419f1a45356a303727fa5f314919a516ba6eba0bb1127eea155fb708504553"
+      },
+      "snapshot" : {
+        "id" : "reference-v1-REF-07",
+        "version" : "39bb8b1c2a87a53165c3f8e6171e55effd2741e7b74f832f32979fa37c009ad5",
+        "semantic_fingerprint" : "eee1f548da24a4c8987398b19a24b8dbba5459494fe14640dc0303562af7efd0"
+      }
+    },
+    "case_range" : {
+      "start" : 0,
+      "count" : 1000,
+      "ordering" : "ascending-ordinal"
+    },
+    "definition" : {
+      "dataset" : {
+        "dataset_id" : "ref-07-dataset",
+        "dataset_version" : "1",
+        "authority" : "synthetic-authority",
+        "source_a" : "source-a",
+        "source_b" : "source-b",
+        "source_record_count" : 10000,
+        "source_a_records" : 5000,
+        "source_b_records" : 5000,
+        "overlap_identities" : 1000,
+        "distinct_identities" : 9000,
+        "aliases_per_record" : 2,
+        "name_occurrences_per_record" : 3
+      },
+      "request" : {
+        "workload_id" : "ref-07-workload",
+        "request_count" : 1000,
+        "subject_profile" : "TYPICAL",
+        "subjects_per_request" : 4,
+        "request_names_per_subject" : 1,
+        "normalization" : {
+          "id" : "NFC_LOWER_ROOT",
+          "version" : "1"
+        },
+        "purpose" : "EXECUTION",
+        "policy" : {
+          "id" : "ref-07-policy",
+          "version" : "1"
+        },
+        "required_roles" : [ "debtor" ],
+        "applicable_roles_in_profile_order" : [ "debtor", "creditor", "debtor-agent", "creditor-agent" ],
+        "scenario_composition" : [ {
+          "scenario" : "CLEAN_NEGATIVE",
+          "requests" : 300
+        }, {
+          "scenario" : "EXACT_PRIMARY",
+          "requests" : 100
+        }, {
+          "scenario" : "EXACT_ALIAS",
+          "requests" : 100
+        }, {
+          "scenario" : "CASE_VARIATION",
+          "requests" : 100
+        }, {
+          "scenario" : "IDENTICAL_NAME_COLLISION",
+          "requests" : 100
+        }, {
+          "scenario" : "CROSS_SOURCE_LISTING",
+          "requests" : 100
+        }, {
+          "scenario" : "MULTIPLE_LISTED_SUBJECTS",
+          "requests" : 100
+        }, {
+          "scenario" : "REPEATED_IDENTITY",
+          "requests" : 100
+        } ],
+        "ordering" : "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+        "first_evaluation_time" : "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms" : 1000
+      }
+    },
+    "origin" : {
+      "kind" : "synthetic",
+      "population" : {
+        "people" : 7200,
+        "organisations" : 4800,
+        "aliases_per_identity" : 2,
+        "seed" : 17,
+        "generator_version" : "population-v1"
+      },
+      "dataset_seed" : 29,
+      "dataset_generator_version" : "sanctions-dataset-v1",
+      "workload_seed" : 31,
+      "workload_generator_version" : "request-workload-v1",
+      "vocabulary_version" : "v1",
+      "deterministic_algorithm" : "sha256-counter-v1",
+      "first_evaluation_time" : "2026-01-01T00:00:00Z",
+      "evaluation_interval_ms" : 1000
+    },
+    "execution" : {
+      "worker_count" : 1,
+      "execution_model" : "closed-loop-sequential-v1",
+      "ordering" : "ascending-ordinal",
+      "measured_full_passes" : 1,
+      "warmup_full_passes" : 1,
+      "independent_repetitions" : 3
+    },
+    "conformance_fixtures" : [ {
+      "origin" : "handcrafted",
+      "locator" : {
+        "root" : "repository",
+        "path" : "docs/conformance/handcrafted"
+      },
+      "manifest_sha256" : "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "payload_sha256" : {
+        "datasets.json" : "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+        "policies.json" : "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+        "cases.jsonl" : "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+      },
+      "case_range" : {
+        "start" : 0,
+        "count" : 10,
+        "ordering" : "ascending-ordinal"
+      }
+    } ]
+  }, {
+    "workload_id" : "REF-08",
+    "description" : "Large finite sequential workload; not a file-ingestion, concurrent batch or sustained-duration benchmark.",
+    "fixture" : {
+      "state" : "resolved",
+      "locator" : {
+        "root" : "fixture_root",
+        "path" : "reference-v1/REF-08"
+      },
+      "manifest_sha256" : "7fd81b94790345538ff60961c9993a54821a146141fcf6e1b7d7bf3e563d6fd6",
+      "payload_sha256" : {
+        "datasets.json" : "1f472be6b6a08a0ce1cb6be47d49b3d1bb5d758393ff5e7da7fee89aa51789d5",
+        "policies.json" : "bbae9c8aeb708d990850c108badd9d34e3dcab5bd4ecf65572685c0bfdf3e4f5",
+        "cases.jsonl" : "e89110999ab9f6c0821b9a1322c3fa86876de6fb642b47eb61ef60d63f8898e9"
+      },
+      "snapshot" : {
+        "id" : "reference-v1-REF-08",
+        "version" : "b7e182ed160e1fe20c8f69268f60ebfdd8ae4694665143ca304a79bab5af41ba",
+        "semantic_fingerprint" : "da5bf46adc3ccc4ff00f0a691b0b93a97cff5e2a7c29488488ecef9b9e949bf5"
+      }
+    },
+    "case_range" : {
+      "start" : 0,
+      "count" : 10000,
+      "ordering" : "ascending-ordinal"
+    },
+    "definition" : {
+      "dataset" : {
+        "dataset_id" : "ref-08-dataset",
+        "dataset_version" : "1",
+        "authority" : "synthetic-authority",
+        "source_a" : "source-a",
+        "source_b" : "source-b",
+        "source_record_count" : 10000,
+        "source_a_records" : 5000,
+        "source_b_records" : 5000,
+        "overlap_identities" : 1000,
+        "distinct_identities" : 9000,
+        "aliases_per_record" : 2,
+        "name_occurrences_per_record" : 3
+      },
+      "request" : {
+        "workload_id" : "ref-08-workload",
+        "request_count" : 10000,
+        "subject_profile" : "TYPICAL",
+        "subjects_per_request" : 4,
+        "request_names_per_subject" : 1,
+        "normalization" : {
+          "id" : "NFC_LOWER_ROOT",
+          "version" : "1"
+        },
+        "purpose" : "EXECUTION",
+        "policy" : {
+          "id" : "ref-08-policy",
+          "version" : "1"
+        },
+        "required_roles" : [ "debtor" ],
+        "applicable_roles_in_profile_order" : [ "debtor", "creditor", "debtor-agent", "creditor-agent" ],
+        "scenario_composition" : [ {
+          "scenario" : "CLEAN_NEGATIVE",
+          "requests" : 3000
+        }, {
+          "scenario" : "EXACT_PRIMARY",
+          "requests" : 1000
+        }, {
+          "scenario" : "EXACT_ALIAS",
+          "requests" : 1000
+        }, {
+          "scenario" : "CASE_VARIATION",
+          "requests" : 1000
+        }, {
+          "scenario" : "IDENTICAL_NAME_COLLISION",
+          "requests" : 1000
+        }, {
+          "scenario" : "CROSS_SOURCE_LISTING",
+          "requests" : 1000
+        }, {
+          "scenario" : "MULTIPLE_LISTED_SUBJECTS",
+          "requests" : 1000
+        }, {
+          "scenario" : "REPEATED_IDENTITY",
+          "requests" : 1000
+        } ],
+        "ordering" : "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+        "first_evaluation_time" : "2026-01-01T00:00:00Z",
+        "evaluation_interval_ms" : 1000
+      }
+    },
+    "origin" : {
+      "kind" : "synthetic",
+      "population" : {
+        "people" : 7200,
+        "organisations" : 4800,
+        "aliases_per_identity" : 2,
+        "seed" : 17,
+        "generator_version" : "population-v1"
+      },
+      "dataset_seed" : 29,
+      "dataset_generator_version" : "sanctions-dataset-v1",
+      "workload_seed" : 31,
+      "workload_generator_version" : "request-workload-v1",
+      "vocabulary_version" : "v1",
+      "deterministic_algorithm" : "sha256-counter-v1",
+      "first_evaluation_time" : "2026-01-01T00:00:00Z",
+      "evaluation_interval_ms" : 1000
+    },
+    "execution" : {
+      "worker_count" : 1,
+      "execution_model" : "closed-loop-sequential-v1",
+      "ordering" : "ascending-ordinal",
+      "measured_full_passes" : 1,
+      "warmup_full_passes" : 1,
+      "independent_repetitions" : 3
+    },
+    "conformance_fixtures" : [ {
+      "origin" : "handcrafted",
+      "locator" : {
+        "root" : "repository",
+        "path" : "docs/conformance/handcrafted"
+      },
+      "manifest_sha256" : "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "payload_sha256" : {
+        "datasets.json" : "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+        "policies.json" : "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+        "cases.jsonl" : "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+      },
+      "case_range" : {
+        "start" : 0,
+        "count" : 10,
+        "ordering" : "ascending-ordinal"
+      }
+    } ]
+  } ]
 }

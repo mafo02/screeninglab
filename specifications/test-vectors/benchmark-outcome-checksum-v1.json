@@ -1,0 +1,21 @@
+{
+  "schema_version": "screeninglab-semantic-outcome-checksum-test-vector-v1",
+  "algorithm": "screeninglab-semantic-outcome-checksum-v1",
+  "fixture_bundle": "docs/conformance/handcrafted",
+  "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+  "payload_sha256": {
+    "datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+    "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+    "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+  },
+  "snapshot_semantic_fingerprint": "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b",
+  "case_range": {"start": 0, "count": 10, "ordering": "ascending-ordinal"},
+  "expected_sha256": "d24e646feb1392d8db15dacd8ef1dac5e943ad8157415bcdf5886d69873ac3e5",
+  "coverage": [
+    "evaluation attribution and evidence provenance",
+    "two source findings with ordered repeated evidence occurrences at ordinal 4",
+    "unknown-policy unavailable attribution at ordinal 8",
+    "duplicate-subject-id unavailable attribution at ordinal 9"
+  ],
+  "independent_calculation": "Python hashlib.sha256 with explicit struct.pack('>I') and struct.pack('>Q') frames per specifications/benchmark-protocol.md"
+}

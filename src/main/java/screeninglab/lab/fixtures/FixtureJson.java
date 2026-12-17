@@ -14,11 +14,11 @@ import java.util.List;
 import java.util.Map;
 
 /** Small JSON data codec for the fixture contract, backed by Jackson Core's streaming API. */
-final class FixtureJson {
+public final class FixtureJson {
     private static final JsonFactory FACTORY = JsonFactory.builder().build();
     private FixtureJson() { }
 
-    static Object parse(String json) throws IOException {
+    public static Object parse(String json) throws IOException {
         try (JsonParser parser = FACTORY.createParser(json)) {
             JsonToken first = parser.nextToken();
             if (first == null) throw new IllegalArgumentException("empty JSON input");
@@ -28,13 +28,22 @@ final class FixtureJson {
         }
     }
 
-    static String write(Object value) throws IOException {
+    public static String write(Object value) throws IOException {
         StringWriter writer = new StringWriter();
         write(value, writer);
         return writer.toString();
     }
 
-    static void write(Object value, Writer writer) throws IOException {
+    public static String writePretty(Object value) throws IOException {
+        StringWriter writer = new StringWriter();
+        try (JsonGenerator generator = FACTORY.createGenerator(writer)) {
+            generator.useDefaultPrettyPrinter();
+            writeValue(generator, value);
+        }
+        return writer.toString();
+    }
+
+    public static void write(Object value, Writer writer) throws IOException {
         try (JsonGenerator generator = FACTORY.createGenerator(writer)) {
             writeValue(generator, value);
         }
@@ -81,7 +90,7 @@ final class FixtureJson {
             case VALUE_TRUE -> true;
             case VALUE_FALSE -> false;
             case VALUE_NULL -> null;
-            case VALUE_NUMBER_FLOAT -> throw new IllegalArgumentException(path + " must use an exact integer or string, not a floating-point number");
+            case VALUE_NUMBER_FLOAT -> parser.getDecimalValue();
             default -> throw new IllegalArgumentException(path + " has an unsupported JSON token " + token);
         };
     }
@@ -94,6 +103,7 @@ final class FixtureJson {
         } else if (value instanceof Integer number) generator.writeNumber(number);
         else if (value instanceof Long number) generator.writeNumber(number);
         else if (value instanceof Boolean bool) generator.writeBoolean(bool);
+        else if (value instanceof java.math.BigDecimal decimal) generator.writeNumber(decimal);
         else if (value instanceof Map<?, ?> map) {
             generator.writeStartObject();
             for (Map.Entry<?, ?> entry : map.entrySet()) {
