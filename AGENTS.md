@@ -4,12 +4,14 @@
 
 ## Purpose
 
-ScreeningLab is an experimental Java 27 laboratory for high-performance SWIFT sanctions screening. Architecture and milestone specifications are agreed before implementation. Codex implements and verifies the agreed scope; architectural decisions remain subject to human approval.
+ScreeningLab is an experimental platform for developing and comparing interchangeable SWIFT sanctions-screening implementations. Its target architecture has six logical component types, defined in `docs/architecture/target-architecture.md`; the existing Java 27 application remains the executable M1 reference baseline. Architecture and milestone specifications are agreed before implementation. Codex implements and verifies the agreed scope; architectural decisions remain subject to human approval.
 
 ## Engineering principles
 
-- Use Java 27 and Maven Wrapper. Do not silently substitute a JDK or enable preview features.
+- Preserve the M1 Java 27/Maven Wrapper baseline and do not silently substitute its JDK or enable preview features. Future components may use independently selected native toolchains only when their approved milestone authorizes them; report the actual toolchain and verification commands.
 - Keep the data plane independent of synchronous control plane dependencies. Preserve logical separation without introducing physical separation prematurely.
+- Keep component contracts language-independent and versioned. Share semantic contracts and portable artifacts, not implementation-specific runtime representations.
+- Keep ownership explicit: the Lab Instance Manager owns experiment lifecycle, Screening Nodes own execution and private preparation, the Control-set Repository owns logical publication, and data fabrics own their datasets. Independent expected outcomes and synthetic identity truth remain outside Screening Node inputs.
 - Prefer simple, measurable designs, bounded resource consumption and reproducible screening decisions.
 - Do not introduce frameworks, dependencies, modules or infrastructure without a demonstrated need and approval where they change the agreed architecture.
 - Use synthetic or approved public test data; never commit real payment data, credentials or secrets.
@@ -34,7 +36,7 @@ ScreeningLab uses pragmatic, data-oriented Java influenced by the design philoso
 
 Do not mechanically apply design patterns or SOLID principles. Evaluate design choices against the actual requirements and architectural invariants of ScreeningLab.
 
-The objective is simple, understandable, predictable and measurable software, not architectural ceremony.
+The objective is simple, understandable, predictable and measurable software, not architectural ceremony. The M2 target architecture defines boundaries and contracts; it does not authorize service skeletons, physical restructuring or functionality without a milestone scope.
 
 ## Milestone lifecycle
 

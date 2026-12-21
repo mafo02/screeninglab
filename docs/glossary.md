@@ -39,3 +39,21 @@
 | Functional determinism | Equivalent explicit inputs yield equivalent functional results |
 | Payment / subject / candidate evaluation | Business / normalised workload / computational measurement units |
 | Performance console | Local presentation of experimental metrics |
+| Screening Node | Identified implementation of screening capabilities; owns its prepared Control Sets and runtime state |
+| Screening Capability | Versioned semantic behavior or operational function declared by a Screening Node |
+| Control Set | Immutable logical combination of canonical sanctions intelligence, screening rules and required semantic capabilities |
+| Prepared Control Set | Node-private physical representation prepared from an exact published Control Set |
+| Synthetic Universe | Reproducible identity/population generator definition shared by payment and list data generation |
+| Payment Dataset | Versioned collection of canonical Screening Requests |
+| Workload | Defined pattern for executing requests from a selected dataset |
+| Lab Operator UI | Operator-facing presentation with no authoritative experiment state |
+| Lab Instance Manager | Owner of Lab Jobs, Lab Run lifecycle, workload coordination and result correlation |
+| Lab Job | Reusable declarative experiment definition |
+| Lab Run | One execution of a Job with inputs resolved to immutable versions |
+| Lab Run Result | Correlated Run record containing distinct functional, benchmark and technical results |
+| Functional Result | Screening outcomes and independent correctness/effectiveness verification |
+| Benchmark Result | Measurements under a declared workload and measurement boundary |
+| Technical Performance Metrics | Resource and runtime observations with units, scope and collection method |
+| Measurement Profile | Versioned specification of measurement boundaries and instrumentation |
+
+The target architecture defines ownership and component relationships. Existing M1 meanings of Screening Request, Screening Outcome, status and decision remain unchanged.

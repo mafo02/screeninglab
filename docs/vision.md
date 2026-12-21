@@ -1,9 +1,11 @@
 # ScreeningLab vision
 
-ScreeningLab is an experimental engineering platform for sanctions screening of payments, not a commercial compliance product. Its purpose is to establish empirical evidence about effectiveness, latency, throughput, predictability, resource efficiency, scalability and operability using Java 27 and Maven.
+ScreeningLab is an experimental engineering platform for developing, operating, verifying and benchmarking interchangeable sanctions-screening implementations. It establishes evidence about effectiveness, latency, throughput, predictability, resource use, scalability and operability under reproducible conditions. It is not a commercial compliance product.
 
-SWIFT is the primary research domain; screening at initiation and immediately before execution is in scope. Alternative rails and transports must remain possible. Distinguish rail, external message format, transport, canonical screening input and execution representation. MX and MT adapters translate to a subject-centric model, not a universal payment model.
+The target architecture has six logical, independently runnable component types: Lab Operator UI, Lab Instance Manager, Screening Nodes, Control-set Repository, Payment Data Fabric and List Data Fabric. Shared versioned contracts allow implementation and language choice at each boundary. These boundaries do not prescribe physical deployment. The [target architecture](architecture/target-architecture.md) is authoritative.
 
-The control plane ingests, normalises, validates and compiles sanctions intelligence and policies. The data plane evaluates requests using locally activated immutable snapshots. Start with an embeddable kernel; deployment topology is an experiment.
+SWIFT payments remain the primary research domain. Rail, external message format, transport, canonical screening input and runtime representation stay distinct. MX and MT adapters map into the existing subject-centric request model rather than introducing a universal payment model.
 
-Research includes synthetic workloads, effectiveness tests, reproducible benchmarks, lifecycle and resilience experiments, online and batch screening, and comparison of implementations. Non-goals: payment execution or settlement, KYC, full AML monitoring, case management, regulatory certification and a complete commercial platform.
+The immutable M1 semantics and Java reference engine remain the experimental baseline. Published logical Control Sets are prepared privately by nodes; screening runs without synchronous service dependencies once preparation succeeds. The manager coordinates declared experiment intent, while data fabrics own data production and independent verification remains outside screening inputs.
+
+Research includes synthetic data, effectiveness verification, reproducible benchmarks, lifecycle and resilience experiments, online and batch workloads, and cross-implementation comparison. Non-goals remain payment execution or settlement, KYC, full AML monitoring, case management, regulatory certification and a complete commercial platform. M2.0 defines target boundaries only; executable migration requires later milestone approval.

@@ -32,3 +32,22 @@ Batch controller assigns snapshots; kernel guarantees request-level consistency.
 
 ## Experimental environment
 Reference and experimental engines, workload generator, execution controller, metrics collector, differential evaluation, results repository and performance console are separate conceptual responsibilities.
+
+## M2 laboratory model
+
+The target architecture composes those responsibilities into six runnable component types: Lab Operator UI, Lab Instance Manager, Screening Nodes, Control-set Repository, Payment Data Fabric and List Data Fabric. These boundaries do not prescribe packages, languages or processes; ownership and dependencies are defined in the [target architecture](target-architecture.md).
+
+| Concept | Meaning and relationship |
+|---|---|
+| Screening Node | Identified implementation that declares versioned semantic and operational capabilities. It screens requests and owns private prepared representations. |
+| Control Set | Immutable, versioned logical combination of canonical sanctions intelligence, screening rules, required semantic capabilities and provenance. |
+| Prepared Control Set | Node-private physical representation prepared from one exact published Control Set version. It cannot change screening semantics. |
+| Synthetic Universe | Reproducible generator/population definition shared by payment and list data generation; it is not a service and does not contain screening truth in node inputs. |
+| Payment Dataset | Versioned immutable collection of canonical Screening Requests (possibly derived from source formats). |
+| Workload | An execution pattern applied by the laboratory to a selected dataset; generation and execution have separate ownership. |
+| Lab Job | Reusable declarative experiment intent, including immutable-artifact references, nodes, capabilities, workload, measurement and verification requirements. |
+| Lab Run | One execution of a Job with all references resolved to immutable versions before execution. Resolved inputs remain fixed while lifecycle state changes. |
+| Lab Run Result | Correlated Run record containing distinct Functional Result, Benchmark Result and Technical Performance Metrics. |
+| Measurement Profile | Versioned description of measurement boundary, instrumentation detail and collection interval. |
+
+The Lab Instance Manager owns Jobs, Run lifecycle and result correlation. The Control-set Repository owns logical set compilation and publication. Screening Nodes own physical preparation and outcomes. Data fabrics own their versioned datasets. The manager owns independent expected-outcome and synthetic-truth verification; screening nodes never receive those labels. A Lab Run records both semantic artifacts and implementation/measurement identity so results can be reproduced and compared.

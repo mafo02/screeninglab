@@ -1,13 +1,13 @@
 # Architecture principles
 
 ## AP-01 · Plane independence
-No synchronous control-plane dependency during screening with a valid snapshot; enforce freshness policy.
+No synchronous control-plane dependency during screening with a valid prepared Control Set; enforce freshness policy. Logical separation is required; physical process/service separation remains evidence-driven.
 
 ## AP-02 · Infrastructure independence
 Keep rail, format and transport outside canonical semantics and kernel.
 
 ## AP-03 · Deployment independence
-Logical boundaries do not prescribe processes, modules or services.
+Logical component boundaries and shared contracts do not prescribe a language, module, process or service topology. Components depend only on explicitly configured immediate dependencies.
 
 ## AP-04 · Precompute whenever possible
 Move work outside the hot path when semantics permit.
@@ -22,7 +22,7 @@ Bound concurrency, queues, allocations and memory including snapshot replacement
 Each request retains one consistent snapshot; cross-instance coordination is separate.
 
 ## AP-08 · Reproducible decisions
-Attribute results to input, data, policy, context and engine; retain historical artifacts.
+Attribute outcomes to canonical input, Control Set/data, policy, explicit context and implementation; retain immutable artifacts and resolved experiment identities.
 
 ## AP-09 · Screening effectiveness takes precedence
 No unmeasured or unapproved degradation; incomplete screening never implies clearance.
@@ -41,3 +41,5 @@ Equivalent input, dataset, policy, explicit context and engine version produce e
 
 ## AP-14 · Controlled policy expressiveness
 Configure and compose supported behaviour within validated semantic and computational bounds. New computational behaviour requires controlled engineering extensions.
+
+The M2 component, capability, independent-verification, declarative-operation and result-separation rules are applications of these principles, not a second principle catalogue. See [target architecture](architecture/target-architecture.md#principle-reconciliation).

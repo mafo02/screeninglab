@@ -1,6 +1,8 @@
 # ScreeningLab
 
-ScreeningLab is an experimental Java laboratory for high-performance SWIFT sanctions screening. It contains the canonical domain model, deterministic synthetic data and workload, separately held identity ground truth, an immutable policy and snapshot compiler, an exhaustive reference screening engine, and a sequential correctness harness.
+ScreeningLab is an experimental platform for developing and comparing interchangeable SWIFT sanctions-screening implementations. Its six-component target architecture and responsibility boundaries are documented in [the target architecture](docs/architecture/target-architecture.md). The Java 27 application described below is the executable M1 reference baseline; M2.0 has not moved files, created service skeletons or changed its behavior.
+
+M1 provides a canonical domain model, deterministic synthetic data and workload, separately held identity truth, immutable policy/snapshot compilation, an exhaustive reference engine, correctness verification and a language-independent benchmark protocol. See [the roadmap](docs/roadmap.md) for the architecture transition and planned implementation sequence.
 
 ## Requirements and build
 
