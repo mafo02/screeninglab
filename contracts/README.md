@@ -1,0 +1,26 @@
+# Shared contracts
+
+These contracts are language-independent descriptions of logical HTTP/JSON operations and portable JSON artifacts. OpenAPI documents use OpenAPI 3.1; JSON Schemas use Draft 2020-12. No schema imports Java types, and no server/client or code generation is part of M2.1.
+
+| Directory | Provider/consumer | Authority |
+|---|---|---|
+| `screening/` | Screening Node / Lab Instance Manager | Screening API v1 and M1-compatible request/outcome values |
+| `node-management/` | Screening Node / Lab Instance Manager | Node Management API v1 |
+| `control-set/` | Control-set Repository / Screening Node | Immutable Control Set v1 and exact-byte retrieval |
+| `benchmark/` | Benchmark implementations | Existing M1 benchmark protocol under `specifications/`; no duplicate is defined here |
+
+Wire schemas validate shape, types and local field constraints. They cannot establish all domain semantics. Each contract README records cross-field rules such as identity uniqueness, reference resolution, counts, capability compatibility and immutable artifact hashes. Consumers must apply those checks before use.
+
+## Validation
+
+Validation uses development-only Python tools and does not change the Java runtime dependencies. From the repository root, an isolated local installation can be used:
+
+```sh
+python3 -m venv /tmp/screeninglab-contract-validator
+/tmp/screeninglab-contract-validator/bin/pip install -r tools/contract-validation-requirements.txt
+PYTHON=/tmp/screeninglab-contract-validator/bin/python ./tools/validate-contracts.sh
+```
+
+The validator checks OpenAPI documents and local references, checks all schemas, validates applicable positive examples, confirms that the malformed request is rejected, and checks example artifact hashes/counts/fingerprint references. It performs no network access at validation time.
+
+IDs and versions are opaque strings. A schema version identifies wire shape; a semantic capability or policy version identifies behavior. Exact artifact bytes are protected by SHA-256. A transport binding does not change semantic meaning.

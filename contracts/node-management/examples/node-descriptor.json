@@ -1,0 +1,44 @@
+{
+  "nodeId": "java-reference-example",
+  "implementation": {
+    "name": "reference-screening-engine",
+    "version": "1"
+  },
+  "supportedApiVersions": {
+    "screening": [
+      "1"
+    ],
+    "nodeManagement": [
+      "1"
+    ]
+  },
+  "supportedArtifactVersions": [
+    "1"
+  ],
+  "capabilities": {
+    "semantic": [
+      {
+        "id": "EXACT_NAME",
+        "version": "1"
+      },
+      {
+        "id": "IDENTITY",
+        "version": "1"
+      },
+      {
+        "id": "NFC_LOWER_ROOT",
+        "version": "1"
+      }
+    ],
+    "operational": []
+  },
+  "implementationCharacteristics": [
+    {
+      "id": "exhaustive-reference",
+      "version": "1"
+    }
+  ],
+  "health": "HEALTHY",
+  "ready": true,
+  "preparedControlSetCount": 1
+}

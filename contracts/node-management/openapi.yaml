@@ -1,0 +1,118 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: Node Management API
+  version: '1.0.0'
+  description: >-
+    Management API used by a configured Lab Instance Manager to inspect a
+    Screening Node and prepare or release exact Control Set references.
+servers:
+  - url: http://{node}
+    variables:
+      node:
+        default: localhost:8080
+paths:
+  /v1/node:
+    get:
+      operationId: getNodeDescriptor
+      summary: Read node identity, capabilities and readiness
+      responses:
+        '200':
+          description: Node descriptor. A healthy node need not have a prepared Control Set.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/node-descriptor.schema.json }
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/prepared-control-sets:
+    get:
+      operationId: listPreparedControlSets
+      summary: Inspect exact prepared Control Set references
+      responses:
+        '200':
+          description: Prepared references and their states.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/prepared-control-sets.schema.json }
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/prepared-control-sets/prepare:
+    post:
+      operationId: prepareControlSet
+      summary: Prepare one exact Control Set from the configured repository
+      description: The body contains a reference only; it cannot supply a URL or filesystem path.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: ./schemas/prepare-control-set.schema.json }
+      responses:
+        '200':
+          description: The exact Control Set is ready. Repeating an identical ready request is idempotent.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/prepare-result.schema.json }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/prepared-control-sets/release:
+    post:
+      operationId: releaseControlSet
+      summary: Release one exact prepared Control Set
+      description: In-flight evaluations retain their selected immutable representation until completion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: ./schemas/release-control-set.schema.json }
+      responses:
+        '200':
+          description: The exact prepared reference is released or was already released.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/release-result.schema.json }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  schemas:
+    Error:
+      $ref: ../screening/schemas/common.schema.json#/$defs/error
+  responses:
+    BadRequest:
+      description: Malformed request or invalid wire representation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Requested Control Set is not published or prepared.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Reference conflict, unsupported capability, invalid artifact or insufficient resources.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooLarge:
+      description: Artifact exceeds a declared node limit.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unavailable:
+      description: Node or configured repository is temporarily unavailable.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

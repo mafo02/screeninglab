@@ -5,8 +5,8 @@ M1 is the integrated, tagged experimental reference baseline. M2 milestones belo
 | Milestone | Objective | Status |
 |---|---|---|
 | M1 — Experimental reference baseline | Establish deterministic semantics, synthetic fixtures, Java reference engine, shared benchmark protocol and executable benchmark report. | Closed as experimental baseline; see [closure record](milestones/M1-closure.md) and tag `m1-baseline`. |
-| M2.0 — Architecture Transition Foundation | Define the six-component target architecture, conceptual model, responsibilities, contracts, topology, M1 transition and sequence. | Current milestone; implementation committed and awaiting independent review/approval. See [target architecture](architecture/target-architecture.md). |
-| M2.1 — Repository restructuring and shared contracts | Establish target monorepo locations and language-independent shared contract definitions. | Planned after M2.0 approval; not started. |
+| M2.0 — Architecture Transition Foundation | Define the six-component target architecture, conceptual model, responsibilities, contracts, topology, M1 transition and sequence. | Accepted and integrated at `3bf151a`; see [target architecture](architecture/target-architecture.md). |
+| M2.1 — Repository restructuring and shared contracts | Establish target monorepo locations and language-independent shared contract definitions. | Current milestone; implementation underway on its dedicated branch. |
 | M2.2 — Standalone Java Screening Node | Expose the M1 reference engine through the Screening Node contracts. | Planned; not started. |
 | M2.3 — Control-set Repository | Publish logical Control Sets and own their lifecycle. | Planned; not started. |
 | M2.4 — Lab Instance Manager and minimal operator CLI | Run an end-to-end Job using the existing M1 payment fixtures, repository and Java node through one operator command. | Planned; not started. |

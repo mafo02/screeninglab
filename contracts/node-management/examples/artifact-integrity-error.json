@@ -1,0 +1,4 @@
+{
+  "code": "artifact_integrity_mismatch",
+  "message": "Published payload bytes do not match the manifest SHA-256."
+}

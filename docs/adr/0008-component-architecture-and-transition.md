@@ -1,6 +1,6 @@
 # ADR-0008: Component architecture and M1 transition
 
-Status: Proposed — M2.0 architecture-owner review required
+Status: Accepted — integrated at `3bf151a`
 
 ## Context
 

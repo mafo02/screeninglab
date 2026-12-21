@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NodeDescriptor v1",
+  "type": "object",
+  "properties": {
+    "nodeId": { "$ref": "../../screening/schemas/common.schema.json#/$defs/opaqueId" },
+    "implementation": { "$ref": "../../screening/schemas/common.schema.json#/$defs/engineIdentity" },
+    "supportedApiVersions": {
+      "type": "object",
+      "properties": {
+        "screening": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "nodeManagement": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
+      },
+      "required": ["screening", "nodeManagement"], "additionalProperties": false
+    },
+    "supportedArtifactVersions": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "semantic": { "type": "array", "items": { "$ref": "../../screening/schemas/common.schema.json#/$defs/versionedIdentifier" }, "uniqueItems": true },
+        "operational": { "type": "array", "items": { "$ref": "../../screening/schemas/common.schema.json#/$defs/versionedIdentifier" }, "uniqueItems": true }
+      },
+      "required": ["semantic", "operational"], "additionalProperties": false
+    },
+    "implementationCharacteristics": { "type": "array", "items": { "$ref": "../../screening/schemas/common.schema.json#/$defs/versionedIdentifier" }, "uniqueItems": true },
+    "health": { "type": "string", "enum": ["HEALTHY", "DEGRADED", "UNAVAILABLE"] },
+    "ready": { "type": "boolean" },
+    "preparedControlSetCount": { "type": "integer", "minimum": 0 },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "maxPreparedControlSets": { "type": "integer", "minimum": 1 },
+        "maxRequestBytes": { "type": "integer", "minimum": 1 },
+        "maxSubjectsPerRequest": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["nodeId", "implementation", "supportedApiVersions", "supportedArtifactVersions", "capabilities", "implementationCharacteristics", "health", "ready", "preparedControlSetCount"],
+  "additionalProperties": false
+}

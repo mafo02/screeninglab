@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Canonical sanctions datasets payload v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": "screeninglab-fixture-datasets-v1" },
+    "datasets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "identity": { "$ref": "../../screening/schemas/common.schema.json#/$defs/identity" },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sourceIdentity": { "$ref": "../../screening/schemas/common.schema.json#/$defs/sourceIdentity" },
+                "names": { "type": "array", "items": { "$ref": "../../screening/schemas/common.schema.json#/$defs/name" } },
+                "designations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": { "programme": { "type": "string", "minLength": 1 }, "value": { "type": "string", "minLength": 1 } },
+                    "required": ["programme", "value"], "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["sourceIdentity", "names", "designations"], "additionalProperties": false
+            }
+          }
+        },
+        "required": ["identity", "records"], "additionalProperties": false
+      }
+    }
+  },
+  "required": ["schemaVersion", "datasets"], "additionalProperties": false
+}

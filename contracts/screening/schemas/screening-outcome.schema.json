@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScreeningOutcome",
+  "type": "object",
+  "properties": {
+    "status": { "type": "string", "enum": ["COMPLETED", "INCOMPLETE", "FAILED", "REJECTED"] },
+    "decision": { "type": "string", "enum": ["NO_FINDING", "POTENTIAL_MATCH", "MATCH", "UNDETERMINED"] },
+    "attribution": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "evaluation" },
+            "requestId": { "$ref": "common.schema.json#/$defs/opaqueId" },
+            "evaluatedAt": { "type": "string", "format": "date-time" },
+            "policy": { "$ref": "common.schema.json#/$defs/identity" },
+            "snapshot": { "$ref": "common.schema.json#/$defs/identity" },
+            "engine": { "$ref": "common.schema.json#/$defs/engineIdentity" }
+          },
+          "required": ["kind", "requestId", "evaluatedAt", "policy", "snapshot", "engine"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": { "kind": { "const": "unavailable" }, "reason": { "type": "string", "minLength": 1 } },
+          "required": ["kind", "reason"], "additionalProperties": false
+        }
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "subjectId": { "$ref": "common.schema.json#/$defs/opaqueId" },
+          "sourceIdentity": { "$ref": "common.schema.json#/$defs/sourceIdentity" },
+          "evidence": {
+            "type": "array", "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "subjectName": { "$ref": "common.schema.json#/$defs/name" },
+                "listedName": { "$ref": "common.schema.json#/$defs/name" },
+                "strategy": { "$ref": "common.schema.json#/$defs/versionedIdentifier" }
+              },
+              "required": ["subjectName", "listedName", "strategy"], "additionalProperties": false
+            }
+          }
+        },
+        "required": ["subjectId", "sourceIdentity", "evidence"], "additionalProperties": false
+      }
+    }
+  },
+  "required": ["status", "decision", "attribution", "findings"],
+  "additionalProperties": false,
+  "allOf": [
+    { "if": { "properties": { "status": { "const": "COMPLETED" } }, "required": ["status"] }, "then": { "properties": { "decision": { "enum": ["NO_FINDING", "POTENTIAL_MATCH", "MATCH"] }, "attribution": { "properties": { "kind": { "const": "evaluation" } } } } } },
+    { "if": { "properties": { "status": { "const": "INCOMPLETE" } }, "required": ["status"] }, "then": { "properties": { "decision": { "const": "UNDETERMINED" }, "attribution": { "properties": { "kind": { "const": "evaluation" } } } } } },
+    { "if": { "properties": { "status": { "const": "FAILED" } }, "required": ["status"] }, "then": { "properties": { "decision": { "const": "UNDETERMINED" }, "attribution": { "properties": { "kind": { "const": "evaluation" } } }, "findings": { "maxItems": 0 } } } },
+    { "if": { "properties": { "status": { "const": "REJECTED" } }, "required": ["status"] }, "then": { "properties": { "decision": { "const": "UNDETERMINED" }, "attribution": { "properties": { "kind": { "const": "unavailable" } } }, "findings": { "maxItems": 0 } } } },
+    { "if": { "properties": { "decision": { "const": "NO_FINDING" } }, "required": ["decision"] }, "then": { "properties": { "findings": { "maxItems": 0 } } } },
+    { "if": { "properties": { "decision": { "enum": ["MATCH", "POTENTIAL_MATCH"] } }, "required": ["decision"] }, "then": { "properties": { "findings": { "minItems": 1 } } } }
+  ]
+}

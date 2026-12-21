@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "screeninglab-control-set-manifest-v1",
+  "identity": {
+    "id": "handcrafted-snapshot",
+    "version": "1"
+  },
+  "semanticFingerprint": "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b",
+  "semanticFingerprintAlgorithm": "screeninglab-compiled-snapshot-semantics-v1",
+  "requiredSemanticCapabilities": [
+    {
+      "kind": "matching-strategy",
+      "id": "EXACT_NAME",
+      "version": "1"
+    },
+    {
+      "kind": "normalization",
+      "id": "IDENTITY",
+      "version": "1"
+    },
+    {
+      "kind": "normalization",
+      "id": "NFC_LOWER_ROOT",
+      "version": "1"
+    }
+  ],
+  "payloads": {
+    "datasets.json": {
+      "schemaVersion": "screeninglab-fixture-datasets-v1",
+      "sha256": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+      "datasetCount": 1
+    },
+    "policies.json": {
+      "schemaVersion": "screeninglab-fixture-policies-v1",
+      "sha256": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+      "policyCount": 2
+    }
+  },
+  "counts": {
+    "datasets": 1,
+    "policies": 2,
+    "sourceRecords": 2,
+    "nameOccurrences": 4
+  },
+  "publicationProvenance": {
+    "kind": "derived-example",
+    "sourceReference": "docs/conformance/handcrafted"
+  }
+}

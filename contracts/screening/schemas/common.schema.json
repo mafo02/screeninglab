@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "opaqueId": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "minLength": 1 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "identity": {
+      "type": "object",
+      "properties": { "id": { "$ref": "#/$defs/opaqueId" }, "version": { "$ref": "#/$defs/version" } },
+      "required": ["id", "version"], "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "recordReference": { "type": "string", "minLength": 1 },
+        "attributeReference": { "type": "string", "minLength": 1 }
+      },
+      "required": ["source", "recordReference", "attributeReference"],
+      "additionalProperties": false
+    },
+    "name": {
+      "type": "object",
+      "properties": { "value": { "type": "string", "minLength": 1 }, "provenance": { "$ref": "#/$defs/provenance" } },
+      "required": ["value", "provenance"], "additionalProperties": false
+    },
+    "sourceIdentity": {
+      "type": "object",
+      "properties": {
+        "authority": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "recordId": { "type": "string", "minLength": 1 }
+      },
+      "required": ["authority", "source", "recordId"],
+      "additionalProperties": false
+    },
+    "versionedIdentifier": {
+      "type": "object",
+      "properties": { "id": { "$ref": "#/$defs/opaqueId" }, "version": { "$ref": "#/$defs/version" } },
+      "required": ["id", "version"], "additionalProperties": false
+    },
+    "engineIdentity": {
+      "type": "object",
+      "properties": { "name": { "type": "string", "minLength": 1 }, "version": { "$ref": "#/$defs/version" } },
+      "required": ["name", "version"], "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "enum": [
+          "malformed_request", "invalid_wire_representation", "control_set_not_found",
+          "control_set_not_prepared", "control_set_incompatible", "control_set_reference_conflict",
+          "request_too_large", "unsupported_content_type", "internal_service_error",
+          "node_unavailable", "repository_unavailable", "unsupported_capability",
+          "artifact_integrity_mismatch", "insufficient_resources", "prepared_control_set_not_found"
+        ] },
+        "message": { "type": "string", "minLength": 1 },
+        "details": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["code", "message"], "additionalProperties": false
+    }
+  }
+}

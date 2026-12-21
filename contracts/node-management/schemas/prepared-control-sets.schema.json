@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Prepared Control Sets v1",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "controlSet": { "$ref": "../../control-set/schemas/control-set-reference.schema.json" },
+          "state": { "type": "string", "enum": ["PREPARING", "READY", "RELEASED", "FAILED"] }
+        },
+        "required": ["controlSet", "state"], "additionalProperties": false
+      }
+    }
+  },
+  "required": ["items"], "additionalProperties": false
+}

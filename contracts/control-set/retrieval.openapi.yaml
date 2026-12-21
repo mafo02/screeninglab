@@ -1,0 +1,55 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: Control Set artifact retrieval
+  version: '1.0.0'
+  description: Minimal read-only byte retrieval used by Screening Nodes during preparation.
+servers:
+  - url: http://{repository}
+    variables:
+      repository:
+        default: localhost:8081
+paths:
+  /v1/control-sets/artifact:
+    get:
+      operationId: getControlSetArtifactFile
+      summary: Retrieve one exact published Control Set file
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema: { type: string, minLength: 1 }
+        - in: query
+          name: version
+          required: true
+          schema: { type: string, minLength: 1 }
+        - in: query
+          name: file
+          required: true
+          schema:
+            type: string
+            enum: [manifest.json, datasets.json, policies.json]
+      responses:
+        '200':
+          description: Exact immutable stored bytes; the repository does not parse and reserialize JSON.
+          headers:
+            Content-Length:
+              schema: { type: integer, minimum: 0 }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '400':
+          description: Missing or invalid reference/file query.
+          content:
+            application/json:
+              schema: { $ref: ../screening/schemas/common.schema.json#/$defs/error }
+        '404':
+          description: Exact Control Set identity/version or file is not found.
+          content:
+            application/json:
+              schema: { $ref: ../screening/schemas/common.schema.json#/$defs/error }
+        '503':
+          description: Repository is temporarily unavailable.
+          content:
+            application/json:
+              schema: { $ref: ../screening/schemas/common.schema.json#/$defs/error }

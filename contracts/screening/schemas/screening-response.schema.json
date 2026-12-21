@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScreeningResponse",
+  "type": "object",
+  "properties": {
+    "controlSet": { "$ref": "../../control-set/schemas/control-set-reference.schema.json" },
+    "implementation": {
+      "type": "object",
+      "properties": {
+        "nodeId": { "$ref": "common.schema.json#/$defs/opaqueId" },
+        "engine": { "$ref": "common.schema.json#/$defs/engineIdentity" }
+      },
+      "required": ["nodeId", "engine"], "additionalProperties": false
+    },
+    "outcome": { "$ref": "screening-outcome.schema.json" }
+  },
+  "required": ["controlSet", "implementation", "outcome"],
+  "additionalProperties": false
+}

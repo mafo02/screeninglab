@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Screening API request v1",
+  "type": "object",
+  "properties": {
+    "controlSet": { "$ref": "../../control-set/schemas/control-set-reference.schema.json" },
+    "request": { "$ref": "screening-request.schema.json" }
+  },
+  "required": ["controlSet", "request"], "additionalProperties": false
+}

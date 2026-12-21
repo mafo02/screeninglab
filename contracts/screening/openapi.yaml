@@ -1,0 +1,87 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: Screening API
+  version: '1.0.0'
+  description: >-
+    Screening Node API. A valid request that reaches evaluation returns an
+    M1-domain ScreeningOutcome with HTTP 200, including INCOMPLETE,
+    REJECTED or FAILED outcomes. HTTP errors mean evaluation did not return
+    a domain outcome.
+servers:
+  - url: http://{node}
+    variables:
+      node:
+        default: localhost:8080
+paths:
+  /v1/screen:
+    post:
+      operationId: screenOne
+      summary: Evaluate one canonical Screening Request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/screening-envelope.schema.json
+      responses:
+        '200':
+          description: A domain outcome was returned; status is not a clearance indicator.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/screening-response.schema.json
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalFailure'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  schemas:
+    Error:
+      $ref: ./schemas/common.schema.json#/$defs/error
+  responses:
+    BadRequest:
+      description: Malformed request or invalid wire representation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: The exact Control Set reference is not published.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: The exact Control Set is conflicting, incompatible or not prepared.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooLarge:
+      description: Request exceeds the node's declared size limit.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UnsupportedMediaType:
+      description: Content type is not supported.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalFailure:
+      description: Unexpected service failure; no successful domain outcome is fabricated.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unavailable:
+      description: The node or a required service is temporarily unavailable.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Prepared Control Set result v1",
+  "type": "object",
+  "properties": {
+    "controlSet": { "$ref": "../../control-set/schemas/control-set-reference.schema.json" },
+    "state": { "const": "READY" },
+    "alreadyReady": { "type": "boolean" }
+  },
+  "required": ["controlSet", "state", "alreadyReady"], "additionalProperties": false
+}

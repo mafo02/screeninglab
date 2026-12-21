@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ControlSetReference",
+  "type": "object",
+  "properties": {
+    "id": { "$ref": "../../screening/schemas/common.schema.json#/$defs/opaqueId" },
+    "version": { "$ref": "../../screening/schemas/common.schema.json#/$defs/version" },
+    "semanticFingerprint": { "$ref": "../../screening/schemas/common.schema.json#/$defs/sha256" },
+    "manifestSha256": { "$ref": "../../screening/schemas/common.schema.json#/$defs/sha256" }
+  },
+  "required": ["id", "version", "semanticFingerprint", "manifestSha256"], "additionalProperties": false
+}

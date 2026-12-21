@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Release Control Set request v1",
+  "type": "object",
+  "properties": { "controlSet": { "$ref": "../../control-set/schemas/control-set-reference.schema.json" } },
+  "required": ["controlSet"], "additionalProperties": false
+}
