@@ -1,13 +1,12 @@
 # ScreeningLab milestone roadmap
 
-This roadmap records the agreed sequence after the integrated M1.5 baseline. Items are milestones, not authorization to begin work.
+This roadmap records the agreed sequence after the M1 experimental reference baseline. Items are milestones, not authorization to begin work.
 
 | Work | Purpose | Status |
 |---|---|---|
-| M1.6 — Shared benchmark protocol | Freeze the language-independent timing, suite, report and comparability contract with draft suites and examples. | Current milestone; awaiting independent review and merge approval. |
-| M1.7 — Java reference benchmark runner | Materialize and freeze the smoke/reference fixture bundles, resolve suite hashes, implement the Java runner and script, validate report output and measure protocol overhead. | Next after M1.6 integration. |
-| Z1.1 / Z1.2 — Zig conformance and benchmark | Independently consume the portable M1.5 fixture contract and shared benchmark protocol. | Deferred until M1.7 establishes frozen inputs and a Java reference report. |
-| Go / Rust implementations | Independently implement screening semantics and benchmark protocol against the same fixtures. | Later language work; no cross-language orchestration is assumed. |
-| T1.1 — Go report explorer | Read, validate and explore offline report bundles without an engine or runner dependency. | Deferred until report bundles exist. |
+| M1 — Experimental reference baseline | Establish deterministic screening semantics, synthetic conformance fixtures, an exhaustive Java reference engine, the language-independent benchmark protocol and a reproducible reference report. | Implementation and verification complete; closure approval pending. See [M1 closure](milestones/M1-closure.md). |
+| M2.0 — Architecture transition | Use the M1 evidence and existing architecture documents to define the next architecture and milestone sequence, including workload arrival, concurrency, admission/scheduling, logical isolation and resource envelopes. Preserve data/control-plane separation. | Next planning milestone after M1 closure approval; not started. |
+| Independent language implementations | Implement and compare Go, Rust and Zig screening/benchmark consumers against the frozen semantics, fixtures and protocol. | Deferred to M2 planning and sequencing. |
+| Go report explorer | Inspect and compare offline benchmark report bundles without an engine or runner dependency. | Deferred to M2 planning and sequencing. |
 
-The future repository layout may use `implementations/{java,zig,go,rust}/bench.sh`, `benchmarks/fixtures/`, `benchmarks/results/` and `tools/explorer/`. The current Java tree remains in place. Concurrency, indexed retrieval, resource envelopes, orchestration, real sanctions feeds and alternative engines require separately agreed scope.
+M2.0 is an architecture transition and planning milestone. It does not predetermine a service or process topology; physical separation and optimization remain evidence-driven decisions. No M2.0 implementation work is authorized by this roadmap update. The current Java tree and M1 artifacts remain the reference baseline.
