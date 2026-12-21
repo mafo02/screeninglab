@@ -1,6 +1,8 @@
 # ScreeningLab
 
-ScreeningLab is an experimental platform for developing and comparing interchangeable SWIFT sanctions-screening implementations. Its six-component target architecture and responsibility boundaries are documented in [the target architecture](docs/architecture/target-architecture.md). The Java 27 application described below is the executable M1 reference baseline; M2.0 has not moved files, created service skeletons or changed its behavior.
+ScreeningLab is an experimental platform for developing and comparing interchangeable SWIFT sanctions-screening implementations. Its six-component target architecture and responsibility boundaries are documented in [the target architecture](docs/architecture/target-architecture.md). The Java 27 application described below is the executable M1 reference baseline, relocated by M2.1 without semantic changes or service runtime additions.
+
+The Java project is located at [`screening-nodes/java/`](screening-nodes/java/). It remains a single Maven module with its own wrapper. Root `mvnw` and benchmark scripts are thin compatibility entry points.
 
 M1 provides a canonical domain model, deterministic synthetic data and workload, separately held identity truth, immutable policy/snapshot compilation, an exhaustive reference engine, correctness verification and a language-independent benchmark protocol. See [the roadmap](docs/roadmap.md) for the architecture transition and planned implementation sequence.
 
@@ -16,16 +18,20 @@ Build, run tests and create the executable JAR with:
 ./mvnw clean verify
 ```
 
+The component-native command is `cd screening-nodes/java && ./mvnw clean verify`.
+
 ## Shared benchmark protocol
 
 The language-independent benchmark protocol, published smoke/reference suites, portable fixture corpus and report schemas are under [`specifications/`](specifications/benchmark-protocol.md) and [`benchmarks/`](benchmarks/README.md). Run `./bench.sh --suite smoke-v1` for the packaged smoke check or `./bench.sh` for the complete reference suite. See [`docs/roadmap.md`](docs/roadmap.md) for the agreed follow-up sequence.
 
+Shared M2 contracts are in [`contracts/`](contracts/README.md). They define the Screening API, Node Management API and portable Control Set, with language-neutral schemas and examples. They do not add services to the M1 reference application.
+
 ## Start the laboratory
 
-Start the line-oriented REPL:
+From the repository root, start the line-oriented REPL:
 
 ```sh
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar
 ```
 
 The REPL starts with a small deterministic configuration, but does not generate a dataset or workload until asked. It accepts plain lines, double-quoted paths and EOF; `quit` exits. Interactive terminals show a `lab> ` prompt; redirected input stays prompt-free. It uses no terminal control modes or terminal libraries.
@@ -139,18 +145,18 @@ The bundled population, canonical dataset and workload are regenerated from conf
 One-shot commands use the same command layer as the REPL. The headless screen command prepares the dataset, snapshot, workload and engine needed for that request in-process; separate invocations do not share memory. For example:
 
 ```sh
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --help
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json dataset summary
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json policy validate
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json snapshot summary
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json snapshot inspect NFC_LOWER_ROOT 0
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json screen 42
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json run 0 20
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar fixtures export /tmp/screening-fixtures 0 20
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json fixtures verify /tmp/screening-fixtures
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json fixtures verify docs/conformance/handcrafted
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --config "lab settings.properties" --json workload inspect 42
-java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --config "lab settings.properties" truth inspect 42
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --help
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --json dataset summary
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --json policy validate
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --json snapshot summary
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --json snapshot inspect NFC_LOWER_ROOT 0
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --json screen 42
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --json run 0 20
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar fixtures export /tmp/screening-fixtures 0 20
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --json fixtures verify /tmp/screening-fixtures
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --json fixtures verify docs/conformance/handcrafted
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --config "lab settings.properties" --json workload inspect 42
+java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar --config "lab settings.properties" truth inspect 42
 ```
 
 `--json` emits the versioned `screeninglab-json-v1` structure on stdout for summaries, inspections, run summaries and fixture verification. Valid screening outcomes are results and return status 0. Fixture semantic mismatches return status 1 with diagnostics in the JSON summary; malformed bundles, invalid arguments or missing REPL prerequisites return status 2 with diagnostics on stderr. Headless `run` and fixture export prepare required values in-process. Fixture verification is isolated. Screening output contains attribution and full mandatory evidence but no synthetic identity truth; use `truth inspect` separately to view lab-only associations. No shell is invoked or command text evaluated.

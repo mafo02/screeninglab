@@ -6,13 +6,15 @@ import java.util.List;
 class BenchmarkBootstrap {
     public static void main(String[] args) throws Exception {
         String repositoryValue = System.getProperty("screeninglab.repository");
+        String javaProjectValue = System.getProperty("screeninglab.javaProject");
         String callerValue = System.getProperty("screeninglab.caller");
-        if (repositoryValue == null || callerValue == null) {
+        if (repositoryValue == null || javaProjectValue == null || callerValue == null) {
             System.err.println("error: benchmark entry point did not supply repository and caller paths");
             System.exit(3);
             return;
         }
         Path repository = Path.of(repositoryValue).toAbsolutePath().normalize();
+        Path javaProject = Path.of(javaProjectValue).toAbsolutePath().normalize();
         Path caller = Path.of(callerValue).toAbsolutePath().normalize();
         if (args.length == 1 && (args[0].equals("--help") || args[0].equals("-h"))) {
             System.out.println("ScreeningLab Java benchmark\n"
@@ -22,8 +24,8 @@ class BenchmarkBootstrap {
         }
 
         long start = System.nanoTime();
-        Process build = new ProcessBuilder(repository.resolve("mvnw").toString(), "-q", "-DskipTests", "package")
-                .directory(repository.toFile()).inheritIO().start();
+        Process build = new ProcessBuilder(javaProject.resolve("mvnw").toString(), "-q", "-DskipTests", "package")
+                .directory(javaProject.toFile()).inheritIO().start();
         int buildStatus = build.waitFor();
         long buildElapsed = System.nanoTime() - start;
         if (buildStatus != 0) {
@@ -32,9 +34,10 @@ class BenchmarkBootstrap {
             return;
         }
 
-        Path jar = repository.resolve("target/screening-lab-0.1.0-SNAPSHOT.jar");
+        Path jar = javaProject.resolve("target/screening-lab-0.1.0-SNAPSHOT.jar");
         List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Dscreeninglab.repository=" + repository,
+                "-Dscreeninglab.javaProject=" + javaProject,
                 "-Dscreeninglab.caller=" + caller,
                 "-Dscreeninglab.buildElapsedNs=" + buildElapsed,
                 "-jar", jar.toString(), "--benchmark"));

@@ -12,6 +12,8 @@ ScreeningLab is an experimental platform for developing and comparing interchang
 - Keep the data plane independent of synchronous control plane dependencies. Preserve logical separation without introducing physical separation prematurely.
 - Keep component contracts language-independent and versioned. Share semantic contracts and portable artifacts, not implementation-specific runtime representations.
 - Keep ownership explicit: the Lab Instance Manager owns experiment lifecycle, Screening Nodes own execution and private preparation, the Control-set Repository owns logical publication, and data fabrics own their datasets. Independent expected outcomes and synthetic identity truth remain outside Screening Node inputs.
+- Give each implemented component ownership of its native build and test workflow. Shared contract consumers must not depend on Java classes or a root cross-language build system.
+- Keep the benchmark protocol under `specifications/` authoritative; `contracts/benchmark/` references it instead of copying it.
 - Prefer simple, measurable designs, bounded resource consumption and reproducible screening decisions.
 - Do not introduce frameworks, dependencies, modules or infrastructure without a demonstrated need and approval where they change the agreed architecture.
 - Use synthetic or approved public test data; never commit real payment data, credentials or secrets.
@@ -19,7 +21,7 @@ ScreeningLab is an experimental platform for developing and comparing interchang
 
 ## Engineering philosophy
 
-ScreeningLab uses pragmatic, data-oriented Java influenced by the design philosophies of Go and Clojure, particularly the distinction between simplicity and ease.
+ScreeningLab favors pragmatic, data-oriented implementations influenced by the design philosophies of Go and Clojure, particularly the distinction between simplicity and ease.
 
 - Prefer simplicity over convenience and familiarity.
 - Separate data, behaviour, identity and state.
@@ -63,13 +65,16 @@ The objective is simple, understandable, predictable and measurable software, no
 
 ### 4. Verify
 
-Run from the milestone worktree:
+Run the toolchain and verification commands from the component project that owns the implementation. For the M1 Java reference project:
 
 ```sh
+cd screening-nodes/java
 java -version
 ./mvnw --version
 ./mvnw clean verify
 ```
+
+The root `./mvnw` is only a compatibility forwarder to the Java project. Do not treat it as a root Maven reactor or cross-component build.
 
 Run any additional milestone-specific acceptance checks, smoke tests or benchmarks. Inspect the final diff and repository status. Report actual commands and outcomes, including failures, skipped checks and environmental limitations. Never claim an unexecuted check passed.
 

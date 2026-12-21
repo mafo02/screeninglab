@@ -52,6 +52,10 @@ final class BenchmarkLauncher {
         }
     }
 
+    private static Path javaProject(Path repository) {
+        return Path.of(System.getProperty("screeninglab.javaProject", repository.toString())).toAbsolutePath().normalize();
+    }
+
     private static LoadedSuite loadSuite(Path suitePath, Path repository, Path fixtureRoot) throws IOException {
         requireRegularNoSymlinks(suitePath, "suite file");
         byte[] suiteBytes = Files.readAllBytes(suitePath);
@@ -318,8 +322,10 @@ final class BenchmarkLauncher {
         ResourceTool tool = ResourceTool.detect();
         if (tool.available()) command.addAll(tool.prefix());
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        command.add("-Dscreeninglab.repository=" + repository);
+        command.add("-Dscreeninglab.javaProject=" + javaProject(repository));
         command.add("-jar");
-        command.add(repository.resolve("target/screening-lab-0.1.0-SNAPSHOT.jar").toString());
+        command.add(javaProject(repository).resolve("target/screening-lab-0.1.0-SNAPSHOT.jar").toString());
         command.add("--benchmark");
         command.addAll(arguments);
         ProcessBuilder builder = new ProcessBuilder(command).directory(repository.toFile());
@@ -393,7 +399,7 @@ final class BenchmarkLauncher {
         implementation.put("dirty", !git(repository, "status", "--porcelain").isBlank());
         implementation.put("toolchain_versions", PortableFixtureCodec.map("java_runtime", System.getProperty("java.runtime.version"),
                 "java_vm", System.getProperty("java.vm.name") + " " + System.getProperty("java.vm.version"),
-                "maven", mavenVersion(repository)));
+                "maven", mavenVersion(javaProject(repository))));
         implementation.put("target_architecture", System.getProperty("os.arch"));
         implementation.put("optimization_flags", List.of());
         implementation.put("build_elapsed_ns", buildElapsedNs);
