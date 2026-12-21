@@ -21,14 +21,22 @@ Only these six component types are in the target architecture. Each may have mul
 | **Payment Data Fabric** | Versioned payment datasets and their transformations | Generates, ingests and publishes canonical Screening Requests and, later, source formats such as MX | Execute screening or own workload scheduling |
 | **List Data Fabric** | Versioned canonical sanctions datasets and their provenance | Generates, ingests and transforms source list data | Compose screening rules, publish Control Sets or prepare node runtimes |
 
-```text
- Lab Operator UI ───────> Lab Instance Manager
-       │                         │
-       ├── manage ──> Control-set Repository <── prepare/retrieve ── Screening Nodes
-       ├── manage ──> Payment Data Fabric          │
-       └── manage ──> List Data Fabric ────────────┘
-                         ▲              │
-                         └─ shared Synthetic Universe ─┘
+```mermaid
+flowchart LR
+    UI[Lab Operator UI] -->|operator intent| LIM[Lab Instance Manager]
+    UI -->|management operations| CSR[Control-set Repository]
+    UI -->|management operations| PDF[Payment Data Fabric]
+    UI -->|management operations| LDF[List Data Fabric]
+
+    LIM -->|resolve dataset and Control Set| CSR
+    LIM -->|resolve payment data| PDF
+    LIM -->|coordinate list data| LDF
+    LIM -->|prepare and execute workload| SN[Screening Nodes]
+    SN -->|retrieve immutable Control Set during preparation| CSR
+    CSR -->|resolve canonical sanctions data| LDF
+
+    SU([Shared Synthetic Universe artifact]) -. generation input .-> PDF
+    SU -. generation input .-> LDF
 ```
 
 The UI may call a repository or fabric directly for its management functions. The manager configures only its immediate dependencies: Screening Nodes, Control-set Repository, Payment Data Fabric and List Data Fabric. The repository depends on List Data Fabric; a node depends on the repository for preparation. The Synthetic Universe is a shared specification or immutable artifact, never a seventh runnable component.
@@ -54,7 +62,7 @@ Outcome = F_v(ControlSet, ScreeningRequest, EvaluationContext)
 
 Equivalent semantic inputs under the same identified implementation version produce equivalent decisions, completeness, findings, evidence and deterministic ordering. Operational attribution and timing are recorded but are not semantic equivalence fields. An incomplete, failed, rejected or otherwise undetermined evaluation never implies clearance. The M1 outcome and evidence contract in [screening semantics](screening-semantics.md) is preserved.
 
-An evaluation identifies the immutable Control Set version it uses. A node never substitutes `latest` or fetches/prepares an unavailable set during screening. Missing or incompatible prepared state is an explicit failure. Once prepared, screening does not synchronously depend on another component. Node-local indexes, memory representations, pools and telemetry may change operational behavior only; they cannot change semantic outcomes.
+An evaluation identifies the immutable Control Set version it uses. This generalizes M1 snapshot activation: the selected Control Set version and node-prepared representation carry the same request-bound consistency and attribution guarantee as the M1 active snapshot. It does not change the M1 screening contract or require a production-style global activation operation. A node never substitutes `latest` or fetches/prepares an unavailable set during screening. Missing or incompatible prepared state is an explicit failure. Once prepared, screening does not synchronously depend on another component. Node-local indexes, memory representations, pools and telemetry may change operational behavior only; they cannot change semantic outcomes.
 
 Capabilities are versioned and separated into:
 

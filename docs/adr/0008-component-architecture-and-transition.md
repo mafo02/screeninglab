@@ -10,6 +10,10 @@ M1 established an executable Java reference engine, immutable screening state, s
 
 Propose six runnable component types: Lab Operator UI, Lab Instance Manager, Screening Nodes, Control-set Repository, Payment Data Fabric and List Data Fabric. Contracts are language-independent and versioned. Screening semantics remain M1-compatible. Logical Control Set publication is separate from node-private physical preparation. Lab Jobs resolve to immutable Lab Runs; the manager coordinates execution and verification. Data fabrics share a Synthetic Universe definition, while independent expected outcomes and identity truth remain outside node inputs. Endpoint configuration is explicit; HTTP/JSON is the initial preferred binding, not a required physical deployment shape.
 
+Explicit immutable Control Set selection generalizes M1 snapshot activation. The exact selected Control Set version plus its node-prepared representation carry forward M1's per-request consistency and attribution guarantee; this does not change screening semantics or require a global active-set switch.
+
+Supersede only ADR-0006's restriction that a second engine must wait until optimization. Alternative Screening Nodes may be introduced under separately approved milestones for conformance and comparison before optimization. Preserve the exhaustive Java reference engine and independent verification: alternatives must be checked against portable conformance/expected outcomes, not accepted solely because they agree with one another or with the reference output.
+
 Keep the current M1 source and executable behavior available as the reference until replacements exist. The target directory layout is organizational guidance only. Do not introduce service skeletons, physical separation, discovery or infrastructure through this decision.
 
 ## Alternatives considered
@@ -28,7 +32,7 @@ Keep the current M1 source and executable behavior available as the reference un
 
 ## Related principles and decisions
 
-AP-01 through AP-14 remain the project principle identifiers; mappings are in the target architecture. This proposal retains ADR-0001 through ADR-0007 as classified in the decision register. It does not supersede their historical text.
+AP-01 through AP-14 remain the project principle identifiers; mappings are in the target architecture. ADR-0001 through ADR-0005 and ADR-0007 remain retained. ADR-0006 is superseded only for its second-engine timing restriction; its reference-engine and independent-verification decisions remain. Its historical text is unchanged.
 
 ## Evidence
 
@@ -36,4 +40,4 @@ M1 closure tag `m1-baseline` resolves to commit `f3396f9c9fe8146349fbf90120c2810
 
 ## Supersession
 
-None. Acceptance or revision requires architecture-owner review.
+Supersedes only the ADR-0006 clause “no second engine until optimisation.” All other ADR-0006 principles remain in force. Acceptance or revision requires architecture-owner review.
