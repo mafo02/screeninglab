@@ -34,7 +34,7 @@ ScreeningLab favors pragmatic, data-oriented implementations influenced by the d
 - Avoid speculative generalisation, unnecessary indirection and framework-driven architecture.
 - Permit controlled local mutation where it improves clarity or performance without compromising externally observable semantics.
 - Optimise based on reproducible evidence, not assumptions.
-- Use ordinary Java and standard library facilities wherever sufficient.
+- Use each component language's ordinary standard-library facilities wherever sufficient.
 
 Do not mechanically apply design patterns or SOLID principles. Evaluate design choices against the actual requirements and architectural invariants of ScreeningLab.
 
