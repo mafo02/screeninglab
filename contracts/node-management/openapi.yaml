@@ -66,7 +66,7 @@ paths:
     post:
       operationId: releaseControlSet
       summary: Release one exact prepared Control Set
-      description: In-flight evaluations retain their selected immutable representation until completion.
+      description: In-flight evaluations retain their selected immutable representation until completion. Releasing an absent exact reference is a successful no-op and does not create historical state.
       requestBody:
         required: true
         content:
@@ -80,8 +80,6 @@ paths:
               schema: { $ref: ./schemas/release-result.schema.json }
         '400':
           $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '503':
@@ -97,7 +95,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     NotFound:
-      description: Requested Control Set is not published or prepared.
+      description: The configured repository does not contain a requested artifact.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

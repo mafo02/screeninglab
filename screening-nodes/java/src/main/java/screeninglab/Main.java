@@ -18,6 +18,15 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && args[0].equals("node")) {
+            try {
+                screeninglab.node.NodeMain.run(java.util.Arrays.copyOfRange(args, 1, args.length));
+            } catch (IllegalArgumentException | IllegalStateException exception) {
+                System.err.println("error: " + message(exception));
+                System.exit(2);
+            }
+            return;
+        }
         if (args.length > 0 && args[0].equals("--benchmark")) {
             screeninglab.lab.benchmark.BenchmarkMain.main(java.util.Arrays.copyOfRange(args, 1, args.length));
             return;
@@ -84,6 +93,7 @@ public final class Main {
         return "ScreeningLab interactive laboratory\n"
                 + "Usage: java -jar screening-lab-0.1.0-SNAPSHOT.jar [--config FILE] [--json] COMMAND [ARGS...]\n"
                 + "       java -jar screening-lab-0.1.0-SNAPSHOT.jar   (start the REPL)\n\n"
+                + "       java -jar screening-lab-0.1.0-SNAPSHOT.jar node [node options] (start the standalone HTTP Screening Node)\n\n"
                 + LaboratoryCommands.helpText("") + "\n\n"
                 + "Headless screen, run and fixture export commands prepare their required values in this process.\n"
                 + "Use --json for screeninglab-json-v1 structured output. See README and the portable fixture contract for the full command guide.";

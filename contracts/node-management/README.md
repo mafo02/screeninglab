@@ -8,4 +8,4 @@ Preparation and release identify an exact `ControlSetReference`. The node retrie
 
 Release prevents new evaluations from selecting that prepared reference. In-flight evaluations retain it until completion. Releasing an already released reference is a successful no-op. Preparation is synchronous in v1. Availability, health and readiness for an exact reference are distinct.
 
-The included descriptor, prepare/release exchanges and error examples are illustrations only; M2.1 implements no service. Cross-field constraints such as a `READY` reference appearing in the list and reported count agreeing with list contents are semantic checks beyond JSON Schema.
+The standalone Java node implements these v1 operations. Release of a reference that is absent is a successful no-op and creates no historical tombstone; a conflicting reference with the same ID/version as the current ready value returns 409. Cross-field constraints such as a `READY` reference appearing in the list and reported count agreeing with list contents are semantic checks beyond JSON Schema.
