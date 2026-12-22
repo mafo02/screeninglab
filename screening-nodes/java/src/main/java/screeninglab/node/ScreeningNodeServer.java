@@ -48,14 +48,15 @@ public final class ScreeningNodeServer implements AutoCloseable {
             else if (method.equals("POST") && path.equals("/v1/prepared-control-sets/prepare")) response = prepare(readJson(exchange));
             else if (method.equals("POST") && path.equals("/v1/prepared-control-sets/release")) response = release(readJson(exchange));
             else if (method.equals("POST") && path.equals("/v1/screen")) response = screen(readJson(exchange));
-            else { send(exchange, 404, Map.of("code", "not_found", "message", "unknown endpoint")); return; }
+            else { send(exchange, 404, Map.of("code", "control_set_not_found", "message", "requested endpoint or Control Set was not found")); return; }
             send(exchange, 200, response);
         } catch (NodeFailure failure) {
             safeSend(exchange, failure.status(), Map.of("code", failure.code(), "message", failure.getMessage()));
         } catch (IllegalArgumentException | IOException failure) {
-            safeSend(exchange, 400, Map.of("code", "invalid_request", "message", "request is not valid JSON or canonical input"));
+            safeSend(exchange, 400, Map.of("code", "invalid_wire_representation", "message", "request does not match the canonical wire representation"));
         } catch (RuntimeException failure) {
-            safeSend(exchange, 500, Map.of("code", "internal_error", "message", "local node operation failed"));
+            System.err.println("node operation failed type=" + failure.getClass().getSimpleName());
+            safeSend(exchange, 500, Map.of("code", "internal_service_error", "message", "local node operation failed"));
         } finally { exchange.close(); }
     }
 
@@ -93,7 +94,7 @@ public final class ScreeningNodeServer implements AutoCloseable {
         ControlSetReference reference = reference(obj.get("controlSet"));
         ScreeningRequest request;
         try { request = PortableFixtureCodec.readRequestValue(obj.get("request")); }
-        catch (RuntimeException failure) { throw new NodeFailure(400, "invalid_request", "request is not a valid canonical Screening Request"); }
+        catch (RuntimeException failure) { throw new NodeFailure(400, "invalid_wire_representation", "request is not a valid canonical Screening Request"); }
         var outcome = runtime.screen(reference, request);
         return Map.of("controlSet", reference.toJson(), "implementation", Map.of("nodeId", configuration.nodeId(),
                 "engine", Map.of("name", ReferenceScreeningEngine.IDENTITY.name(), "version", ReferenceScreeningEngine.IDENTITY.version())),
@@ -102,8 +103,8 @@ public final class ScreeningNodeServer implements AutoCloseable {
 
     private Object readJson(HttpExchange exchange) throws IOException {
         String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
-        if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("application/json"))
-            throw new NodeFailure(415, "unsupported_media_type", "Content-Type must be application/json");
+        if (!isJsonMediaType(contentType))
+            throw new NodeFailure(415, "unsupported_content_type", "Content-Type must use application/json");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192]; int read;
         while ((read = exchange.getRequestBody().read(buffer)) != -1) {
@@ -112,7 +113,27 @@ public final class ScreeningNodeServer implements AutoCloseable {
             bytes.write(buffer, 0, read);
         }
         try { return FixtureJson.parse(StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString()); }
-        catch (java.nio.charset.CharacterCodingException failure) { throw new IllegalArgumentException("request body is not valid UTF-8"); }
+        catch (java.nio.charset.CharacterCodingException failure) { throw new NodeFailure(400, "malformed_request", "request body is not valid UTF-8"); }
+        catch (IllegalArgumentException failure) { throw new NodeFailure(400, "malformed_request", "request body is not valid JSON"); }
+    }
+    private static boolean isJsonMediaType(String value) {
+        if (value == null) return false;
+        String[] parts = value.split(";", -1);
+        if (!parts[0].trim().equalsIgnoreCase("application/json")) return false;
+        for (int i = 1; i < parts.length; i++) {
+            String parameter = parts[i].trim();
+            int equals = parameter.indexOf('=');
+            if (equals <= 0 || equals == parameter.length() - 1) return false;
+            String name = parameter.substring(0, equals).trim();
+            String raw = parameter.substring(equals + 1).trim();
+            if (!name.matches("[A-Za-z0-9!#$%&'*+.^_`|~-]+")) return false;
+            String parameterValue = raw;
+            if (raw.startsWith("\"") && raw.endsWith("\"") && raw.length() >= 2)
+                parameterValue = raw.substring(1, raw.length() - 1);
+            else if (!raw.matches("[A-Za-z0-9!#$%&'*+.^_`|~-]+")) return false;
+            if (name.equalsIgnoreCase("charset") && !parameterValue.equalsIgnoreCase("UTF-8")) return false;
+        }
+        return true;
     }
     private static ControlSetReference reference(Object value) {
         Map<String, Object> map = object(value); exactKeys(map, "id", "version", "semanticFingerprint", "manifestSha256");

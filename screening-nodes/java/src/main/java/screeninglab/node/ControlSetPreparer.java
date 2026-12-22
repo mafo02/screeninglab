@@ -29,7 +29,7 @@ public final class ControlSetPreparer {
         Map<String, byte[]> artifacts = repository.retrieve(reference);
         byte[] manifestBytes = artifacts.get("manifest.json");
         if (!sha256(manifestBytes).equals(reference.manifestSha256()))
-            throw invalid("manifest SHA-256 does not match requested reference");
+            throw integrity("manifest SHA-256 does not match requested reference");
         try {
             Map<String, Object> manifest = object(FixtureJson.parse(decode(manifestBytes)), "manifest");
             exactKeys(manifest, Set.of("schemaVersion", "identity", "semanticFingerprint", "semanticFingerprintAlgorithm",
@@ -114,8 +114,10 @@ public final class ControlSetPreparer {
     private static long validatePayload(Object raw, String name, byte[] bytes, String schema) {
         Map<String, Object> info = object(raw, "manifest.payloads." + name);
         exactKeys(info, Set.of("schemaVersion", "sha256", name.equals("datasets.json") ? "datasetCount" : "policyCount"), "payload info");
-        if (!schema.equals(text(info.get("schemaVersion"), "payload.schemaVersion")) || !sha256(bytes).equals(text(info.get("sha256"), "payload.sha256")))
-            throw invalid(name + " schema or SHA-256 does not match manifest");
+        if (!schema.equals(text(info.get("schemaVersion"), "payload.schemaVersion")))
+            throw invalid(name + " schema does not match manifest");
+        if (!sha256(bytes).equals(text(info.get("sha256"), "payload.sha256")))
+            throw integrity(name + " SHA-256 does not match manifest");
         long count = integer(info.get(name.equals("datasets.json") ? "datasetCount" : "policyCount"), "payload count");
         if (count < 0)
             throw invalid("negative payload count");
@@ -144,11 +146,13 @@ public final class ControlSetPreparer {
         return text;
     }
     private static long integer(Object value, String path) {
-        if (!(value instanceof Number number) || number.doubleValue() != number.longValue()) throw new IllegalArgumentException(path + " must be an integer");
-        return number.longValue();
+        if (value instanceof Long number) return number;
+        if (value instanceof Integer number) return number.longValue();
+        throw new IllegalArgumentException(path + " must be an integer JSON number");
     }
     private static void exactKeys(Map<String, Object> map, Set<String> keys, String path) {
         if (!map.keySet().equals(keys)) throw new IllegalArgumentException(path + " has missing or unknown fields");
     }
-    private static NodeFailure invalid(String message) { return new NodeFailure(409, "invalid_control_set", message); }
+    private static NodeFailure invalid(String message) { return new NodeFailure(409, "control_set_incompatible", message); }
+    private static NodeFailure integrity(String message) { return new NodeFailure(409, "artifact_integrity_mismatch", message); }
 }

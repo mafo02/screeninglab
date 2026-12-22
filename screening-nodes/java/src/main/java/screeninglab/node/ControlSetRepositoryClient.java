@@ -66,7 +66,7 @@ public final class ControlSetRepositoryClient {
         int read;
         while ((read = input.read(buffer)) != -1) {
             if (output.size() + read > limit)
-                throw new NodeFailure(413, "artifact_too_large", "Control Set artifact exceeds per-file byte limit");
+                throw new NodeFailure(413, "request_too_large", "Control Set artifact exceeds per-file or aggregate byte limit");
             output.write(buffer, 0, read);
         }
         return output.toByteArray();

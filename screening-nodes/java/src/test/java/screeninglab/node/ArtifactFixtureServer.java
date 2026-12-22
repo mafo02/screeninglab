@@ -16,8 +16,11 @@ final class ArtifactFixtureServer implements AutoCloseable {
     private final HttpServer server;
     private final Path fixture;
     private final Map<String, byte[]> replacements = new ConcurrentHashMap<>();
+    private final java.util.Set<String> missing = ConcurrentHashMap.newKeySet();
     private final AtomicInteger requests = new AtomicInteger();
     private volatile boolean failing;
+    private volatile java.util.concurrent.CountDownLatch requestGate;
+    private volatile java.util.concurrent.CountDownLatch requestArrived;
 
     ArtifactFixtureServer(Path fixture) throws IOException {
         this.fixture = fixture;
@@ -26,6 +29,12 @@ final class ArtifactFixtureServer implements AutoCloseable {
             requests.incrementAndGet();
             try (exchange) {
                 if (failing) { exchange.sendResponseHeaders(503, -1); return; }
+                java.util.concurrent.CountDownLatch gate = requestGate;
+                if (gate != null) {
+                    requestArrived.countDown();
+                    try { gate.await(); }
+                    catch (InterruptedException exception) { Thread.currentThread().interrupt(); exchange.sendResponseHeaders(503, -1); return; }
+                }
                 Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
                 if (!"GET".equals(exchange.getRequestMethod()) || !"handcrafted-snapshot".equals(query.get("id"))
                         || !"1".equals(query.get("version"))) { exchange.sendResponseHeaders(404, -1); return; }
@@ -33,6 +42,7 @@ final class ArtifactFixtureServer implements AutoCloseable {
                 if (!java.util.Set.of("manifest.json", "datasets.json", "policies.json").contains(name)) {
                     exchange.sendResponseHeaders(404, -1); return;
                 }
+                if (missing.contains(name)) { exchange.sendResponseHeaders(404, -1); return; }
                 byte[] bytes = replacements.get(name);
                 if (bytes == null) bytes = Files.readAllBytes(fixture.resolve(name));
                 exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
@@ -45,7 +55,16 @@ final class ArtifactFixtureServer implements AutoCloseable {
     int requests() { return requests.get(); }
     void failing(boolean value) { failing = value; }
     void replace(String name, byte[] bytes) { replacements.put(name, bytes); }
-    @Override public void close() { server.stop(0); }
+    void missing(String name) { missing.add(name); }
+    void pauseRequests() {
+        requestArrived = new java.util.concurrent.CountDownLatch(1);
+        requestGate = new java.util.concurrent.CountDownLatch(1);
+    }
+    boolean awaitRequest(java.time.Duration timeout) throws InterruptedException {
+        return requestArrived.await(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+    void resumeRequests() { if (requestGate != null) requestGate.countDown(); requestGate = null; }
+    @Override public void close() { resumeRequests(); server.stop(0); }
 
     private static Map<String, String> parseQuery(String query) {
         java.util.HashMap<String, String> values = new java.util.HashMap<>();

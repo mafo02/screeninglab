@@ -496,10 +496,14 @@ public final class PortableFixtureCodec {
     }
 
     private static Instant instant(String value, String path) {
-        if (!value.endsWith("Z")) throw new IllegalArgumentException(path + " must be a UTC instant ending in Z");
-        try { return Instant.parse(value); }
+        if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z"))
+            throw new IllegalArgumentException(path + " must use the shared UTC instant representation");
+        try {
+            return java.time.LocalDateTime.parse(value.substring(0, value.length() - 1),
+                    java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME).toInstant(java.time.ZoneOffset.UTC);
+        }
         catch (java.time.format.DateTimeParseException exception) {
-            throw new IllegalArgumentException(path + " must be an ISO-8601 UTC instant", exception);
+            throw new IllegalArgumentException(path + " must be a valid UTC calendar/time value", exception);
         }
     }
 
