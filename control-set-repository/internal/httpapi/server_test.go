@@ -91,7 +91,9 @@ func TestManagementHTTPRejectsMalformedRequestsAndInvalidArtifactQueries(t *test
 		{http.MethodGet, "/v1/control-sets/publish", "", "", 405, "invalid_wire_representation"},
 		{http.MethodGet, "/v1/control-sets/reference?id=x&id=y&version=1", "", "", 400, "invalid_wire_representation"},
 		{http.MethodGet, "/v1/control-sets/reference?id=x&version=1&extra=z", "", "", 400, "invalid_wire_representation"},
+		{http.MethodGet, "/v1/control-sets/reference?id=%E2%80%83&version=1", "", "", 400, "invalid_wire_representation"},
 		{http.MethodGet, "/v1/control-sets/artifact?id=x&version=1&file=../manifest.json", "", "", 400, "invalid_wire_representation"},
+		{http.MethodGet, "/v1/control-sets/artifact?id=x&version=%20&file=manifest.json", "", "", 400, "invalid_wire_representation"},
 		{http.MethodPost, "/v1/control-sets/retire", "application/json", `{"reference":{}}`, 400, "invalid_wire_representation"},
 		{http.MethodGet, "/v1/control-sets/reference?id=x&version=1", "", "", 404, "control_set_not_found"},
 		{http.MethodGet, "/absent", "", "", 404, "control_set_not_found"},
@@ -110,6 +112,29 @@ func TestManagementHTTPRejectsMalformedRequestsAndInvalidArtifactQueries(t *test
 		if envelope["code"] != test.code || envelope["message"] == "" {
 			t.Errorf("%s %s error=%v want code %s", test.method, test.path, envelope, test.code)
 		}
+	}
+}
+
+func TestManagementHTTPRejectsJavaBlankPublicationProvenance(t *testing.T) {
+	handler, publication := testAPI(t)
+	publication.PublicationProvenance.Kind = "\u2003"
+	body, err := json.Marshal(publication)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := request(handler, http.MethodPost, "/v1/control-sets/publish", body, "application/json")
+	if response.Code != http.StatusBadRequest || errorCode(t, response) != "invalid_wire_representation" {
+		t.Fatalf("blank provenance response=%d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestAPIUsesSmallBoundedConcurrentCompilationCapacity(t *testing.T) {
+	api := newAPI(nil)
+	if got := cap(api.compileSlots); got != maxConcurrentCompilations {
+		t.Fatalf("concurrent compilation capacity=%d, want 2", got)
+	}
+	if maxConcurrentCompilations != 2 {
+		t.Fatalf("concurrent compilation limit=%d, want 2", maxConcurrentCompilations)
 	}
 }
 

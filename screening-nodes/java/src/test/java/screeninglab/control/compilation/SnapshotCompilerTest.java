@@ -1,6 +1,14 @@
 package screeninglab.control.compilation;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -23,6 +31,75 @@ class SnapshotCompilerTest {
     private final SnapshotCompiler compiler = new SnapshotCompiler();
     private final DatasetIdentity id = new DatasetIdentity("fixture", "7");
     private final SanctionsDataset dataset = fixture("Åke", "source-1");
+
+    @SuppressWarnings("unchecked")
+    @Test void matchesSharedJava27UnicodeAndSemanticFingerprintVectors() throws Exception {
+        Path vectorPath = Path.of("").toAbsolutePath();
+        while (vectorPath != null && !Files.isRegularFile(vectorPath.resolve("contracts/control-set/examples/semantic-vectors.json"))) {
+            vectorPath = vectorPath.getParent();
+        }
+        assertNotNull(vectorPath, "shared Control Set semantic vectors not found from test working directory");
+        Map<String, Object> vectors;
+        try (JsonParser parser = new JsonFactory().createParser(vectorPath.resolve("contracts/control-set/examples/semantic-vectors.json").toFile())) {
+            parser.nextToken();
+            vectors = (Map<String, Object>) readJson(parser);
+        }
+        assertEquals("17.0.0", vectors.get("unicodeVersion"));
+        for (Map<String, Object> vector : vectorObjects(vectors, "normalizationVectors")) {
+            assertEquals(vector.get("java27Normalized"),
+                    NormalizationMode.NFC_LOWER_ROOT.normalize((String) vector.get("input")), (String) vector.get("name"));
+        }
+        for (Map<String, Object> vector : vectorObjects(vectors, "fingerprintVectors")) {
+            DatasetIdentity datasetId = new DatasetIdentity("fixture-dataset", "1");
+            List<IdentityName> names = new java.util.ArrayList<>();
+            List<String> nameValues = (List<String>) vector.get("nameValues");
+            for (int i = 0; i < nameValues.size(); i++) {
+                names.add(new IdentityName(nameValues.get(i),
+                        new AttributeProvenance("source-a", "record-a", "name-" + i)));
+            }
+            SanctionsDataset vectorDataset = new SanctionsDataset(datasetId, List.of(new ListedEntity(
+                    new SourceIdentity("test-authority", "source-a", "record-a"), names, List.of())));
+            SubjectRole debtor = new SubjectRole("debtor");
+            ScreeningProfile vectorPolicy = new ScreeningProfile(new PolicyReference("fixture-policy", "1"),
+                    Set.of(debtor), Set.of(debtor), List.of(datasetId), Set.of(MatchingStrategy.EXACT_NAME),
+                    NormalizationMode.NFC_LOWER_ROOT);
+            String actual = compiler.compile(new SnapshotIdentity("vector", "1"), List.of(vectorDataset),
+                    List.of(vectorPolicy), "vector").manifest().semanticFingerprint();
+            assertEquals(vector.get("java27SemanticFingerprint"), actual, (String) vector.get("name"));
+            assertEquals(vector.get("equivalent"), actual.equals(vector.get("goUnicode17SemanticFingerprint")), (String) vector.get("name"));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> vectorObjects(Map<String, Object> vectors, String key) {
+        return (List<Map<String, Object>>) vectors.get(key);
+    }
+
+    private static Object readJson(JsonParser parser) throws IOException {
+        return switch (parser.currentToken()) {
+            case START_OBJECT -> {
+                Map<String, Object> object = new java.util.LinkedHashMap<>();
+                while (parser.nextToken() != JsonToken.END_OBJECT) {
+                    String field = parser.currentName();
+                    parser.nextToken();
+                    object.put(field, readJson(parser));
+                }
+                yield object;
+            }
+            case START_ARRAY -> {
+                List<Object> array = new ArrayList<>();
+                while (parser.nextToken() != JsonToken.END_ARRAY) array.add(readJson(parser));
+                yield array;
+            }
+            case VALUE_STRING -> parser.getText();
+            case VALUE_TRUE -> true;
+            case VALUE_FALSE -> false;
+            case VALUE_NUMBER_INT -> parser.getLongValue();
+            case VALUE_NUMBER_FLOAT -> parser.getDoubleValue();
+            case VALUE_NULL -> null;
+            default -> throw new IOException("unexpected JSON token " + parser.currentToken());
+        };
+    }
 
     @Test void sharesImmutableDatasetByIdentityAndModeAndSeparatesModes() {
         ScreeningProfile nfc = profile("nfc", NormalizationMode.NFC_LOWER_ROOT, id);

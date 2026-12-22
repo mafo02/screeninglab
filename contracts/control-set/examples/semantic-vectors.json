@@ -1,13 +1,94 @@
 {
   "schemaVersion": "screeninglab-control-set-semantic-vectors-v1",
+  "unicodeVersion": "17.0.0",
+  "javaRuntime": "27",
   "normalization": "NFC_LOWER_ROOT:1",
   "normalizationVectors": [
-    { "input": "E\u0301LODIE", "normalized": "élodie" },
-    { "input": "\u0130", "normalized": "i\u0307" },
-    { "input": "\u039F\u03A3", "normalized": "ος" },
-    { "input": "\ud801\udc00", "normalized": "\ud801\udc28" }
+    {
+      "name": "long-combining-sequence",
+      "input": "A\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
+      "java27Normalized": "\u00e1\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
+      "goUnicode17Normalized": "\u00e1\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u034f\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u034f\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u034f\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u034f\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
+      "equivalent": false
+    },
+    {
+      "name": "root-locale-dotted-i",
+      "input": "\u0130",
+      "java27Normalized": "i\u0307",
+      "goUnicode17Normalized": "i\u0307",
+      "equivalent": true
+    },
+    {
+      "name": "greek-final-sigma",
+      "input": "\u039f\u03a3",
+      "java27Normalized": "\u03bf\u03c2",
+      "goUnicode17Normalized": "\u03bf\u03c2",
+      "equivalent": true
+    },
+    {
+      "name": "greek-nonfinal-sigma",
+      "input": "\u039f\u03a3\u0391",
+      "java27Normalized": "\u03bf\u03c3\u03b1",
+      "goUnicode17Normalized": "\u03bf\u03c3\u03b1",
+      "equivalent": true
+    },
+    {
+      "name": "unicode-17-case-ignorable-after-sigma",
+      "input": "\u0391\u03a3\ud839\uddee\u0392",
+      "java27Normalized": "\u03b1\u03c2\ud839\uddee\u03b2",
+      "goUnicode17Normalized": "\u03b1\u03c3\ud839\uddee\u03b2",
+      "equivalent": false,
+      "note": "U+1E5EE OL ONAL SIGN MU is Case_Ignorable in Unicode 17; Java 27 Final_Cased word-boundary handling and x/text Unicode 17 default Final_Sigma differ for this context."
+    },
+    {
+      "name": "supplementary-deseret-case",
+      "input": "\ud801\udc00",
+      "java27Normalized": "\ud801\udc28",
+      "goUnicode17Normalized": "\ud801\udc28",
+      "equivalent": true
+    }
   ],
   "javaStringOrderVectors": [
-    { "first": "\ud800\udc00", "second": "\ue000", "firstBeforeSecond": true }
+    {
+      "first": "\ud800\udc00",
+      "second": "\ue000",
+      "firstBeforeSecond": true
+    }
+  ],
+  "fingerprintVectors": [
+    {
+      "name": "complete-fingerprint-equivalent-unicode-set",
+      "nameValues": [
+        "\u039f\u03a3",
+        "\u039f\u03a3\u0391",
+        "\u0130",
+        "\ud801\udc00"
+      ],
+      "java27SemanticFingerprint": "cfec59e4d7cb9cc60e2ab573d000ae25e8c6e527e351f7ed0c7a788618c20f2d",
+      "goUnicode17SemanticFingerprint": "cfec59e4d7cb9cc60e2ab573d000ae25e8c6e527e351f7ed0c7a788618c20f2d",
+      "equivalent": true
+    },
+    {
+      "name": "complete-fingerprint-long-unicode-set",
+      "nameValues": [
+        "A\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
+        "\u039f\u03a3",
+        "\u039f\u03a3\u0391",
+        "\u0130",
+        "\ud801\udc00"
+      ],
+      "java27SemanticFingerprint": "8ae352057ffe36391cc345b2d0541128a668afe5f4e64e2b6e70455e94380bc7",
+      "goUnicode17SemanticFingerprint": "25740f088ab7f7e3d56ee1fb7b730444bf8502e57356212852730da65204bea7",
+      "equivalent": false
+    },
+    {
+      "name": "complete-fingerprint-unicode-17-sigma-context",
+      "nameValues": [
+        "\u0391\u03a3\ud839\uddee\u0392"
+      ],
+      "java27SemanticFingerprint": "530b948a9853024867229c2f95784c1f3aa8eea7e8468820771663f1304992b5",
+      "goUnicode17SemanticFingerprint": "26dc2bb8f93e3c5f729332dbf21be60b65b21b04afd4d582e2cd52fd573755aa",
+      "equivalent": false
+    }
   ]
 }

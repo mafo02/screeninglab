@@ -93,8 +93,8 @@ type Artifact struct {
 }
 
 func ValidateReference(reference Reference) error {
-	if javaBlank(reference.ID) || javaBlank(reference.Version) {
-		return errors.New("Control Set reference identity must be non-blank")
+	if err := ValidateIdentity(reference.ID, reference.Version); err != nil {
+		return err
 	}
 	for _, value := range []string{reference.SemanticFingerprint, reference.ManifestSHA256} {
 		if len(value) != 64 || value != strings.ToLower(value) {
@@ -103,6 +103,13 @@ func ValidateReference(reference Reference) error {
 		if _, err := hex.DecodeString(value); err != nil {
 			return errors.New("Control Set reference fingerprints must be lowercase SHA-256 values")
 		}
+	}
+	return nil
+}
+
+func ValidateIdentity(id, version string) error {
+	if !utf8.ValidString(id) || !utf8.ValidString(version) || javaBlank(id) || javaBlank(version) {
+		return errors.New("Control Set identity and version must be valid non-blank text")
 	}
 	return nil
 }
@@ -170,21 +177,21 @@ type policyFingerprint struct {
 }
 
 func Compile(publication Publication, maxPayloadBytes int64) (Artifact, error) {
-	if javaBlank(publication.Identity.ID) || javaBlank(publication.Identity.Version) || publication.PublicationProvenance.Kind == "" || publication.PublicationProvenance.SourceReference == "" {
-		return Artifact{}, errors.New("identity and publication provenance fields must be non-empty")
+	if ValidateIdentity(publication.Identity.ID, publication.Identity.Version) != nil || javaBlank(publication.PublicationProvenance.Kind) || javaBlank(publication.PublicationProvenance.SourceReference) {
+		return Artifact{}, categoryError(InvalidRepresentation, "identity and publication provenance fields must be valid non-blank text")
 	}
 	datasetBytes := []byte(publication.DatasetsJSON)
 	policyBytes := []byte(publication.PoliciesJSON)
 	if int64(len(datasetBytes)) > maxPayloadBytes || int64(len(policyBytes)) > maxPayloadBytes || int64(len(datasetBytes)+len(policyBytes)) > maxPayloadBytes*2 {
-		return Artifact{}, errors.New("canonical payload exceeds repository artifact byte limit")
+		return Artifact{}, categoryError(RequestTooLarge, "canonical payload exceeds repository artifact byte limit")
 	}
 	var datasets datasetsPayload
 	if err := DecodeStrict(datasetBytes, &datasets); err != nil {
-		return Artifact{}, fmt.Errorf("datasets payload: %w", err)
+		return Artifact{}, Categorize(InvalidRepresentation, fmt.Errorf("datasets payload: %w", err))
 	}
 	var policies policiesPayload
 	if err := DecodeStrict(policyBytes, &policies); err != nil {
-		return Artifact{}, fmt.Errorf("policies payload: %w", err)
+		return Artifact{}, Categorize(InvalidRepresentation, fmt.Errorf("policies payload: %w", err))
 	}
 	if datasets.SchemaVersion != DatasetSchema {
 		return Artifact{}, errors.New("unsupported datasets schema version")
@@ -196,7 +203,7 @@ func Compile(publication Publication, maxPayloadBytes int64) (Artifact, error) {
 		return Artifact{}, errors.New("datasets and policies arrays are required")
 	}
 	if len(policies.Policies) == 0 || len(policies.Policies) > MaxPolicies {
-		return Artifact{}, fmt.Errorf("policy count must be between 1 and %d", MaxPolicies)
+		return Artifact{}, categoryError(ResourceLimit, "policy count must be between 1 and %d", MaxPolicies)
 	}
 
 	datasetByIdentity := make(map[Identity]dataset, len(datasets.Datasets))
@@ -299,14 +306,14 @@ func Compile(publication Publication, maxPayloadBytes int64) (Artifact, error) {
 		}
 		for _, strategy := range item.Strategies {
 			if strategy.ID != "EXACT_NAME" || strategy.Version != "1" {
-				return Artifact{}, fmt.Errorf("unsupported matching capability %s:%s", strategy.ID, strategy.Version)
+				return Artifact{}, categoryError(UnsupportedCapability, "unsupported matching capability %s:%s", strategy.ID, strategy.Version)
 			}
 		}
 		if hasDuplicateVersioned(item.Strategies) {
 			return Artifact{}, fmt.Errorf("policy %q has duplicate strategies", item.Identity.ID)
 		}
 		if item.Normalization.Version != "1" || (item.Normalization.ID != "IDENTITY" && item.Normalization.ID != "NFC_LOWER_ROOT") {
-			return Artifact{}, fmt.Errorf("unsupported normalization capability %s:%s", item.Normalization.ID, item.Normalization.Version)
+			return Artifact{}, categoryError(UnsupportedCapability, "unsupported normalization capability %s:%s", item.Normalization.ID, item.Normalization.Version)
 		}
 		capabilities[Capability{Kind: "matching-strategy", ID: "EXACT_NAME", Version: "1"}] = struct{}{}
 		capabilities[Capability{Kind: "normalization", ID: item.Normalization.ID, Version: item.Normalization.Version}] = struct{}{}
@@ -320,7 +327,7 @@ func Compile(publication Publication, maxPayloadBytes int64) (Artifact, error) {
 			}
 		}
 		if preparedNameCount > MaxPreparedNames {
-			return Artifact{}, fmt.Errorf("aggregate prepared-name count exceeds limit %d", MaxPreparedNames)
+			return Artifact{}, categoryError(ResourceLimit, "aggregate prepared-name count exceeds limit %d", MaxPreparedNames)
 		}
 		policyDigests = append(policyDigests, policyFingerprint{item.Identity, digestPolicy(item)})
 	}
@@ -400,8 +407,11 @@ func Compile(publication Publication, maxPayloadBytes int64) (Artifact, error) {
 		return Artifact{}, fmt.Errorf("encode manifest: %w", err)
 	}
 	manifestBytes = append(manifestBytes, '\n')
-	if int64(len(manifestBytes)+len(datasetBytes)+len(policyBytes)) > maxPayloadBytes*2 {
-		return Artifact{}, errors.New("complete artifact exceeds repository artifact byte limit")
+	if int64(len(manifestBytes)) > maxPayloadBytes {
+		return Artifact{}, categoryError(RequestTooLarge, "manifest.json exceeds repository artifact byte limit")
+	}
+	if int64(len(manifestBytes))+int64(len(datasetBytes))+int64(len(policyBytes)) > maxPayloadBytes*2 {
+		return Artifact{}, categoryError(RequestTooLarge, "complete artifact exceeds repository aggregate byte limit")
 	}
 	ref := Reference{ID: publication.Identity.ID, Version: publication.Identity.Version, SemanticFingerprint: semantic, ManifestSHA256: sha(manifestBytes)}
 	return Artifact{Reference: ref, Manifest: manifestBytes, Datasets: bytes.Clone(datasetBytes), Policies: bytes.Clone(policyBytes), Publication: publication}, nil

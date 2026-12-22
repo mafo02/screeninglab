@@ -97,7 +97,7 @@ func Open(dataDirectory string) (*Repository, error) {
 		if metadata.State != Published && metadata.State != Retired {
 			return nil, fmt.Errorf("invalid lifecycle state for %q", child.Name())
 		}
-		if metadata.Reference.ID == "" || metadata.Reference.Version == "" {
+		if controlset.ValidateIdentity(metadata.Reference.ID, metadata.Reference.Version) != nil {
 			return nil, fmt.Errorf("invalid identity in repository metadata %q", child.Name())
 		}
 		if child.Name() != storageKey(controlset.Identity{ID: metadata.Reference.ID, Version: metadata.Reference.Version}) {
@@ -132,7 +132,7 @@ func (r *Repository) Publish(publication controlset.Publication) (Entry, bool, e
 			return Entry{}, false, storageError(fmt.Errorf("read existing artifact: %w", readErr))
 		}
 		if string(files["datasets.json"]) != publication.DatasetsJSON || string(files["policies.json"]) != publication.PoliciesJSON || !equalManifestProvenance(files["manifest.json"], publication.PublicationProvenance) {
-			return Entry{}, false, fmt.Errorf("control_set_reference_conflict: identity and version already exist with different publication content")
+			return Entry{}, false, controlset.Categorize(controlset.IdentityConflict, fmt.Errorf("control_set_reference_conflict: identity and version already exist with different publication content"))
 		}
 		return existing, true, nil
 	}
@@ -161,13 +161,13 @@ func (r *Repository) Publish(publication controlset.Publication) (Entry, bool, e
 	}
 	destination := filepath.Join(r.root, "control-sets", storageKey(identity))
 	if _, err := os.Lstat(destination); err == nil {
-		return Entry{}, false, errors.New("control_set_reference_conflict: publication destination already exists")
+		return Entry{}, false, controlset.Categorize(controlset.IdentityConflict, errors.New("control_set_reference_conflict: publication destination already exists"))
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return Entry{}, false, storageError(err)
 	}
 	if err := os.Rename(stage, destination); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return Entry{}, false, errors.New("control_set_reference_conflict: publication destination already exists")
+			return Entry{}, false, controlset.Categorize(controlset.IdentityConflict, errors.New("control_set_reference_conflict: publication destination already exists"))
 		}
 		return Entry{}, false, storageError(fmt.Errorf("commit publication: %w", err))
 	}
@@ -225,10 +225,10 @@ func (r *Repository) Retire(reference controlset.Reference) (Entry, error) {
 	identity := controlset.Identity{ID: reference.ID, Version: reference.Version}
 	existing, ok := r.entries[identity]
 	if !ok {
-		return Entry{}, errors.New("control_set_not_found: control set does not exist")
+		return Entry{}, controlset.Categorize(controlset.IdentityNotFound, errors.New("control_set_not_found: control set does not exist"))
 	}
 	if existing.Reference != reference {
-		return Entry{}, errors.New("control_set_reference_conflict: exact reference does not match stored control set")
+		return Entry{}, controlset.Categorize(controlset.IdentityConflict, errors.New("control_set_reference_conflict: exact reference does not match stored control set"))
 	}
 	if existing.State == Retired {
 		return existing, nil

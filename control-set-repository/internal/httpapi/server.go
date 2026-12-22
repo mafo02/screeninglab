@@ -17,8 +17,12 @@ import (
 )
 
 const MaxRequestBytes int64 = 64 << 20
+const maxConcurrentCompilations = 2
 
-type API struct{ repository *repository.Repository }
+type API struct {
+	repository   *repository.Repository
+	compileSlots chan struct{}
+}
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -39,7 +43,14 @@ type retireRequest struct {
 }
 
 func New(repo *repository.Repository) http.Handler {
-	a := &API{repository: repo}
+	return newAPI(repo).handler()
+}
+
+func newAPI(repo *repository.Repository) *API {
+	return &API{repository: repo, compileSlots: make(chan struct{}, maxConcurrentCompilations)}
+}
+
+func (a *API) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", requireMethod(http.MethodGet, a.health))
 	mux.HandleFunc("/v1/control-sets/publish", requireMethod(http.MethodPost, a.publish))
@@ -73,6 +84,8 @@ func (a *API) health(w http.ResponseWriter, r *http.Request) {
 }
 func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
+	a.compileSlots <- struct{}{}
+	defer func() { <-a.compileSlots }()
 	var request controlset.Publication
 	if err := decodeRequest(w, r, &request); err != nil {
 		return
@@ -103,6 +116,10 @@ func (a *API) reference(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if controlset.ValidateIdentity(query.Get("id"), query.Get("version")) != nil {
+		writeError(w, http.StatusBadRequest, "invalid_wire_representation", "query identity and version must be valid non-blank text")
+		return
+	}
 	entry, found := a.repository.Lookup(query.Get("id"), query.Get("version"))
 	if !found {
 		writeError(w, http.StatusNotFound, "control_set_not_found", "requested Control Set was not found")
@@ -113,6 +130,10 @@ func (a *API) reference(w http.ResponseWriter, r *http.Request) {
 func (a *API) artifact(w http.ResponseWriter, r *http.Request) {
 	query, ok := exactQuery(w, r, []string{"id", "version", "file"})
 	if !ok {
+		return
+	}
+	if controlset.ValidateIdentity(query.Get("id"), query.Get("version")) != nil {
+		writeError(w, http.StatusBadRequest, "invalid_wire_representation", "query identity and version must be valid non-blank text")
 		return
 	}
 	name := query.Get("file")
@@ -219,25 +240,24 @@ func publicationError(err error) (string, int) {
 	if errors.As(err, &storageFailure) {
 		return "internal_service_error", http.StatusInternalServerError
 	}
-	message := err.Error()
-	switch {
-	case strings.Contains(message, "control_set_reference_conflict"):
-		return "control_set_reference_conflict", http.StatusConflict
-	case strings.Contains(message, "exceeds repository artifact byte limit"):
-		return "request_too_large", http.StatusRequestEntityTooLarge
-	case strings.Contains(message, "unsupported matching capability"), strings.Contains(message, "unsupported normalization capability"):
-		return "unsupported_capability", http.StatusConflict
-	case strings.Contains(message, "resource limit"), strings.Contains(message, "exceeds limit"):
-		return "insufficient_resources", http.StatusConflict
-	case strings.Contains(message, "does not exist"):
-		return "control_set_not_found", http.StatusNotFound
-	case strings.Contains(message, "identity and publication provenance fields"):
-		return "invalid_wire_representation", http.StatusBadRequest
-	case strings.HasPrefix(message, "datasets payload:"), strings.HasPrefix(message, "policies payload:"):
-		return "invalid_wire_representation", http.StatusBadRequest
-	default:
-		return "control_set_incompatible", http.StatusConflict
+	var categorized *controlset.Error
+	if errors.As(err, &categorized) {
+		switch categorized.Category {
+		case controlset.IdentityConflict:
+			return "control_set_reference_conflict", http.StatusConflict
+		case controlset.IdentityNotFound:
+			return "control_set_not_found", http.StatusNotFound
+		case controlset.RequestTooLarge:
+			return "request_too_large", http.StatusRequestEntityTooLarge
+		case controlset.UnsupportedCapability:
+			return "unsupported_capability", http.StatusConflict
+		case controlset.ResourceLimit:
+			return "insufficient_resources", http.StatusConflict
+		case controlset.InvalidRepresentation:
+			return "invalid_wire_representation", http.StatusBadRequest
+		}
 	}
+	return "control_set_incompatible", http.StatusConflict
 }
 func publicMessage(code string) string {
 	switch code {

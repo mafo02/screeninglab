@@ -85,6 +85,36 @@ func TestInvalidPublicationLeavesNoVisibleArtifact(t *testing.T) {
 	}
 }
 
+func TestOversizedManifestPublicationLeavesRepositoryReopenable(t *testing.T) {
+	dir := t.TempDir()
+	repo, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publication := testPublication(t)
+	publication.PublicationProvenance.SourceReference = strings.Repeat("x", int(ArtifactMaxBytes)+1)
+	if _, _, err := repo.Publish(publication); err == nil || !strings.Contains(err.Error(), "manifest.json exceeds") {
+		t.Fatalf("oversized manifest publication error=%v", err)
+	}
+	if entries := repo.List(); len(entries) != 0 {
+		t.Fatalf("rejected publication became visible: %+v", entries)
+	}
+	children, err := os.ReadDir(filepath.Join(dir, "control-sets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staging, err := os.ReadDir(filepath.Join(dir, "staging"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(children) != 0 || len(staging) != 0 {
+		t.Fatalf("rejected publication left persistent entries: controlSets=%v staging=%v", children, staging)
+	}
+	if _, err := Open(dir); err != nil {
+		t.Fatalf("repository could not reopen after rejected publication: %v", err)
+	}
+}
+
 func TestConcurrentPublicationHasOneVisibleImmutableEntry(t *testing.T) {
 	repo, err := Open(t.TempDir())
 	if err != nil {

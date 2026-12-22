@@ -6,7 +6,7 @@ This is the M2.3 Go implementation of the logical Control-set Repository. It val
 
 - Go 1.27 or newer; checked with Go 1.27.5.
 - JDK 27 and Maven Wrapper for the interoperability demonstration.
-- `golang.org/x/text` for NFC normalization and full locale-independent Unicode lowercase behavior used by M1. No other Go module dependencies are used.
+- `golang.org/x/text` for Unicode 17 NFC normalization and full locale-independent lowercase mappings. This is the only Go module dependency.
 
 From the repository root:
 
@@ -46,16 +46,17 @@ Publication is synchronous. New content is written to a staging directory on the
 
 ## Validation and resource limits
 
-The repository consumes the shared `screeninglab-fixture-datasets-v1` and `screeninglab-fixture-policies-v1` payloads without changing their canonical format. It checks strict UTF-8 JSON, duplicate members, unknown fields, Unicode scalar validity, unique identities, source identities and policy references, supported capabilities, usable selected names and M1 resource limits. Its independent Go implementation reproduces the Java semantic fingerprint using UTF-8 length-prefixed strings, big-endian integers, Java UTF-16 ordering, NFC and locale-independent lowercase semantics.
+The repository consumes the shared `screeninglab-fixture-datasets-v1` and `screeninglab-fixture-policies-v1` payloads without changing their canonical format. It checks strict UTF-8 JSON, duplicate members, unknown fields, Unicode scalar validity, unique identities, source identities and policy references, supported capabilities, usable selected names and M1 resource limits. Fingerprint tests compare complete Java 27 and Go Unicode 17 results using the shared vectors. They confirm matching results for the current M1 handcrafted fixture and a Unicode sample; they also record blocking differences for long combining sequences and Greek sigma around U+1E5EE. Go `x/text` uses stream-safe NFC and Unicode default Final_Sigma; Java 27's lowercasing and normalization produce different results in those cases. The Go repository does not yet claim complete M1 normalization equivalence.
 
 - HTTP request body: 64 MiB maximum.
 - Each canonical artifact payload: 16 MiB maximum.
-- Combined dataset and policy payloads: 32 MiB maximum.
+- Each final serialized artifact file, including `manifest.json`: 16 MiB maximum.
+- Combined final artifact files, including `manifest.json`: 32 MiB maximum.
 - Prepared names across unique dataset/normalization pairs: 2,000,000 maximum.
 - Policies per Control Set: 16 maximum.
 - HTTP timeouts: 5 second read-header, 20 second request-read, 30 second response-write and 60 second idle.
 
-The published artifact is exactly `manifest.json`, `datasets.json` and `policies.json`. Manifest and payload SHA-256 values describe those exact bytes; the semantic fingerprint separately describes M1 screening meaning. Runtime preparation is the Screening Node's responsibility.
+The published artifact is exactly `manifest.json`, `datasets.json` and `policies.json`. Manifest and payload SHA-256 values describe those exact bytes; the semantic fingerprint separately describes M1 screening meaning. Runtime preparation is the Screening Node's responsibility. Publication compilation is limited to two concurrent requests to bound simultaneously decoded payloads and compilation work.
 
 ## Interoperability demonstration
 

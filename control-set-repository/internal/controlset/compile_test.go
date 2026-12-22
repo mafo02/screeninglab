@@ -2,9 +2,13 @@ package controlset
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 const handcraftedFingerprint = "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b"
@@ -105,15 +109,26 @@ func TestSemanticallySignificantRecordAndNameOrderChangesFingerprint(t *testing.
 
 func TestJavaUnicodeNormalizationAndUTF16OrderingVectors(t *testing.T) {
 	var shared struct {
+		UnicodeVersion       string `json:"unicodeVersion"`
 		NormalizationVectors []struct {
-			Input      string `json:"input"`
-			Normalized string `json:"normalized"`
+			Name                  string `json:"name"`
+			Input                 string `json:"input"`
+			Java27Normalized      string `json:"java27Normalized"`
+			GoUnicode17Normalized string `json:"goUnicode17Normalized"`
+			Equivalent            bool   `json:"equivalent"`
 		} `json:"normalizationVectors"`
 		JavaStringOrderVectors []struct {
 			First             string `json:"first"`
 			Second            string `json:"second"`
 			FirstBeforeSecond bool   `json:"firstBeforeSecond"`
 		} `json:"javaStringOrderVectors"`
+		FingerprintVectors []struct {
+			Name                           string   `json:"name"`
+			NameValues                     []string `json:"nameValues"`
+			Java27SemanticFingerprint      string   `json:"java27SemanticFingerprint"`
+			GoUnicode17SemanticFingerprint string   `json:"goUnicode17SemanticFingerprint"`
+			Equivalent                     bool     `json:"equivalent"`
+		} `json:"fingerprintVectors"`
 	}
 	contents, err := os.ReadFile("../../../contracts/control-set/examples/semantic-vectors.json")
 	if err != nil {
@@ -122,9 +137,21 @@ func TestJavaUnicodeNormalizationAndUTF16OrderingVectors(t *testing.T) {
 	if err := json.Unmarshal(contents, &shared); err != nil {
 		t.Fatal(err)
 	}
+	if shared.UnicodeVersion != "17.0.0" {
+		t.Fatalf("semantic vector Unicode version=%s, want 17.0.0", shared.UnicodeVersion)
+	}
+	if norm.Version != shared.UnicodeVersion {
+		t.Fatalf("Go normalization tables: norm=%s, vector=%s", norm.Version, shared.UnicodeVersion)
+	}
+	if cases.UnicodeVersion != shared.UnicodeVersion {
+		t.Fatalf("Go normalization tables: norm=%s cases=%s, vector=%s", norm.Version, cases.UnicodeVersion, shared.UnicodeVersion)
+	}
 	for _, vector := range shared.NormalizationVectors {
-		if got := normalize(vector.Input, "NFC_LOWER_ROOT"); got != vector.Normalized {
-			t.Errorf("normalize(%q)=%q want %q", vector.Input, got, vector.Normalized)
+		if got := normalize(vector.Input, "NFC_LOWER_ROOT"); got != vector.GoUnicode17Normalized {
+			t.Errorf("%s normalize=%q want Go Unicode 17 result %q", vector.Name, got, vector.GoUnicode17Normalized)
+		}
+		if vector.Equivalent && vector.GoUnicode17Normalized != vector.Java27Normalized {
+			t.Errorf("%s is marked equivalent but results differ", vector.Name)
 		}
 	}
 	for _, vector := range shared.JavaStringOrderVectors {
@@ -132,9 +159,42 @@ func TestJavaUnicodeNormalizationAndUTF16OrderingVectors(t *testing.T) {
 			t.Errorf("javaLess(%q,%q)=%t want %t", vector.First, vector.Second, got, vector.FirstBeforeSecond)
 		}
 	}
+	for _, vector := range shared.FingerprintVectors {
+		artifact, err := Compile(fingerprintVectorPublication(t, vector.NameValues), 16<<20)
+		if err != nil {
+			t.Fatalf("%s compile: %v", vector.Name, err)
+		}
+		if artifact.Reference.SemanticFingerprint != vector.GoUnicode17SemanticFingerprint {
+			t.Errorf("%s Go fingerprint=%s want %s", vector.Name, artifact.Reference.SemanticFingerprint, vector.GoUnicode17SemanticFingerprint)
+		}
+		if vector.Equivalent && vector.GoUnicode17SemanticFingerprint != vector.Java27SemanticFingerprint {
+			t.Errorf("%s is marked equivalent but fingerprints differ", vector.Name)
+		}
+	}
 	if !javaBlank("\u2003") || javaBlank("\u00a0") {
 		t.Fatal("blank classification must match Java String.isBlank, including nonbreaking-space behavior")
 	}
+}
+
+func fingerprintVectorPublication(t *testing.T, names []string) Publication {
+	t.Helper()
+	nameValues := make([]identityName, len(names))
+	for i, value := range names {
+		nameValues[i] = identityName{Value: value, Provenance: nameProvenance{Source: "source-a", RecordReference: "record-a", AttributeReference: fmt.Sprintf("name-%d", i)}}
+	}
+	datasets := datasetsPayload{SchemaVersion: DatasetSchema, Datasets: []dataset{{
+		Identity: Identity{ID: "fixture-dataset", Version: "1"},
+		Records: []listedEntity{{
+			SourceIdentity: sourceIdentity{Authority: "test-authority", Source: "source-a", RecordID: "record-a"},
+			Names:          nameValues, Designations: []designation{},
+		}},
+	}}}
+	policies := policiesPayload{SchemaVersion: PolicySchema, Policies: []policy{{
+		Identity: Identity{ID: "fixture-policy", Version: "1"}, ApplicableRoles: []string{"debtor"}, RequiredRoles: []string{"debtor"},
+		Datasets: []Identity{{ID: "fixture-dataset", Version: "1"}}, Strategies: []versionedID{{ID: "EXACT_NAME", Version: "1"}},
+		Normalization: versionedID{ID: "NFC_LOWER_ROOT", Version: "1"},
+	}}}
+	return Publication{Identity: Identity{ID: "vector", Version: "1"}, DatasetsJSON: marshal(t, datasets), PoliciesJSON: marshal(t, policies), PublicationProvenance: Provenance{Kind: "test", SourceReference: "fixture"}}
 }
 
 func TestStrictJSONRejectsDuplicateUnknownAndUnpairedUnicode(t *testing.T) {
@@ -172,6 +232,42 @@ func TestCompileRejectsInvalidReferencesUnsupportedCapabilitiesAndMissingArrays(
 	blankName.DatasetsJSON = strings.Replace(blankName.DatasetsJSON, `"ALPHA"`, `"\u2003"`, 1)
 	if _, err := Compile(blankName, 16<<20); err == nil {
 		t.Fatal("Java-blank identity name was accepted")
+	}
+}
+
+func TestCompileRejectsJavaBlankPublicationProvenance(t *testing.T) {
+	for _, value := range []string{"\u2003", "\u2029"} {
+		for _, field := range []string{"kind", "sourceReference"} {
+			publication := handcrafted(t)
+			if field == "kind" {
+				publication.PublicationProvenance.Kind = value
+			} else {
+				publication.PublicationProvenance.SourceReference = value
+			}
+			if _, err := Compile(publication, 16<<20); err == nil {
+				t.Errorf("Java-blank provenance %s %q was accepted", field, value)
+			}
+		}
+	}
+	publication := handcrafted(t)
+	publication.PublicationProvenance.Kind = "\u00a0"
+	if _, err := Compile(publication, 16<<20); err != nil {
+		t.Fatalf("Java String.isBlank does not classify NBSP as blank: %v", err)
+	}
+}
+
+func TestCompileLimitsEveryFinalArtifactFileAndAggregate(t *testing.T) {
+	publication := handcrafted(t)
+	publication.PublicationProvenance.SourceReference = strings.Repeat("x", 1000)
+	if _, err := Compile(publication, 2000); err == nil || !strings.Contains(err.Error(), "manifest.json exceeds") {
+		t.Fatalf("oversized final manifest error=%v", err)
+	}
+
+	publication = handcrafted(t)
+	publication.Identity = Identity{ID: "x", Version: "1"}
+	publication.PublicationProvenance.SourceReference = strings.Repeat("x", 200)
+	if _, err := Compile(publication, 1420); err == nil || !strings.Contains(err.Error(), "complete artifact exceeds repository aggregate") {
+		t.Fatalf("oversized complete artifact error=%v", err)
 	}
 }
 
