@@ -2,6 +2,8 @@ package screeninglab.lab.fixtures;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -108,21 +110,12 @@ public final class PortableFixtureCodec {
             if (!actual.equals(expected)) throw new IllegalArgumentException(file + " SHA-256 does not match manifest");
         }
 
-        Map<String, Object> datasetRoot = object(FixtureJson.parse(Files.readString(root.resolve(DATASETS_FILE), StandardCharsets.UTF_8)),
-                DATASETS_FILE, Set.of("schemaVersion", "datasets"));
-        required(datasetRoot, DATASETS_FILE, "schemaVersion", "datasets");
-        if (!DATASET_PAYLOAD_SCHEMA.equals(text(datasetRoot.get("schemaVersion"), DATASETS_FILE + ".schemaVersion")))
-            throw new IllegalArgumentException("unsupported datasets payload schema");
-        List<SanctionsDataset> datasets = readDatasets(array(datasetRoot.get("datasets"), DATASETS_FILE + ".datasets"));
+        CanonicalPayloads payloads = readCanonicalPayloads(Files.readAllBytes(root.resolve(DATASETS_FILE)),
+                Files.readAllBytes(root.resolve(POLICIES_FILE)));
+        List<SanctionsDataset> datasets = payloads.datasets();
         if (datasets.size() != int32(manifest.get("datasetCount"), "manifest.datasetCount"))
             throw new IllegalArgumentException("dataset count does not match manifest");
-
-        Map<String, Object> policyRoot = object(FixtureJson.parse(Files.readString(root.resolve(POLICIES_FILE), StandardCharsets.UTF_8)),
-                POLICIES_FILE, Set.of("schemaVersion", "policies"));
-        required(policyRoot, POLICIES_FILE, "schemaVersion", "policies");
-        if (!POLICY_PAYLOAD_SCHEMA.equals(text(policyRoot.get("schemaVersion"), POLICIES_FILE + ".schemaVersion")))
-            throw new IllegalArgumentException("unsupported policies payload schema");
-        List<ScreeningProfile> policies = readPolicies(array(policyRoot.get("policies"), POLICIES_FILE + ".policies"));
+        List<ScreeningProfile> policies = payloads.policies();
         if (policies.size() != int32(manifest.get("policyCount"), "manifest.policyCount"))
             throw new IllegalArgumentException("policy count does not match manifest");
         Set<DatasetIdentity> datasetIds = datasets.stream().map(SanctionsDataset::identity).collect(java.util.stream.Collectors.toSet());
@@ -147,6 +140,56 @@ public final class PortableFixtureCodec {
                 ? readTruth(row.get("identityTruth"), "case.identityTruth") : null;
         return new PortableFixtureCase(ordinal, request, expected,
                 text(row.get("expectedOutcomeOrigin"), "case.expectedOutcomeOrigin"), truth);
+    }
+
+    /** Parses the canonical M1 dataset and policy payload bytes used by portable Control Sets. */
+    public static CanonicalPayloads readCanonicalPayloads(byte[] datasetsBytes, byte[] policiesBytes) throws IOException {
+        Map<String, Object> datasetRoot = object(FixtureJson.parse(decodeUtf8(datasetsBytes, DATASETS_FILE)),
+                DATASETS_FILE, Set.of("schemaVersion", "datasets"));
+        required(datasetRoot, DATASETS_FILE, "schemaVersion", "datasets");
+        if (!DATASET_PAYLOAD_SCHEMA.equals(text(datasetRoot.get("schemaVersion"), DATASETS_FILE + ".schemaVersion")))
+            throw new IllegalArgumentException("unsupported datasets payload schema");
+        List<SanctionsDataset> datasets = readDatasets(array(datasetRoot.get("datasets"), DATASETS_FILE + ".datasets"));
+
+        Map<String, Object> policyRoot = object(FixtureJson.parse(decodeUtf8(policiesBytes, POLICIES_FILE)),
+                POLICIES_FILE, Set.of("schemaVersion", "policies"));
+        required(policyRoot, POLICIES_FILE, "schemaVersion", "policies");
+        if (!POLICY_PAYLOAD_SCHEMA.equals(text(policyRoot.get("schemaVersion"), POLICIES_FILE + ".schemaVersion")))
+            throw new IllegalArgumentException("unsupported policies payload schema");
+        List<ScreeningProfile> policies = readPolicies(array(policyRoot.get("policies"), POLICIES_FILE + ".policies"));
+        Set<DatasetIdentity> datasetIds = datasets.stream().map(SanctionsDataset::identity)
+                .collect(java.util.stream.Collectors.toSet());
+        for (ScreeningProfile policy : policies) for (DatasetIdentity selected : policy.datasets())
+            if (!datasetIds.contains(selected)) throw new IllegalArgumentException("policy " + policy.identity()
+                    + " references missing dataset " + selected);
+        return new CanonicalPayloads(datasets, policies);
+    }
+
+    public static ScreeningRequest readRequestValue(Object value) {
+        return readRequest(value, "request");
+    }
+
+    public static ScreeningOutcome readOutcomeValue(Object value) {
+        return readOutcome(value, "outcome");
+    }
+
+    public static Map<String, Object> requestValue(ScreeningRequest value) {
+        return request(value);
+    }
+
+    public static Map<String, Object> outcomeValue(ScreeningOutcome value) {
+        return outcome(value);
+    }
+
+    private static String decodeUtf8(byte[] bytes, String path) throws CharacterCodingException {
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+    }
+
+    public record CanonicalPayloads(List<SanctionsDataset> datasets, List<ScreeningProfile> policies) {
+        public CanonicalPayloads {
+            datasets = List.copyOf(datasets);
+            policies = List.copyOf(policies);
+        }
     }
 
     public static Map<String, Object> datasetsPayload(List<SanctionsDataset> datasets) {
@@ -453,10 +496,14 @@ public final class PortableFixtureCodec {
     }
 
     private static Instant instant(String value, String path) {
-        if (!value.endsWith("Z")) throw new IllegalArgumentException(path + " must be a UTC instant ending in Z");
-        try { return Instant.parse(value); }
+        if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z"))
+            throw new IllegalArgumentException(path + " must use the shared UTC instant representation");
+        try {
+            return java.time.LocalDateTime.parse(value.substring(0, value.length() - 1),
+                    java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME).toInstant(java.time.ZoneOffset.UTC);
+        }
         catch (java.time.format.DateTimeParseException exception) {
-            throw new IllegalArgumentException(path + " must be an ISO-8601 UTC instant", exception);
+            throw new IllegalArgumentException(path + " must be a valid UTC calendar/time value", exception);
         }
     }
 

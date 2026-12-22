@@ -22,6 +22,8 @@ paths:
           content:
             application/json:
               schema: { $ref: ./schemas/node-descriptor.schema.json }
+        '500':
+          $ref: '#/components/responses/InternalFailure'
         '503':
           $ref: '#/components/responses/Unavailable'
   /v1/prepared-control-sets:
@@ -34,6 +36,8 @@ paths:
           content:
             application/json:
               schema: { $ref: ./schemas/prepared-control-sets.schema.json }
+        '500':
+          $ref: '#/components/responses/InternalFailure'
         '503':
           $ref: '#/components/responses/Unavailable'
   /v1/prepared-control-sets/prepare:
@@ -60,13 +64,17 @@ paths:
           $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalFailure'
         '503':
           $ref: '#/components/responses/Unavailable'
   /v1/prepared-control-sets/release:
     post:
       operationId: releaseControlSet
       summary: Release one exact prepared Control Set
-      description: In-flight evaluations retain their selected immutable representation until completion.
+      description: In-flight evaluations retain their selected immutable representation until completion. Releasing an absent exact reference is a successful no-op and does not create historical state.
       requestBody:
         required: true
         content:
@@ -80,10 +88,14 @@ paths:
               schema: { $ref: ./schemas/release-result.schema.json }
         '400':
           $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '409':
           $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalFailure'
         '503':
           $ref: '#/components/responses/Unavailable'
 components:
@@ -97,7 +109,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     NotFound:
-      description: Requested Control Set is not published or prepared.
+      description: The configured repository does not contain a requested artifact.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -107,7 +119,17 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     TooLarge:
-      description: Artifact exceeds a declared node limit.
+      description: A management request or retrieved artifact exceeds a declared node limit.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UnsupportedMediaType:
+      description: Content-Type is not application/json with supported parameters.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalFailure:
+      description: Unexpected local node failure.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

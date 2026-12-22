@@ -1,6 +1,6 @@
 # ScreeningLab
 
-ScreeningLab is an experimental platform for developing and comparing interchangeable SWIFT sanctions-screening implementations. Its six-component target architecture and responsibility boundaries are documented in [the target architecture](docs/architecture/target-architecture.md). The Java 27 application described below is the executable M1 reference baseline, relocated by M2.1 without semantic changes or service runtime additions.
+ScreeningLab is an experimental platform for developing and comparing interchangeable SWIFT sanctions-screening implementations. Its six-component target architecture and responsibility boundaries are documented in [the target architecture](docs/architecture/target-architecture.md). The Java 27 executable retains the M1 laboratory and benchmark and also exposes the standalone reference Screening Node with `java -jar screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar node`.
 
 The Java project is located at [`screening-nodes/java/`](screening-nodes/java/). It remains a single Maven module with its own wrapper. Root `mvnw` and benchmark scripts are thin compatibility entry points.
 

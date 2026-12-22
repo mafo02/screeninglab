@@ -45,6 +45,10 @@ Fingerprints use SHA-256 with a domain/version string and ordered length-prefixe
 
 Domain values describe input, policy, intelligence, attribution and outcomes. They have no I/O or hidden clock access. Evaluation time is supplied explicitly. The reference engine is synchronous, immutable after construction, and has no control-plane, laboratory, I/O, clock, activation or scheduler dependency. Its mutable collections are request-local. The laboratory composes dataset generation, snapshot compilation, workload preparation and engine construction in its explicit session state.
 
+## Standalone Java node composition
+
+The M2.2 process adds a small imperative HTTP shell around the existing kernel. The JDK HTTP server handles the Screening API and Node Management API; a JDK HTTP client retrieves the three named artifact files only during explicit preparation. Jackson Core and the existing portable fixture codec validate canonical M1 payloads, and the M1 compiler builds the immutable snapshot before a single `AtomicReference` publishes it. A management lock serializes prepare/release while screening reads the selected value once without holding that lock. The fixed worker count and bounded request queue, request byte limit, artifact per-file/aggregate limits and finite repository deadlines bound process-owned work. No transport or repository reference is retained by the screening engine.
+
 ## Snapshot-bound screening engine
 
 `ScreeningEngine` exposes synchronous evaluation of one canonical request plus immutable engine and snapshot identities. `ReferenceScreeningEngine` has the explicit identity `reference-screening-engine:1`, is ready on construction and retains one immutable `CompiledSnapshot`. Every evaluation resolves the exact policy reference from that snapshot. Unknown policies and duplicate request subject IDs are rejected; there is no fallback. The engine exhaustively scans the selected subjects, datasets, records and names, emits all exact-name occurrence evidence in documented order and never short-circuits after a positive. It does not synchronously call the control plane.
