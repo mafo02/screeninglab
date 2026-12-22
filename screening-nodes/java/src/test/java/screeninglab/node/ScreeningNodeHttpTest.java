@@ -87,6 +87,15 @@ final class ScreeningNodeHttpTest {
                         Map.of("controlSet", reference.toJson()), 200);
                 assertEquals(true, repeated.get("alreadyReady")); assertEquals(retrievals, repo.requests());
                 compareAllCases(client, base, reference);
+                var unknownPolicy=PortableFixtureCodec.readCase(Files.readAllLines(CASES).get(8),8);
+                Map<?,?> structured=post(client,base.resolve("/v2/screen"),Map.of("controlSet",reference.toJson(),"request",PortableFixtureCodec.requestValue(unknownPolicy.request())),200);
+                assertEquals("UNKNOWN_POLICY",structured.get("rejectionCategory"));
+                var duplicateSubject=PortableFixtureCodec.readCase(Files.readAllLines(CASES).get(9),9);
+                Map<?,?> duplicate=post(client,base.resolve("/v2/screen"),Map.of("controlSet",reference.toJson(),"request",PortableFixtureCodec.requestValue(duplicateSubject.request())),200);
+                assertEquals("DUPLICATE_SUBJECT_ID",duplicate.get("rejectionCategory"));
+                Map<?,?> telemetry=get(client,base.resolve("/v1/telemetry"));
+                assertEquals("screeninglab-node-telemetry-v1",telemetry.get("schemaVersion"));
+                assertFalse(((Map<?,?>)telemetry.get("residentMemoryBytes")).get("available").equals(Boolean.TRUE));
                 concurrentCaseCalls(client, base, reference);
                 Map<?, ?> released = post(client, base.resolve("/v1/prepared-control-sets/release"),
                         Map.of("controlSet", reference.toJson()), 200);

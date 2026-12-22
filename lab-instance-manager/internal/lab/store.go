@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,6 +17,168 @@ import (
 
 type runStore struct {
 	root string
+}
+
+func (s *runStore) appendLatency(runID string, value int64) error {
+	if !validRunID(runID) || value < 0 {
+		return errors.New("invalid latency artifact input")
+	}
+	directory := filepath.Join(s.root, "runs", runID)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return err
+	}
+	path := filepath.Join(directory, "latency-ns.jsonl.partial")
+	line := strconv.FormatInt(value, 10) + "\n"
+	info, err := os.Stat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if info != nil && info.Size()+int64(len(line)) > ArtifactByteLimit {
+		return errors.New("latency artifact byte limit exceeded")
+	}
+	var aggregate int64
+	for _, name := range []string{"latency-ns.jsonl.partial", "outcomes.jsonl.partial"} {
+		stat, e := os.Stat(filepath.Join(directory, name))
+		if e == nil {
+			aggregate += stat.Size()
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+	}
+	if aggregate+int64(len(line)) > RunArtifactLimit {
+		return errors.New("aggregate Run artifact limit exceeded")
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write([]byte(line))
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if syncErr != nil {
+		return syncErr
+	}
+	return closeErr
+}
+
+func (s *runStore) appendOutcome(runID string, result CaseResult) error {
+	if !validRunID(runID) {
+		return errors.New("invalid Run ID")
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	directory := filepath.Join(s.root, "runs", runID)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return err
+	}
+	path := filepath.Join(directory, "outcomes.jsonl.partial")
+	info, err := os.Stat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if info != nil && info.Size()+int64(len(data)) > ArtifactByteLimit {
+		return errors.New("outcome artifact byte limit exceeded")
+	}
+	var aggregate int64
+	for _, name := range []string{"latency-ns.jsonl.partial", "outcomes.jsonl.partial"} {
+		stat, e := os.Stat(filepath.Join(directory, name))
+		if e == nil {
+			aggregate += stat.Size()
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+	}
+	if aggregate+int64(len(data)) > RunArtifactLimit {
+		return errors.New("aggregate Run artifact limit exceeded")
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(data)
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if syncErr != nil {
+		return syncErr
+	}
+	return closeErr
+}
+
+func (s *runStore) finishLatency(run *Run) error {
+	directory := filepath.Join(s.root, "runs", run.RunID)
+	for _, item := range []struct {
+		partial, final, kind, version string
+	}{{"latency-ns.jsonl.partial", "latency-ns.jsonl", "latency-samples", "screeninglab-latency-jsonl-v1"}, {"outcomes.jsonl.partial", "outcomes.jsonl", "outcome-summaries", "screeninglab-outcome-summary-jsonl-v1"}} {
+		source := filepath.Join(directory, item.partial)
+		target := filepath.Join(directory, item.final)
+		if _, err := os.Stat(source); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		data, err := readBounded(source, ArtifactByteLimit)
+		if err != nil {
+			return err
+		}
+		if err := os.Rename(source, target); err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		records := int64(strings.Count(string(data), "\n"))
+		run.Artifacts = append(run.Artifacts, ArtifactReference{Path: item.final, Type: item.kind, FormatVersion: item.version, SHA256: hex.EncodeToString(sum[:]), Bytes: int64(len(data)), Records: records})
+	}
+	return nil
+}
+
+func (s *runStore) importKernelReport(runID string, data []byte) (ArtifactReference, error) {
+	if !validRunID(runID) || len(data) == 0 || len(data) > ArtifactByteLimit {
+		return ArtifactReference{}, errors.New("native report is invalid or exceeds its byte limit")
+	}
+	directory := filepath.Join(s.root, "runs", runID)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return ArtifactReference{}, err
+	}
+	var total int64
+	for _, name := range []string{"latency-ns.jsonl", "outcomes.jsonl", "latency-ns.jsonl.partial", "outcomes.jsonl.partial", "kernel-report.json"} {
+		info, err := os.Stat(filepath.Join(directory, name))
+		if err == nil {
+			total += info.Size()
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return ArtifactReference{}, err
+		}
+	}
+	if total+int64(len(data)) > RunArtifactLimit {
+		return ArtifactReference{}, errors.New("aggregate Run artifact limit exceeded")
+	}
+	path := filepath.Join(directory, "kernel-report.json")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return ArtifactReference{}, err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return ArtifactReference{}, err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return ArtifactReference{}, err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return ArtifactReference{}, err
+	}
+	return ArtifactReference{Path: "kernel-report.json", Type: "m1-native-benchmark-report", FormatVersion: "screeninglab-benchmark-report-v1", SHA256: digest(data), Bytes: int64(len(data)), Records: 1}, nil
 }
 
 func openRunStore(root string) (*runStore, error) {
@@ -102,7 +266,101 @@ func (s *runStore) get(runID string) (Run, error) {
 	if err := decodeStrict(data, &run); err != nil {
 		return Run{}, fmt.Errorf("decode stored Run: %w", err)
 	}
+	for _, artifact := range run.Artifacts {
+		if err := s.verifyArtifact(runID, artifact); err != nil {
+			return Run{}, err
+		}
+	}
+	if run.KernelBenchmarkReport != nil {
+		found := false
+		for _, artifact := range run.Artifacts {
+			if artifact.Type == "m1-native-benchmark-report" && artifact.Path == run.KernelBenchmarkReport.Path && artifact.SHA256 == run.KernelBenchmarkReport.SHA256 {
+				data, err := readBounded(filepath.Join(s.root, "runs", runID, artifact.Path), ArtifactByteLimit)
+				var report nativeBenchmarkReport
+				if err == nil && json.Unmarshal(data, &report) == nil && report.ReportID == run.KernelBenchmarkReport.RunID && report.Suite.ID == run.KernelBenchmarkReport.Suite.ID && report.Suite.Version == run.KernelBenchmarkReport.Suite.Version && run.ResolvedInputs != nil && run.ResolvedInputs.ControlSet.SemanticFingerprint == run.KernelBenchmarkReport.ControlSetFingerprint {
+					for _, workload := range report.Workloads {
+						if workload.ID == run.KernelBenchmarkReport.WorkloadID && workload.SnapshotFingerprint == run.KernelBenchmarkReport.ControlSetFingerprint {
+							found = true
+							break
+						}
+					}
+				}
+				break
+			}
+		}
+		if !found {
+			return Run{}, errors.New("kernel report attribution does not match its retained artifact")
+		}
+	}
 	return run, nil
+}
+
+func (s *runStore) verifyArtifact(runID string, ref ArtifactReference) error {
+	if ref.Path == "" || filepath.IsAbs(ref.Path) || filepath.Clean(ref.Path) != ref.Path || ref.Path == ".." || strings.HasPrefix(ref.Path, ".."+string(filepath.Separator)) || ref.Bytes < 0 || ref.Bytes > ArtifactByteLimit || !validSHA256(ref.SHA256) {
+		return errors.New("stored Run contains an invalid artifact reference")
+	}
+	base := filepath.Join(s.root, "runs", runID)
+	path := filepath.Join(base, ref.Path)
+	rel, err := filepath.Rel(base, path)
+	if err != nil || rel != ref.Path {
+		return errors.New("Run artifact escapes its Run directory")
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("read Run artifact %s: %w", ref.Path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("Run artifact %s is not a regular file", ref.Path)
+	}
+	data, err := readBounded(path, ArtifactByteLimit)
+	if err != nil {
+		return fmt.Errorf("read Run artifact %s: %w", ref.Path, err)
+	}
+	if int64(len(data)) != ref.Bytes || digest(data) != ref.SHA256 {
+		return fmt.Errorf("Run artifact %s failed integrity validation", ref.Path)
+	}
+	switch ref.Type {
+	case "m1-native-benchmark-report":
+		if ref.FormatVersion != "screeninglab-benchmark-report-v1" || ref.Records != 1 {
+			return errors.New("unsupported native benchmark report format")
+		}
+		var report nativeBenchmarkReport
+		if err := json.Unmarshal(data, &report); err != nil || report.SchemaVersion != "screeninglab-benchmark-report-v1" || report.ProtocolVersion != "screeninglab-benchmark-protocol-v1" || report.ReportKind != "measured" || report.State != "complete" || report.Environment == nil {
+			return errors.New("native benchmark report artifact is malformed or incomplete")
+		}
+		if ref.Records != 1 {
+			return fmt.Errorf("Run artifact %s record count mismatch", ref.Path)
+		}
+	case "latency-samples":
+		if ref.FormatVersion != "screeninglab-latency-jsonl-v1" {
+			return errors.New("unsupported latency artifact format")
+		}
+		if int64(strings.Count(string(data), "\n")) != ref.Records {
+			return fmt.Errorf("Run artifact %s record count mismatch", ref.Path)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			value, err := strconv.ParseInt(line, 10, 64)
+			if err != nil || value < 0 {
+				return errors.New("latency artifact contains an invalid sample")
+			}
+		}
+	case "outcome-summaries":
+		if ref.FormatVersion != "screeninglab-outcome-summary-jsonl-v1" {
+			return errors.New("unsupported outcome artifact format")
+		}
+		if int64(strings.Count(string(data), "\n")) != ref.Records {
+			return fmt.Errorf("Run artifact %s record count mismatch", ref.Path)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			var result CaseResult
+			if err := decodeStrict([]byte(line), &result); err != nil || result.Ordinal < 0 || result.RequestID == "" || result.State == "" {
+				return errors.New("outcome artifact contains an invalid result record")
+			}
+		}
+	default:
+		return errors.New("unsupported Run artifact type")
+	}
+	return nil
 }
 
 func (s *runStore) recoverRunning() error {
@@ -133,6 +391,14 @@ func (s *runStore) recoverRunning() error {
 		run.CompletedAt = &now
 		run.FailurePhase = "INTERRUPTED"
 		run.Diagnostic = fmt.Sprintf("manager restarted during phase %s; workload was not resumed", interruptedPhase)
+		for _, partial := range []string{"latency-ns.jsonl.partial", "outcomes.jsonl.partial"} {
+			if _, err := os.Stat(filepath.Join(root, entry.Name(), partial)); err == nil {
+				run.IncompleteArtifacts = append(run.IncompleteArtifacts, partial)
+			}
+		}
+		if len(run.IncompleteArtifacts) > 0 {
+			run.Diagnostic += "; incomplete artifacts retained without fabricated completion metadata"
+		}
 		run.BenchmarkResult.TotalRun.Available = false
 		run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
 		switch {

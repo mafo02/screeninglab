@@ -46,6 +46,28 @@ paths:
           $ref: '#/components/responses/InternalFailure'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /v2/screen:
+    post:
+      operationId: screenOneV2
+      summary: Evaluate one request with structured rejection attribution
+      description: Screening v2 preserves v1 domain outcome bytes and adds a stable rejectionCategory to rejected responses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: ./schemas/screening-envelope.schema.json }
+      responses:
+        '200':
+          description: A validated M1-domain outcome and, for REJECTED, a stable category.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/screening-response-v2.schema.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalFailure' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 components:
   schemas:
     Error:

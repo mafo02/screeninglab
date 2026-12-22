@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "screeninglab-run-comparison-v1",
+  "baselineRunId": "c3351ea9-558a-4462-b0f8-76f0b5cc887e",
+  "comparisonRunId": "d3351ea9-558a-4462-b0f8-76f0b5cc887e",
+  "functional": {
+    "classification": "COMPARABLE",
+    "reasons": []
+  },
+  "apiPerformance": {
+    "classification": "COMPARABLE",
+    "reasons": []
+  },
+  "kernelBenchmark": {
+    "classification": "INSUFFICIENT_EVIDENCE",
+    "reasons": [
+      "KERNEL_REPORT_NOT_ASSOCIATED"
+    ]
+  },
+  "technicalMetrics": {
+    "classification": "COMPARABLE_WITH_LIMITATIONS",
+    "reasons": [
+      "PROCESS_RUNTIME_METRICS_HAVE_IMPLEMENTATION_SPECIFIC_DEFINITIONS"
+    ]
+  },
+  "functionalDetails": {
+    "equivalent": true
+  },
+  "metrics": [
+    {
+      "name": "p50",
+      "scope": "manager-observed API round trip",
+      "unit": "nanoseconds",
+      "baseline": 1200000,
+      "comparison": 1100000,
+      "absoluteDifference": -100000,
+      "relativeDifference": -0.0833,
+      "samplesBaseline": 1000,
+      "samplesComparison": 1000
+    }
+  ],
+  "limitations": [
+    "process-reused repeated Runs are not equivalent to fresh-process M1 kernel repetitions"
+  ]
+}

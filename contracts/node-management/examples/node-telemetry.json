@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "screeninglab-node-telemetry-v1",
+  "observedAt": "2026-12-22T00:00:00Z",
+  "processCpuTimeNs": {"available": true, "value": 10, "unit": "nanoseconds", "scope": "process-cumulative"},
+  "residentMemoryBytes": {"available": false, "reason": "runtime RSS unavailable"},
+  "peakResidentMemoryBytes": {"available": false, "reason": "runtime peak RSS unavailable"},
+  "runtimeHeapUsedBytes": {"available": true, "value": 2048, "unit": "bytes", "scope": "point-in-time"},
+  "garbageCollectionCount": {"available": true, "value": 1, "unit": "collections", "scope": "process-cumulative"},
+  "garbageCollectionDurationMs": {"available": true, "value": 2, "unit": "milliseconds", "scope": "process-cumulative"},
+  "runtimeThreadCount": {"available": true, "value": 5, "unit": "threads", "scope": "point-in-time"},
+  "environment": {"os": "Darwin", "architecture": "aarch64", "cpuModel": "unavailable", "logicalCpuCount": 10, "physicalMemoryBytes": {"available": false, "reason": "operating system value unavailable"}, "runtimeVersion": "27", "implementation": "reference-screening-engine:1"}
+}

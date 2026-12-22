@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "comparison.schema.json",
+  "title": "Run Comparison v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "baselineRunId", "comparisonRunId", "functional", "apiPerformance", "kernelBenchmark", "technicalMetrics", "functionalDetails", "metrics", "limitations"],
+  "properties": {
+    "schemaVersion": {"const": "screeninglab-run-comparison-v1"},
+    "baselineRunId": {"type": "string", "format": "uuid"},
+    "comparisonRunId": {"type": "string", "format": "uuid"},
+    "functional": {"$ref": "#/$defs/assessment"},
+    "apiPerformance": {"$ref": "#/$defs/assessment"},
+    "kernelBenchmark": {"$ref": "#/$defs/assessment"},
+    "technicalMetrics": {"$ref": "#/$defs/assessment"},
+    "functionalDetails": {"type": "object"},
+    "metrics": {"type": "array", "items": {"$ref": "#/$defs/metric"}},
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "assessment": {"type": "object", "additionalProperties": false, "required": ["classification", "reasons"], "properties": {"classification": {"enum": ["COMPARABLE", "COMPARABLE_WITH_LIMITATIONS", "NOT_COMPARABLE", "INSUFFICIENT_EVIDENCE"]}, "reasons": {"type": "array", "items": {"type": "string"}}}},
+    "metric": {"type": "object", "additionalProperties": false, "required": ["name", "scope", "unit"], "properties": {"name": {"type": "string"}, "scope": {"type": "string"}, "unit": {"type": "string"}, "baseline": {"type": "number"}, "comparison": {"type": "number"}, "absoluteDifference": {"type": "number"}, "relativeDifference": {"type": "number"}, "samplesBaseline": {"type": "integer", "minimum": 0}, "samplesComparison": {"type": "integer", "minimum": 0}}}
+  }
+}

@@ -101,6 +101,8 @@ def main():
         must_reject(screening / "schemas/screening-envelope.schema.json", screening / f"examples/{name}.json")
     for name in ("positive", "negative", "incomplete", "empty-subjects", "domain-rejection"):
         validate(screening / "schemas/screening-response.schema.json", screening / f"examples/{name}-response.json")
+    validate(screening / "schemas/screening-response-v2.schema.json", screening / "examples/domain-rejection-v2-response.json")
+    must_reject(screening / "schemas/screening-response-v2.schema.json", screening / "examples/malformed-domain-rejection-v2-response.json")
     must_reject(screening / "schemas/screening-response.schema.json", screening / "examples/malformed-timestamp-response.json")
     validate(error_schema, screening / "examples/unprepared-control-set-error.json")
     for name in ("malformed-error-missing-code", "malformed-error-empty-message", "malformed-error-unknown-code"):
@@ -134,6 +136,7 @@ def main():
     check(manifest["counts"]["policies"] == len(policies["policies"]), "manifest policy count mismatch")
 
     validate(node / "schemas/node-descriptor.schema.json", node / "examples/node-descriptor.json")
+    validate(node / "schemas/node-telemetry.schema.json", node / "examples/node-telemetry.json")
     validate(node / "schemas/prepared-control-sets.schema.json", node / "examples/prepared-control-sets.json")
     for operation in ("prepare", "release"):
         validate(node / f"schemas/{operation}-control-set.schema.json", node / f"examples/{operation}-request.json")
@@ -146,6 +149,12 @@ def main():
     validate(lab / "schemas/error.schema.json", lab / "examples/error.json")
     validate(lab / "schemas/run-result.schema.json", lab / "examples/succeeded-run.json")
     validate(lab / "schemas/run-result.schema.json", lab / "examples/failed-run.json")
+    for name in ("handcrafted", "handcrafted-diagnostics", "reference-compatible"):
+        validate(lab / "schemas/job-v2.schema.json", lab / "examples" / (name + "-job-v2.json"))
+    validate(lab / "schemas/run-result-v2.schema.json", lab / "examples/succeeded-run-v2.json")
+    must_reject(lab / "schemas/run-result-v2.schema.json", lab / "examples/malformed-succeeded-run-v2-missing-evidence.json")
+    validate(lab / "schemas/comparison.schema.json", lab / "examples/comparison.json")
+    must_reject(lab / "schemas/comparison.schema.json", lab / "examples/malformed-comparison.json")
     must_reject(lab / "schemas/run-result.schema.json", lab / "examples/malformed-succeeded-run-missing-completion-evidence.json")
     must_reject(lab / "schemas/run-result.schema.json", lab / "examples/malformed-succeeded-run-mismatched-case.json")
     must_reject(lab / "schemas/run-result.schema.json", lab / "examples/malformed-succeeded-run-invalid-outcome.json")

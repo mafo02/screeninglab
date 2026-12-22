@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "node-telemetry.schema.json",
+  "title": "Node Telemetry v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "observedAt", "processCpuTimeNs", "residentMemoryBytes", "peakResidentMemoryBytes", "runtimeHeapUsedBytes", "garbageCollectionCount", "garbageCollectionDurationMs", "runtimeThreadCount", "environment"],
+  "properties": {
+    "schemaVersion": {"const": "screeninglab-node-telemetry-v1"},
+    "observedAt": {"type": "string", "format": "date-time"},
+    "processCpuTimeNs": {"$ref": "#/$defs/metric"},
+    "residentMemoryBytes": {"$ref": "#/$defs/metric"},
+    "peakResidentMemoryBytes": {"$ref": "#/$defs/metric"},
+    "runtimeHeapUsedBytes": {"$ref": "#/$defs/metric"},
+    "garbageCollectionCount": {"$ref": "#/$defs/metric"},
+    "garbageCollectionDurationMs": {"$ref": "#/$defs/metric"},
+    "runtimeThreadCount": {"$ref": "#/$defs/metric"},
+    "environment": {"type": "object", "additionalProperties": false, "required": ["os", "architecture", "cpuModel", "logicalCpuCount", "physicalMemoryBytes", "runtimeVersion", "implementation"], "properties": {"os": {"type": "string"}, "architecture": {"type": "string"}, "cpuModel": {"type": "string"}, "logicalCpuCount": {"type": "integer", "minimum": 1}, "physicalMemoryBytes": {"$ref": "#/$defs/metric"}, "runtimeVersion": {"type": "string"}, "implementation": {"type": "string"}}}
+  },
+  "$defs": {
+    "metric": {"type": "object", "additionalProperties": false, "required": ["available"], "properties": {"available": {"type": "boolean"}, "value": {"type": "integer", "minimum": 0}, "unit": {"type": "string", "minLength": 1}, "scope": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}}, "allOf": [{"if": {"properties": {"available": {"const": true}}, "required": ["available"]}, "then": {"required": ["value", "unit", "scope"]}}, {"if": {"properties": {"available": {"const": false}}, "required": ["available"]}, "then": {"required": ["reason"], "not": {"required": ["value"]}}}]}
+  }
+}

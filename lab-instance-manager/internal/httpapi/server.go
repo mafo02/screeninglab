@@ -22,8 +22,41 @@ func New(manager *lab.Manager) http.Handler {
 	mux.HandleFunc("/v1/jobs", api.jobs)
 	mux.HandleFunc("/v1/runs", api.runs)
 	mux.HandleFunc("/v1/runs/", api.run)
+	mux.HandleFunc("/v1/comparisons", api.compare)
 	mux.HandleFunc("/", api.notFound)
 	return mux
+}
+
+func (a *API) compare(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "invalid_wire_representation", "HTTP method is not supported")
+		return
+	}
+	if !isJSON(r.Header.Get("Content-Type")) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_content_type", "Content-Type must use application/json")
+		return
+	}
+	var body struct {
+		BaselineRunID   string `json:"baselineRunId"`
+		ComparisonRunID string `json:"comparisonRunId"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, lab.RequestBodyLimit))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF || body.BaselineRunID == "" || body.ComparisonRunID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_wire_representation", "comparison requires exact baseline and comparison Run IDs")
+		return
+	}
+	result, err := a.manager.Compare(body.BaselineRunID, body.ComparisonRunID)
+	if err != nil {
+		var apiError *lab.APIError
+		if errors.As(err, &apiError) {
+			writeError(w, apiError.Status, apiError.Code, apiError.Message)
+		} else {
+			writeError(w, http.StatusInternalServerError, "internal_service_error", "Run comparison failed")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
@@ -55,9 +88,11 @@ func (a *API) runs(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
 	var body struct {
-		Job lab.Identity `json:"job"`
+		Job               lab.Identity `json:"job"`
+		RepetitionGroupID string       `json:"repetitionGroupId,omitempty"`
+		RepetitionOrdinal int          `json:"repetitionOrdinal,omitempty"`
 	}
-	if err := decoder.Decode(&body); err != nil {
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeError(w, http.StatusRequestEntityTooLarge, "request_too_large", "request body exceeds manager limit")
@@ -70,7 +105,7 @@ func (a *API) runs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_wire_representation", "request must contain one Job identity")
 		return
 	}
-	run, err := a.manager.Submit(body.Job)
+	run, err := a.manager.SubmitRepetition(body.Job, body.RepetitionGroupID, body.RepetitionOrdinal)
 	if err != nil {
 		var apiError *lab.APIError
 		if errors.As(err, &apiError) {
@@ -84,6 +119,10 @@ func (a *API) runs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) run(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/kernel-report") {
+		a.associateKernelReport(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "invalid_wire_representation", "HTTP method is not supported")
 		return
@@ -100,6 +139,39 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 			writeError(w, apiError.Status, apiError.Code, apiError.Message)
 		} else {
 			writeError(w, http.StatusInternalServerError, "internal_service_error", "Run record could not be read")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+func (a *API) associateKernelReport(w http.ResponseWriter, r *http.Request) {
+	if !isJSON(r.Header.Get("Content-Type")) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_content_type", "Content-Type must use application/json")
+		return
+	}
+	runID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/runs/"), "/kernel-report")
+	if runID == "" || strings.Contains(runID, "/") || r.URL.RawQuery != "" {
+		writeError(w, http.StatusBadRequest, "invalid_wire_representation", "exact Run ID is required")
+		return
+	}
+	var body struct {
+		ReportPath string `json:"reportPath"`
+		SHA256     string `json:"sha256"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, lab.RequestBodyLimit))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid_wire_representation", "request must contain one reportPath and sha256")
+		return
+	}
+	run, err := a.manager.AssociateKernelReport(runID, body.ReportPath, body.SHA256)
+	if err != nil {
+		var apiError *lab.APIError
+		if errors.As(err, &apiError) {
+			writeError(w, apiError.Status, apiError.Code, apiError.Message)
+		} else {
+			writeError(w, http.StatusInternalServerError, "internal_service_error", "kernel report association failed")
 		}
 		return
 	}

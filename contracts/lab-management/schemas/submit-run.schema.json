@@ -14,6 +14,8 @@
         "id": {"type": "string", "minLength": 1},
         "version": {"type": "string", "minLength": 1}
       }
-    }
+    },
+    "repetitionGroupId": {"type": "string", "format": "uuid"},
+    "repetitionOrdinal": {"type": "integer", "minimum": 1, "maximum": 10}
   }
 }

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "job-v1.schema.json",
+  "title": "Lab Job v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "identity", "nodeId", "controlSet", "fixture", "workload", "measurementProfile", "verification"],
+  "properties": {
+    "schemaVersion": {"const": "screeninglab-lab-job-v1"},
+    "identity": {"$ref": "run-result.schema.json#/$defs/identity"},
+    "nodeId": {"type": "string", "minLength": 1},
+    "controlSet": {"type": "object", "additionalProperties": false, "required": ["id", "version", "semanticFingerprint"], "properties": {"id": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}, "semanticFingerprint": {"$ref": "run-result.schema.json#/$defs/sha256"}}},
+    "fixture": {"type": "object", "additionalProperties": false, "required": ["id", "manifestSha256"], "properties": {"id": {"type": "string", "minLength": 1}, "manifestSha256": {"$ref": "run-result.schema.json#/$defs/sha256"}}},
+    "workload": {"type": "object", "additionalProperties": false, "required": ["type", "passes"], "properties": {"type": {"const": "sequential"}, "passes": {"const": 1}}},
+    "measurementProfile": {"type": "object", "additionalProperties": false, "required": ["id", "version"], "properties": {"id": {"const": "api-conformance"}, "version": {"const": "1"}}},
+    "verification": {"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "full-outcome"}}}
+  }
+}

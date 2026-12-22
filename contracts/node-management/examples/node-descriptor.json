@@ -6,7 +6,8 @@
   },
   "supportedApiVersions": {
     "screening": [
-      "1"
+      "1",
+      "2"
     ],
     "nodeManagement": [
       "1"
