@@ -12,7 +12,7 @@
           "properties": {
             "kind": { "const": "evaluation" },
             "requestId": { "$ref": "common.schema.json#/$defs/opaqueId" },
-            "evaluatedAt": { "type": "string", "format": "date-time" },
+            "evaluatedAt": { "$ref": "common.schema.json#/$defs/instant" },
             "policy": { "$ref": "common.schema.json#/$defs/identity" },
             "snapshot": { "$ref": "common.schema.json#/$defs/identity" },
             "engine": { "$ref": "common.schema.json#/$defs/engineIdentity" }

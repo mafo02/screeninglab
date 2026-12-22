@@ -89,7 +89,7 @@ paths:
 components:
   schemas:
     Error:
-      $ref: ../screening/schemas/common.schema.json#/$defs/error
+      $ref: ../screening/schemas/error.schema.json
   responses:
     BadRequest:
       description: Malformed request or invalid wire representation.

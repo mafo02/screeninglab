@@ -1,0 +1,37 @@
+{
+  "controlSet": {
+    "id": "handcrafted-snapshot",
+    "version": "1",
+    "semanticFingerprint": "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b",
+    "manifestSha256": "5d721f263b66ef2256f25a1cba096073758abae111d0bdfc0c8ddfb3f86ed54a"
+  },
+  "request": {
+    "id": "fixture-request-0",
+    "sourceReference": "fixture-activity-0",
+    "context": {
+      "evaluatedAt": "2026-01-01T00:00:00.123456789Z"
+    },
+    "purpose": "INITIATION",
+    "policy": {
+      "id": "fixture-identity",
+      "version": "1"
+    },
+    "subjects": [
+      {
+        "id": "subject-0",
+        "type": "PERSON",
+        "role": "debtor",
+        "names": [
+          {
+            "value": "ALPHA",
+            "provenance": {
+              "source": "fixture-request",
+              "recordReference": "fixture-request-0",
+              "attributeReference": "name-0"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

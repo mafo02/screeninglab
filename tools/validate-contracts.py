@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import yaml
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 from openapi_spec_validator import validate as validate_openapi
@@ -19,6 +19,7 @@ from openapi_spec_validator import validate as validate_openapi
 ROOT = Path(sys.argv[1]).resolve()
 CONTRACTS = ROOT / "contracts"
 example_count = 0
+rejected_example_count = 0
 
 
 def load_json(path: Path):
@@ -45,7 +46,9 @@ def validate(schema_path: Path, instance_path: Path):
     schema["$id"] = schema_path.as_uri()
     Draft202012Validator.check_schema(schema)
     errors = sorted(
-        Draft202012Validator(schema, registry=local_registry()).iter_errors(load_json(instance_path)),
+        Draft202012Validator(
+            schema, registry=local_registry(), format_checker=FormatChecker()
+        ).iter_errors(load_json(instance_path)),
         key=lambda error: list(error.absolute_path),
     )
     if errors:
@@ -57,11 +60,15 @@ def validate(schema_path: Path, instance_path: Path):
 
 
 def must_reject(schema_path: Path, instance_path: Path):
+    global rejected_example_count
     schema_path = schema_path.resolve()
     schema = load_json(schema_path)
     schema["$id"] = schema_path.as_uri()
-    if Draft202012Validator(schema, registry=local_registry()).is_valid(load_json(instance_path)):
+    if Draft202012Validator(
+        schema, registry=local_registry(), format_checker=FormatChecker()
+    ).is_valid(load_json(instance_path)):
         raise ValueError(f"invalid example unexpectedly validates: {instance_path.relative_to(ROOT)}")
+    rejected_example_count += 1
 
 
 def check(condition: bool, message: str):
@@ -83,13 +90,20 @@ def main():
     screening = CONTRACTS / "screening"
     control = CONTRACTS / "control-set"
     node = CONTRACTS / "node-management"
+    error_schema = screening / "schemas/error.schema.json"
     validate(screening / "schemas/screening-envelope.schema.json", screening / "examples/positive-request.json")
     for name in ("negative", "incomplete", "empty-subjects", "domain-rejection"):
         validate(screening / "schemas/screening-envelope.schema.json", screening / f"examples/{name}-request.json")
+    validate(screening / "schemas/screening-envelope.schema.json", screening / "examples/fractional-timestamp-request.json")
     must_reject(screening / "schemas/screening-envelope.schema.json", screening / "examples/malformed-request.json")
+    for name in ("malformed-timestamp-offset-request", "malformed-timestamp-precision-request", "malformed-timestamp-calendar-request"):
+        must_reject(screening / "schemas/screening-envelope.schema.json", screening / f"examples/{name}.json")
     for name in ("positive", "negative", "incomplete", "empty-subjects", "domain-rejection"):
         validate(screening / "schemas/screening-response.schema.json", screening / f"examples/{name}-response.json")
-    validate(screening / "schemas/common.schema.json", screening / "examples/unprepared-control-set-error.json")
+    must_reject(screening / "schemas/screening-response.schema.json", screening / "examples/malformed-timestamp-response.json")
+    validate(error_schema, screening / "examples/unprepared-control-set-error.json")
+    for name in ("malformed-error-missing-code", "malformed-error-empty-message", "malformed-error-unknown-code"):
+        must_reject(error_schema, screening / f"examples/{name}.json")
 
     validate(control / "schemas/control-set-reference.schema.json", control / "examples/control-set-reference.json")
     artifact = control / "examples/handcrafted-v1"
@@ -124,9 +138,13 @@ def main():
         validate(node / f"schemas/{operation}-control-set.schema.json", node / f"examples/{operation}-request.json")
         validate(node / f"schemas/{operation}-result.schema.json", node / f"examples/{operation}-response.json")
     for name in ("artifact-integrity-error", "unsupported-capability-error", "unprepared-control-set-error"):
-        validate(screening / "schemas/common.schema.json", node / f"examples/{name}.json")
+        validate(error_schema, node / f"examples/{name}.json")
 
-    print(f"Validated {openapi_count} OpenAPI documents, {len(schema_paths)} JSON Schemas and {example_count} examples; Control Set hashes and M1 payload bytes match.")
+    print(
+        f"Validated {openapi_count} OpenAPI documents, {len(schema_paths)} JSON Schemas, "
+        f"{example_count} positive examples and rejection of {rejected_example_count} negative examples; "
+        "Control Set hashes and M1 payload bytes match."
+    )
 
 
 if __name__ == "__main__":

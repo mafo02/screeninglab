@@ -42,14 +42,14 @@ paths:
           description: Missing or invalid reference/file query.
           content:
             application/json:
-              schema: { $ref: ../screening/schemas/common.schema.json#/$defs/error }
+              schema: { $ref: ../screening/schemas/error.schema.json }
         '404':
           description: Exact Control Set identity/version or file is not found.
           content:
             application/json:
-              schema: { $ref: ../screening/schemas/common.schema.json#/$defs/error }
+              schema: { $ref: ../screening/schemas/error.schema.json }
         '503':
           description: Repository is temporarily unavailable.
           content:
             application/json:
-              schema: { $ref: ../screening/schemas/common.schema.json#/$defs/error }
+              schema: { $ref: ../screening/schemas/error.schema.json }
