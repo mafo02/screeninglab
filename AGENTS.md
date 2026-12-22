@@ -84,13 +84,51 @@ Review the complete milestone diff against its specification and accepted ADRs. 
 
 Classify findings as blocking, non-blocking or follow-up. Fix blocking findings within scope and rerun affected checks. Escalate unresolved blockers or architectural deviations. Self-review does not replace independent review.
 
-### 6. Handoff for independent review
+### 6. Publish and handoff for independent review
 
-Commit the verified milestone to its dedicated branch using a descriptive commit message. Provide the review report below, including branch and commit SHA. Do not merge yet. The architecture owner reviews the implementation, evidence and any proposed decisions. Address review findings on the same branch and repeat verification and handoff as necessary.
+Once implementation, verification and self-review are
+complete:
 
-### 7. Close
+- Persist the milestone review report.
+- Commit all milestone changes.
+- Push the dedicated milestone branch to origin.
+- Create a pull request targeting main, or update the
+  existing pull request.
+- Include the milestone summary, specification reference,
+  verification evidence and review report reference.
+- Report the pull request URL, branch and exact head SHA.
+- Do not merge before explicit architecture-owner approval.
 
-Only after explicit approval, merge using the agreed Git strategy, if authorised to do so. Check for integration conflicts; never silently resolve architectural conflicts. Verify the integrated result with `./mvnw clean verify` and relevant acceptance checks. Report the resulting commit and integration status. Do not delete the worktree or branch until integration is verified and cleanup is authorised. Do not start the next milestone automatically.
+Publication is a mandatory part of milestone delivery.
+No separate instruction or approval is required to push
+the milestone branch or create its pull request.
+
+If review identifies findings, correct them on the same
+branch, repeat relevant verification and automatically
+push the updated commits for another review.
+
+If remote publication is unavailable, report the blocker.
+Never merge into main as a workaround for publication.
+
+### 7. Integrate and close
+
+After explicit architecture-owner approval:
+
+- Confirm that approval applies to the current branch HEAD.
+- Check for integration conflicts.
+- Merge using the agreed Git strategy.
+- Verify the integrated result using the required component
+  and milestone acceptance checks.
+- Record milestone integration status.
+- Push the integrated main branch to origin.
+- Report the integration commit and verification results.
+
+Approval authorises the complete integration sequence.
+No additional instruction to merge or push is required.
+
+Do not force-push, silently resolve architectural conflicts,
+delete branches or worktrees without authorisation, or
+start the next milestone automatically.
 
 ## Required milestone specification
 
