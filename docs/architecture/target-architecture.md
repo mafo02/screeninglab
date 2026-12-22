@@ -41,6 +41,8 @@ flowchart LR
 
 The UI may call a repository or fabric directly for its management functions. The manager configures only its immediate dependencies: Screening Nodes, Control-set Repository, Payment Data Fabric and List Data Fabric. The repository depends on List Data Fabric; a node depends on the repository for preparation. The Synthetic Universe is a shared specification or immutable artifact, never a seventh runnable component.
 
+M2.3 implements the Control-set Repository as an independent Go process over the existing portable Control Set contracts. It owns logical validation, fingerprinting, publication, immutable local storage, reference inspection and retirement. Screening Nodes continue to own physical preparation and screening execution; their retrieval dependency is used only during preparation.
+
 | Component | Initial configured dependencies |
 |---|---|
 | Lab Operator UI | Lab Instance Manager, Control-set Repository, Payment Data Fabric, List Data Fabric |

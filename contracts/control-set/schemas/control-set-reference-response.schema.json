@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Exact Control Set reference response v1",
+  "type": "object",
+  "properties": {
+    "reference": { "$ref": "control-set-reference.schema.json" },
+    "state": { "$ref": "control-set-state.schema.json" }
+  },
+  "required": ["reference", "state"],
+  "additionalProperties": false
+}

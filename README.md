@@ -26,6 +26,8 @@ The language-independent benchmark protocol, published smoke/reference suites, p
 
 Shared M2 contracts are in [`contracts/`](contracts/README.md). They define the Screening API, Node Management API and portable Control Set, with language-neutral schemas and examples. They do not add services to the M1 reference application.
 
+M2.3 adds the Go Control Set Repository as a standalone control-plane service. Run `./control-set-repository/run.sh` to start it locally or `./control-set-repository/smoke.sh` to publish the M1 handcrafted Control Set and exercise the packaged Java Screening Node end to end. See [`control-set-repository/README.md`](control-set-repository/README.md) for configuration and API details.
+
 ## Start the laboratory
 
 From the repository root, start the line-oriented REPL:

@@ -1,0 +1,150 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: Control Set Repository Management API
+  version: '1.0.0'
+  description: Logical Control Set publication, inspection and retirement. Artifact retrieval remains defined by retrieval.openapi.yaml.
+servers:
+  - url: http://{repository}
+    variables:
+      repository:
+        default: localhost:8081
+paths:
+  /health:
+    get:
+      operationId: getRepositoryHealth
+      responses:
+        '200':
+          description: Repository process is accepting requests.
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { const: HEALTHY } }, required: [status], additionalProperties: false }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+  /v1/control-sets/publish:
+    post:
+      operationId: publishControlSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: ./schemas/publish-request.schema.json }
+      responses:
+        '200':
+          description: Identical publication already exists; current lifecycle state is returned.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/publish-response.schema.json }
+        '201':
+          description: Complete immutable Control Set was published.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/publish-response.schema.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '500': { $ref: '#/components/responses/InternalFailure' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/control-sets:
+    get:
+      operationId: listControlSets
+      description: Returns published and retired references in deterministic Java UTF-16 ID then version order.
+      responses:
+        '200':
+          description: Current repository contents.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/control-set-list.schema.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '500': { $ref: '#/components/responses/InternalFailure' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/control-sets/reference:
+    get:
+      operationId: getControlSetReference
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema: { $ref: ../screening/schemas/common.schema.json#/$defs/opaqueId }
+        - in: query
+          name: version
+          required: true
+          schema: { $ref: ../screening/schemas/common.schema.json#/$defs/version }
+      responses:
+        '200':
+          description: Exact immutable reference and lifecycle state.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/control-set-reference-response.schema.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '500': { $ref: '#/components/responses/InternalFailure' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/control-sets/retire:
+    post:
+      operationId: retireControlSet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: ./schemas/retire-request.schema.json }
+      responses:
+        '200':
+          description: Exact reference is retired or was already retired.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/control-set-reference-response.schema.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalFailure' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  responses:
+    BadRequest:
+      description: Malformed request or invalid wire representation.
+      content:
+        application/json:
+          schema: { $ref: ../screening/schemas/error.schema.json }
+    NotFound:
+      description: Exact Control Set identity and version were not found.
+      content:
+        application/json:
+          schema: { $ref: ../screening/schemas/error.schema.json }
+    Conflict:
+      description: Conflicting exact publication, invalid semantics, or unsupported capability.
+      content:
+        application/json:
+          schema: { $ref: ../screening/schemas/error.schema.json }
+    TooLarge:
+      description: Request or artifact exceeds a declared repository limit.
+      content:
+        application/json:
+          schema: { $ref: ../screening/schemas/error.schema.json }
+    UnsupportedMediaType:
+      description: Request Content-Type is not application/json.
+      content:
+        application/json:
+          schema: { $ref: ../screening/schemas/error.schema.json }
+    MethodNotAllowed:
+      description: HTTP method is not supported for this operation.
+      content:
+        application/json:
+          schema: { $ref: ../screening/schemas/error.schema.json }
+    InternalFailure:
+      description: Unexpected local repository failure.
+      content:
+        application/json:
+          schema: { $ref: ../screening/schemas/error.schema.json }
+    Unavailable:
+      description: Repository is temporarily unavailable.
+      content:
+        application/json:
+          schema: { $ref: ../screening/schemas/error.schema.json }

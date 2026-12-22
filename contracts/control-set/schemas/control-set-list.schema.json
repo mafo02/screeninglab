@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Control Set listing response v1",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": { "$ref": "publish-response.schema.json" }
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}
