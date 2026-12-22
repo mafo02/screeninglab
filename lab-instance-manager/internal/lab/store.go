@@ -49,10 +49,10 @@ func (s *runStore) save(run Run) error {
 	return atomicWrite(filepath.Join(s.root, "runs", run.RunID, "run.json"), data)
 }
 
-func appendCaseResult(run *Run, result CaseResult) {
+func appendCaseResult(run *Run, result CaseResult) bool {
 	run.FunctionalResult.Cases = append(run.FunctionalResult.Cases, result)
 	if runningResultFits(*run) {
-		return
+		return true
 	}
 	caseResult := &run.FunctionalResult.Cases[len(run.FunctionalResult.Cases)-1]
 	originalDiagnostic := caseResult.Diagnostic
@@ -71,6 +71,7 @@ func appendCaseResult(run *Run, result CaseResult) {
 			caseResult.Diagnostic = ""
 		}
 	}
+	return false
 }
 
 func runningResultFits(run Run) bool {
@@ -131,7 +132,7 @@ func (s *runStore) recoverRunning() error {
 		run.Phase = "FINALISING_RESULTS"
 		run.CompletedAt = &now
 		run.FailurePhase = "INTERRUPTED"
-		run.Diagnostic = "manager restarted while this Run was active; workload was not resumed"
+		run.Diagnostic = fmt.Sprintf("manager restarted during phase %s; workload was not resumed", interruptedPhase)
 		run.BenchmarkResult.TotalRun.Available = false
 		run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
 		switch {

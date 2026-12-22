@@ -1,0 +1,1260 @@
+{
+  "schemaVersion": "screeninglab-lab-run-result-v1",
+  "runId": "c3351ea9-558a-4462-b0f8-76f0b5cc887e",
+  "status": "SUCCEEDED",
+  "phase": "FINALISING_RESULTS",
+  "job": {
+    "id": "handcrafted",
+    "version": "1"
+  },
+  "jobDefinitionSha256": "0af18067e6f012c45fe722dbd932c0520a0c435819466252a9bcc529435b5a51",
+  "jobDefinition": {
+    "schemaVersion": "screeninglab-lab-job-v1",
+    "identity": {
+      "id": "handcrafted",
+      "version": "1"
+    },
+    "nodeId": "java-reference-01",
+    "controlSet": {
+      "id": "handcrafted-snapshot",
+      "version": "1",
+      "semanticFingerprint": "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b"
+    },
+    "fixture": {
+      "id": "handcrafted",
+      "manifestSha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec"
+    },
+    "workload": {
+      "type": "sequential",
+      "passes": 1
+    },
+    "measurementProfile": {
+      "id": "api-conformance",
+      "version": "1"
+    },
+    "verification": {
+      "mode": "full-outcome"
+    }
+  },
+  "startedAt": "2026-12-22T15:02:47.903722Z",
+  "completedAt": "2026-12-22T15:02:48.081143Z",
+  "resolvedInputs": {
+    "controlSet": {
+      "id": "handcrafted-snapshot",
+      "version": "1",
+      "semanticFingerprint": "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b",
+      "manifestSha256": "03bf5e2c7fa0b702e0f182d7a20b16efbf656903a97648d7d392cd4ebb6d1287"
+    },
+    "fixture": {
+      "id": "handcrafted",
+      "manifestSha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+      "datasetSha256": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+      "policySha256": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+      "casesSha256": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17",
+      "caseCount": 10
+    },
+    "node": {
+      "nodeId": "java-reference-01",
+      "implementation": {
+        "name": "reference-screening-engine",
+        "version": "1"
+      },
+      "supportedApiVersions": {
+        "screening": [
+          "1"
+        ],
+        "nodeManagement": [
+          "1"
+        ]
+      },
+      "supportedArtifactVersions": [
+        "1"
+      ],
+      "capabilities": {
+        "semantic": [
+          {
+            "id": "EXACT_NAME",
+            "version": "1"
+          },
+          {
+            "id": "IDENTITY",
+            "version": "1"
+          },
+          {
+            "id": "NFC_LOWER_ROOT",
+            "version": "1"
+          }
+        ],
+        "operational": []
+      },
+      "implementationCharacteristics": [
+        {
+          "id": "exhaustive-reference",
+          "version": "1"
+        }
+      ],
+      "health": "HEALTHY",
+      "ready": false,
+      "preparedControlSetCount": 0,
+      "limits": {
+        "maxPreparedControlSets": 1,
+        "maxRequestBytes": 1048576,
+        "maxSubjectsPerRequest": 256
+      }
+    },
+    "workload": {
+      "type": "sequential",
+      "passes": 1
+    },
+    "measurementProfile": {
+      "id": "api-conformance",
+      "version": "1"
+    }
+  },
+  "functionalResult": {
+    "plannedCases": 10,
+    "attemptedCases": 10,
+    "receivedValidDomainOutcomes": 10,
+    "verifiedCases": 10,
+    "matchingCases": 9,
+    "mismatchingCases": 1,
+    "unexecutedCases": 0,
+    "outcomeStatusCounts": {
+      "COMPLETED": 5,
+      "INCOMPLETE": 3,
+      "REJECTED": 2
+    },
+    "outcomeDecisionCounts": {
+      "MATCH": 4,
+      "NO_FINDING": 1,
+      "UNDETERMINED": 5
+    },
+    "cases": [
+      {
+        "ordinal": 0,
+        "requestId": "fixture-request-0",
+        "state": "MISMATCHED",
+        "expectedOutcome": {
+          "status": "COMPLETED",
+          "decision": "MATCH",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-0",
+            "evaluatedAt": "2026-01-01T00:00:00Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "handcrafted-oracle",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-0",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-a",
+                "recordId": "record-a"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-0",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            },
+            {
+              "subjectId": "subject-0",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-b",
+                "recordId": "record-b"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-0",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "actualOutcome": {
+          "status": "COMPLETED",
+          "decision": "MATCH",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-0",
+            "evaluatedAt": "2026-01-01T00:00:00Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "reference-screening-engine",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-0",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-a",
+                "recordId": "record-a"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-0",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            },
+            {
+              "subjectId": "subject-0",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-b",
+                "recordId": "record-b"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-0",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "expectedEngine": "handcrafted-oracle:1",
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 1,
+        "requestId": "fixture-request-1",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "COMPLETED",
+          "decision": "MATCH",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-1",
+            "evaluatedAt": "2026-01-01T00:00:01Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "handcrafted-oracle",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-1",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-a",
+                "recordId": "record-a"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "Alpha Alias",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-1",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "Alpha Alias",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "alias"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "actualOutcome": {
+          "status": "COMPLETED",
+          "decision": "MATCH",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-1",
+            "evaluatedAt": "2026-01-01T00:00:01Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "reference-screening-engine",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-1",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-a",
+                "recordId": "record-a"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "Alpha Alias",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-1",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "Alpha Alias",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "alias"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "expectedEngine": "handcrafted-oracle:1",
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 2,
+        "requestId": "fixture-request-2",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "COMPLETED",
+          "decision": "MATCH",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-2",
+            "evaluatedAt": "2026-01-01T00:00:02Z",
+            "policy": {
+              "id": "fixture-unicode",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "handcrafted-oracle",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-2",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-b",
+                "recordId": "record-b"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "E\u0301LODIE",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-2",
+                      "attributeReference": "decomposed"
+                    }
+                  },
+                  "listedName": {
+                    "value": "\u00c9lodie",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "unicode"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "actualOutcome": {
+          "status": "COMPLETED",
+          "decision": "MATCH",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-2",
+            "evaluatedAt": "2026-01-01T00:00:02Z",
+            "policy": {
+              "id": "fixture-unicode",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "reference-screening-engine",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-2",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-b",
+                "recordId": "record-b"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "E\u0301LODIE",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-2",
+                      "attributeReference": "decomposed"
+                    }
+                  },
+                  "listedName": {
+                    "value": "\u00c9lodie",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "unicode"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "expectedEngine": "handcrafted-oracle:1",
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 3,
+        "requestId": "fixture-request-3",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "COMPLETED",
+          "decision": "NO_FINDING",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-3",
+            "evaluatedAt": "2026-01-01T00:00:03Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "handcrafted-oracle",
+              "version": "1"
+            }
+          },
+          "findings": []
+        },
+        "actualOutcome": {
+          "status": "COMPLETED",
+          "decision": "NO_FINDING",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-3",
+            "evaluatedAt": "2026-01-01T00:00:03Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "reference-screening-engine",
+              "version": "1"
+            }
+          },
+          "findings": []
+        },
+        "expectedEngine": "handcrafted-oracle:1",
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 4,
+        "requestId": "fixture-request-4",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "COMPLETED",
+          "decision": "MATCH",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-4",
+            "evaluatedAt": "2026-01-01T00:00:04Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "handcrafted-oracle",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-4",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-a",
+                "recordId": "record-a"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-4",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                },
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-4",
+                      "attributeReference": "name-1"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            },
+            {
+              "subjectId": "subject-4",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-b",
+                "recordId": "record-b"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-4",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                },
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-4",
+                      "attributeReference": "name-1"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "actualOutcome": {
+          "status": "COMPLETED",
+          "decision": "MATCH",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-4",
+            "evaluatedAt": "2026-01-01T00:00:04Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "reference-screening-engine",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-4",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-a",
+                "recordId": "record-a"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-4",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                },
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-4",
+                      "attributeReference": "name-1"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            },
+            {
+              "subjectId": "subject-4",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-b",
+                "recordId": "record-b"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-4",
+                      "attributeReference": "name-0"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                },
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-4",
+                      "attributeReference": "name-1"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "expectedEngine": "handcrafted-oracle:1",
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 5,
+        "requestId": "fixture-request-5",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "INCOMPLETE",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-5",
+            "evaluatedAt": "2026-01-01T00:00:05Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "handcrafted-oracle",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-5",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-a",
+                "recordId": "record-a"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-5",
+                      "attributeReference": "creditor"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            },
+            {
+              "subjectId": "subject-5",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-b",
+                "recordId": "record-b"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-5",
+                      "attributeReference": "creditor"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "actualOutcome": {
+          "status": "INCOMPLETE",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-5",
+            "evaluatedAt": "2026-01-01T00:00:05Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "reference-screening-engine",
+              "version": "1"
+            }
+          },
+          "findings": [
+            {
+              "subjectId": "subject-5",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-a",
+                "recordId": "record-a"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-5",
+                      "attributeReference": "creditor"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-a",
+                      "recordReference": "record-a",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            },
+            {
+              "subjectId": "subject-5",
+              "sourceIdentity": {
+                "authority": "test-authority",
+                "source": "source-b",
+                "recordId": "record-b"
+              },
+              "evidence": [
+                {
+                  "subjectName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "fixture-request",
+                      "recordReference": "fixture-request-5",
+                      "attributeReference": "creditor"
+                    }
+                  },
+                  "listedName": {
+                    "value": "ALPHA",
+                    "provenance": {
+                      "source": "source-b",
+                      "recordReference": "record-b",
+                      "attributeReference": "primary"
+                    }
+                  },
+                  "strategy": {
+                    "id": "EXACT_NAME",
+                    "version": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "expectedEngine": "handcrafted-oracle:1",
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 6,
+        "requestId": "fixture-request-6",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "INCOMPLETE",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-6",
+            "evaluatedAt": "2026-01-01T00:00:06Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "handcrafted-oracle",
+              "version": "1"
+            }
+          },
+          "findings": []
+        },
+        "actualOutcome": {
+          "status": "INCOMPLETE",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-6",
+            "evaluatedAt": "2026-01-01T00:00:06Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "reference-screening-engine",
+              "version": "1"
+            }
+          },
+          "findings": []
+        },
+        "expectedEngine": "handcrafted-oracle:1",
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 7,
+        "requestId": "fixture-request-7",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "INCOMPLETE",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-7",
+            "evaluatedAt": "2026-01-01T00:00:07Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "handcrafted-oracle",
+              "version": "1"
+            }
+          },
+          "findings": []
+        },
+        "actualOutcome": {
+          "status": "INCOMPLETE",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "evaluation",
+            "requestId": "fixture-request-7",
+            "evaluatedAt": "2026-01-01T00:00:07Z",
+            "policy": {
+              "id": "fixture-identity",
+              "version": "1"
+            },
+            "snapshot": {
+              "id": "handcrafted-snapshot",
+              "version": "1"
+            },
+            "engine": {
+              "name": "reference-screening-engine",
+              "version": "1"
+            }
+          },
+          "findings": []
+        },
+        "expectedEngine": "handcrafted-oracle:1",
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 8,
+        "requestId": "fixture-request-8",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "REJECTED",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "unavailable",
+            "reason": "unknown policy"
+          },
+          "findings": []
+        },
+        "actualOutcome": {
+          "status": "REJECTED",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "unavailable",
+            "reason": "unknown policy reference unknown-policy:9 for request fixture-request-8 evaluated at 2026-01-01T00:00:08Z against snapshot handcrafted-snapshot:1 and engine reference-screening-engine:1"
+          },
+          "findings": []
+        },
+        "actualEngine": "reference-screening-engine:1"
+      },
+      {
+        "ordinal": 9,
+        "requestId": "fixture-request-9",
+        "state": "MATCHED",
+        "expectedOutcome": {
+          "status": "REJECTED",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "unavailable",
+            "reason": "duplicate subject identifiers"
+          },
+          "findings": []
+        },
+        "actualOutcome": {
+          "status": "REJECTED",
+          "decision": "UNDETERMINED",
+          "attribution": {
+            "kind": "unavailable",
+            "reason": "duplicate subject identifiers make attribution ambiguous for request fixture-request-9 evaluated at 2026-01-01T00:00:09Z with policy reference fixture-identity:1 against snapshot handcrafted-snapshot:1 and engine reference-screening-engine:1"
+          },
+          "findings": []
+        },
+        "actualEngine": "reference-screening-engine:1"
+      }
+    ]
+  },
+  "benchmarkResult": {
+    "measurementBoundary": "manager-http-round-trip",
+    "measurementProfile": {
+      "id": "api-conformance",
+      "version": "1"
+    },
+    "collectionMethod": "monotonic manager timing around HTTP request and complete response-body read",
+    "units": "nanoseconds",
+    "resolutionAndValidation": {
+      "available": true,
+      "durationNs": 22411209
+    },
+    "preparation": {
+      "available": true,
+      "durationNs": 112308542
+    },
+    "workloadElapsed": {
+      "available": true,
+      "durationNs": 15991083
+    },
+    "perRequestRoundTripNs": [
+      5634083,
+      1038292,
+      1235084,
+      831000,
+      934875,
+      920791,
+      754041,
+      1114625,
+      1770500,
+      1102458
+    ],
+    "minimumRoundTrip": {
+      "available": true,
+      "durationNs": 754041
+    },
+    "maximumRoundTrip": {
+      "available": true,
+      "durationNs": 5634083
+    },
+    "meanRoundTrip": {
+      "available": true,
+      "durationNs": 1533574
+    },
+    "observedResponseRatePerSecond": 625.3485145440118,
+    "release": {
+      "available": true,
+      "durationNs": 1519292
+    },
+    "totalRun": {
+      "available": true,
+      "durationNs": 169261459
+    }
+  },
+  "technicalPerformanceMetrics": {
+    "status": "NOT_COLLECTED"
+  },
+  "preparationDisposition": "ACQUIRED",
+  "cleanupDisposition": "RELEASED"
+}

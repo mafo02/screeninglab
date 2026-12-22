@@ -38,7 +38,7 @@
         "required": ["completedAt", "resolvedInputs", "cleanupDisposition"],
         "properties": {
           "cleanupDisposition": {"enum": ["RELEASED", "NOT_RELEASED_REUSED_PREPARATION"]},
-          "functionalResult": {"properties": {"plannedCases": {"minimum": 1}, "attemptedCases": {"minimum": 1}, "verifiedCases": {"minimum": 1}, "matchingCases": {"minimum": 1}, "mismatchingCases": {"const": 0}, "unexecutedCases": {"const": 0}, "cases": {"minItems": 1}}}
+          "functionalResult": {"properties": {"plannedCases": {"minimum": 1}, "attemptedCases": {"minimum": 1}, "verifiedCases": {"minimum": 1}, "matchingCases": {"minimum": 1}, "mismatchingCases": {"const": 0}, "unexecutedCases": {"const": 0}, "cases": {"minItems": 1, "items": {"type": "object", "required": ["state", "expectedOutcome", "actualOutcome"], "properties": {"state": {"const": "MATCHED"}}}}}}
         }
       }
     },
@@ -69,7 +69,7 @@
       "properties": {
         "ordinal": {"type": "integer", "minimum": 0}, "requestId": {"type": "string", "minLength": 1},
         "state": {"enum": ["UNEXECUTED", "MATCHED", "MISMATCHED", "INVALID_OUTCOME", "INVALID_ATTRIBUTION", "TRANSPORT_OR_PROTOCOL_FAILURE", "NOT_SENT_RESOURCE_LIMIT", "MATCHED_EVIDENCE_OMITTED", "MISMATCHED_EVIDENCE_OMITTED", "INVALID_OUTCOME_EVIDENCE_OMITTED", "INVALID_ATTRIBUTION_EVIDENCE_OMITTED", "TRANSPORT_OR_PROTOCOL_FAILURE_EVIDENCE_OMITTED", "NOT_SENT_RESOURCE_LIMIT_EVIDENCE_OMITTED"]},
-        "expectedOutcome": {"$ref": "../../screening/schemas/screening-outcome.schema.json"}, "actualOutcome": {},
+        "expectedOutcome": {"$ref": "../../screening/schemas/screening-outcome.schema.json"}, "actualOutcome": {"$ref": "../../screening/schemas/screening-outcome.schema.json"},
         "expectedEngine": {"type": "string", "minLength": 1}, "actualEngine": {"type": "string", "minLength": 1}, "diagnostic": {"type": "string"}
       },
       "allOf": [{"if": {"properties": {"state": {"enum": ["MATCHED", "MISMATCHED"]}}, "required": ["state"]}, "then": {"required": ["expectedOutcome", "actualOutcome"]}}]

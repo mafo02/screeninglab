@@ -288,6 +288,13 @@ func validateFixtureOutcomes(fixture Fixture) error {
 func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference ControlSetReference, descriptor NodeDescriptor, run *Run,
 	setFailure func(string, error)) {
 	workloadStarted := time.Now()
+	recordCase := func(result CaseResult) bool {
+		if !appendCaseResult(run, result) {
+			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("case %d: aggregate Run Result evidence budget exhausted", result.Ordinal))
+			return false
+		}
+		return true
+	}
 	persistCase := func() bool {
 		if err := m.store.save(*run); err != nil {
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("persist case result: %w", err))
@@ -314,7 +321,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		if err != nil || len(envelope) > requestLimit || requestSubjectCount(item.Request) > descriptor.Limits.MaxSubjectsPerRequest {
 			caseResult.State = "NOT_SENT_RESOURCE_LIMIT"
 			caseResult.Diagnostic = "canonical Screening Request exceeds the configured node or manager request limits"
-			appendCaseResult(run, caseResult)
+			recordCase(caseResult)
 			setFailure("SCREENING_AND_VERIFYING", errors.New(caseResult.Diagnostic))
 			_ = persistCase()
 			break
@@ -328,7 +335,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		if err != nil {
 			caseResult.State = "TRANSPORT_OR_PROTOCOL_FAILURE"
 			caseResult.Diagnostic = limitText(err.Error(), 2048)
-			appendCaseResult(run, caseResult)
+			recordCase(caseResult)
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("case %d: %w", item.Ordinal, err))
 			_ = persistCase()
 			break
@@ -337,7 +344,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		if response.ControlSet != reference || response.Implementation.NodeID != descriptor.NodeID || response.Implementation.Engine.Name != descriptor.Implementation.Name || response.Implementation.Engine.Version != descriptor.Implementation.Version {
 			caseResult.State = "INVALID_ATTRIBUTION"
 			caseResult.Diagnostic = "response Control Set or implementation attribution does not match the inspected descriptor"
-			appendCaseResult(run, caseResult)
+			recordCase(caseResult)
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("case %d: %s", item.Ordinal, caseResult.Diagnostic))
 			_ = persistCase()
 			break
@@ -348,7 +355,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		if compareErr != nil {
 			caseResult.State = "INVALID_OUTCOME"
 			caseResult.Diagnostic = limitText(compareErr.Error(), 2048)
-			appendCaseResult(run, caseResult)
+			recordCase(caseResult)
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("case %d: %w", item.Ordinal, compareErr))
 			_ = persistCase()
 			break
@@ -369,8 +376,11 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 			caseResult.Diagnostic = limitText(comparison.diagnostic, 2048)
 			run.FunctionalResult.MismatchingCases++
 		}
-		appendCaseResult(run, caseResult)
+		evidenceRetained := recordCase(caseResult)
 		if !persistCase() {
+			break
+		}
+		if !evidenceRetained {
 			break
 		}
 	}

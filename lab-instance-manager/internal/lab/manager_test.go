@@ -34,6 +34,7 @@ type fakeServices struct {
 	failScreen          bool
 	badScreen           bool
 	malformedOutcome    bool
+	largeOutcomeBytes   int
 	miscompareOrdinal   int
 	blockScreen         chan struct{}
 	screenStarted       chan struct{}
@@ -211,6 +212,12 @@ func newTestManager(t *testing.T, options func(*fakeServices)) (*Manager, *fakeS
 			}
 			if fake.malformedOutcome {
 				outcome["status"] = "FAILED"
+			}
+			if fake.largeOutcomeBytes > 0 {
+				findings := outcome["findings"].([]any)
+				finding := findings[0].(map[string]any)
+				sourceIdentity := finding["sourceIdentity"].(map[string]any)
+				sourceIdentity["recordId"] = strings.Repeat("x", fake.largeOutcomeBytes)
 			}
 			if attribution, ok := outcome["attribution"].(map[string]any); ok && attribution["kind"] == "evaluation" {
 				attribution["engine"] = map[string]any{"name": "reference-screening-engine", "version": "1"}
@@ -392,6 +399,49 @@ func TestRunResultEvidenceBudgetRetainsEarlierCasesAndTerminalRecord(t *testing.
 	}
 }
 
+func TestManagerFailsAndCleansUpWhenEvidenceBudgetIsExhausted(t *testing.T) {
+	cases := []struct {
+		name         string
+		outcomeBytes int
+		wantRequests int
+	}{
+		{"individual outcome", 15 << 20, 1},
+		{"cumulative outcomes", 5 << 20, 3},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			manager, fake, _ := newTestManager(t, func(fake *fakeServices) { fake.largeOutcomeBytes = test.outcomeBytes })
+			run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
+			if err != nil {
+				t.Fatalf("Submit returned API error instead of a terminal failed Run: %v", err)
+			}
+			functional := run.FunctionalResult
+			if run.Status != "FAILED" || !strings.Contains(run.Diagnostic, "evidence budget exhausted") || len(fake.requests) != test.wantRequests || fake.releaseCount != 1 || run.CleanupDisposition != "RELEASED" {
+				t.Fatalf("evidence exhaustion did not stop the workload and release owned preparation: status=%s diagnostic=%q requests=%d release=%d cleanup=%s", run.Status, run.Diagnostic, len(fake.requests), fake.releaseCount, run.CleanupDisposition)
+			}
+			if functional.AttemptedCases != test.wantRequests || functional.ReceivedValidOutcomes != test.wantRequests || functional.VerifiedCases != test.wantRequests || functional.MismatchingCases != test.wantRequests || functional.UnexecutedCases != 10-test.wantRequests {
+				t.Fatalf("evidence exhaustion counters are not truthful: %+v", functional)
+			}
+			if len(functional.Cases) != test.wantRequests || functional.Cases[len(functional.Cases)-1].ActualOutcome != nil || !strings.HasSuffix(functional.Cases[len(functional.Cases)-1].State, "_EVIDENCE_OMITTED") {
+				t.Fatalf("exhausted case was not marked as omitted: %+v", functional.Cases)
+			}
+			for index := 0; index < len(functional.Cases)-1; index++ {
+				if functional.Cases[index].ActualOutcome == nil {
+					t.Fatalf("earlier case %d evidence was not retained", index)
+				}
+			}
+			persisted, err := manager.GetRun(run.RunID)
+			if err != nil || persisted.Status != "FAILED" || !strings.Contains(persisted.Diagnostic, "evidence budget exhausted") {
+				t.Fatalf("bounded terminal Run was not persisted: status=%s diagnostic=%q err=%v", persisted.Status, persisted.Diagnostic, err)
+			}
+			resultBytes, err := os.ReadFile(filepath.Join(manager.config.ResultDirectory, "runs", run.RunID, "run.json"))
+			if err != nil || len(resultBytes) > ResultBodyLimit {
+				t.Fatalf("terminal Run exceeds persistence bound: bytes=%d err=%v", len(resultBytes), err)
+			}
+		})
+	}
+}
+
 func TestRunVerifiesAllCasesInOrderAndKeepsEngineAttributionSeparate(t *testing.T) {
 	manager, fake, _ := newTestManager(t, nil)
 	run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
@@ -566,7 +616,7 @@ func TestRunStoreRecoveryMarksInterruptedRunsFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recovered.Status != "FAILED" || recovered.FailurePhase != "INTERRUPTED" || !strings.Contains(recovered.Diagnostic, "not resumed") || recovered.FunctionalResult.UnexecutedCases != 7 || recovered.CleanupDisposition != "RELEASE_REQUIRED_OPERATOR_ACTION_REQUIRED" {
+	if recovered.Status != "FAILED" || recovered.FailurePhase != "INTERRUPTED" || !strings.Contains(recovered.Diagnostic, "SCREENING_AND_VERIFYING") || !strings.Contains(recovered.Diagnostic, "not resumed") || recovered.FunctionalResult.UnexecutedCases != 7 || recovered.CleanupDisposition != "RELEASE_REQUIRED_OPERATOR_ACTION_REQUIRED" {
 		t.Fatalf("recovered Run=%+v", recovered)
 	}
 }
@@ -591,7 +641,7 @@ func TestInterruptedPreparationRecoveryRequiresOperatorInspectionWithoutNodeCall
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recovered.PreparationDisposition != "OWNERSHIP_UNCERTAIN" || recovered.CleanupDisposition != "OWNERSHIP_UNCERTAIN_OPERATOR_ACTION_REQUIRED" || recovered.FunctionalResult.UnexecutedCases != 10 {
+	if recovered.PreparationDisposition != "OWNERSHIP_UNCERTAIN" || recovered.CleanupDisposition != "OWNERSHIP_UNCERTAIN_OPERATOR_ACTION_REQUIRED" || recovered.FunctionalResult.UnexecutedCases != 10 || !strings.Contains(recovered.Diagnostic, "PREPARING_CONTROL_SET") {
 		t.Fatalf("interrupted preparation recovery did not preserve ambiguity: %+v", recovered)
 	}
 }
