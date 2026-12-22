@@ -90,6 +90,7 @@ def main():
     screening = CONTRACTS / "screening"
     control = CONTRACTS / "control-set"
     node = CONTRACTS / "node-management"
+    lab = CONTRACTS / "lab-management"
     error_schema = screening / "schemas/error.schema.json"
     validate(screening / "schemas/screening-envelope.schema.json", screening / "examples/positive-request.json")
     for name in ("negative", "incomplete", "empty-subjects", "domain-rejection"):
@@ -139,6 +140,14 @@ def main():
         validate(node / f"schemas/{operation}-result.schema.json", node / f"examples/{operation}-response.json")
     for name in ("artifact-integrity-error", "unsupported-capability-error", "unprepared-control-set-error"):
         validate(error_schema, node / f"examples/{name}.json")
+
+    validate(lab / "schemas/submit-run.schema.json", lab / "examples/submit-run.json")
+    validate(lab / "schemas/jobs.schema.json", lab / "examples/jobs.json")
+    validate(lab / "schemas/error.schema.json", lab / "examples/error.json")
+    validate(lab / "schemas/run-result.schema.json", lab / "examples/succeeded-run.json")
+    validate(lab / "schemas/run-result.schema.json", lab / "examples/failed-run.json")
+    must_reject(lab / "schemas/submit-run.schema.json", lab / "examples/malformed-submit-run.json")
+    must_reject(lab / "schemas/error.schema.json", lab / "examples/malformed-error.json")
 
     validate(control / "schemas/publish-request.schema.json", control / "examples/publish-request.json")
     validate(control / "schemas/publish-response.schema.json", control / "examples/publish-response.json")

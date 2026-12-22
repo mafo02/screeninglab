@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "error.schema.json",
+  "title": "Lab Management API error",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["code", "message"],
+  "properties": {
+    "code": {"type": "string", "enum": ["endpoint_not_found", "internal_service_error", "invalid_wire_representation", "job_not_found", "run_not_found", "run_in_progress", "run_persistence_failed", "request_too_large", "unsupported_content_type"]},
+    "message": {"type": "string", "minLength": 1}
+  }
+}

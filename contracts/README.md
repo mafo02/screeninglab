@@ -7,6 +7,7 @@ These contracts are language-independent descriptions of logical HTTP/JSON opera
 | `screening/` | Screening Node / Lab Instance Manager | Screening API v1 and M1-compatible request/outcome values |
 | `node-management/` | Screening Node / Lab Instance Manager | Node Management API v1 |
 | `control-set/` | Control-set Repository / Screening Node | Immutable Control Set v1, management lifecycle and exact-byte retrieval |
+| `lab-management/` | Lab Instance Manager / Lab Operator CLI | Declarative Job listing, Run submission and retained Lab Run Results |
 | `benchmark/` | Benchmark implementations | Existing M1 benchmark protocol under `specifications/`; no duplicate is defined here |
 
 Wire schemas validate shape, types and local field constraints. They cannot establish all domain semantics. Each contract README records cross-field rules such as identity uniqueness, reference resolution, counts, capability compatibility and immutable artifact hashes. Consumers must apply those checks before use.
@@ -21,6 +22,6 @@ python3 -m venv /tmp/screeninglab-contract-validator
 PYTHON=/tmp/screeninglab-contract-validator/bin/python ./tools/validate-contracts.sh
 ```
 
-The validator checks OpenAPI documents and local references, checks all schemas, validates applicable positive examples, confirms that the malformed request is rejected, and checks example artifact hashes/counts/fingerprint references. It performs no network access at validation time.
+The validator checks OpenAPI documents and local references, checks all schemas, validates positive and negative Lab Management API examples, confirms malformed requests are rejected, and checks Control Set artifact hashes/counts/fingerprint references. It performs no network access at validation time.
 
 IDs and versions are opaque strings. A schema version identifies wire shape; a semantic capability or policy version identifies behavior. Exact artifact bytes are protected by SHA-256. A transport binding does not change semantic meaning.

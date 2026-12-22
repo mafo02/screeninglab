@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jobs.schema.json",
+  "title": "Configured Lab Jobs",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/job"}
+    }
+  },
+  "$defs": {
+    "job": {
+      "type": "object",
+      "required": ["schemaVersion", "identity", "nodeId", "controlSet", "fixture", "workload", "measurementProfile", "verification"],
+      "properties": {
+        "schemaVersion": {"const": "screeninglab-lab-job-v1"},
+        "identity": {"$ref": "#/$defs/jobIdentity"},
+        "nodeId": {"type": "string", "minLength": 1},
+        "controlSet": {"type": "object", "required": ["id", "version", "semanticFingerprint"], "properties": {"id": {"type": "string"}, "version": {"type": "string"}, "semanticFingerprint": {"$ref": "#/$defs/sha256"}}},
+        "fixture": {"type": "object", "required": ["id", "manifestSha256"], "properties": {"id": {"type": "string"}, "manifestSha256": {"$ref": "#/$defs/sha256"}}},
+        "workload": {"type": "object", "required": ["type", "passes"], "properties": {"type": {"const": "sequential"}, "passes": {"const": 1}}},
+        "measurementProfile": {"$ref": "#/$defs/jobIdentity"},
+        "verification": {"type": "object", "required": ["mode"], "properties": {"mode": {"const": "full-outcome"}}}
+      }
+    },
+    "jobIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {"id": {"type": "string"}, "version": {"type": "string"}}
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

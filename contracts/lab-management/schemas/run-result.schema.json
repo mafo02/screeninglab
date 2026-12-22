@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "run-result.schema.json",
+  "title": "Lab Run Result v1",
+  "type": "object",
+  "required": ["schemaVersion", "runId", "status", "phase", "job", "jobDefinitionSha256", "jobDefinition", "startedAt", "functionalResult", "benchmarkResult", "technicalPerformanceMetrics"],
+  "properties": {
+    "schemaVersion": {"const": "screeninglab-lab-run-result-v1"},
+    "runId": {"type": "string", "format": "uuid"},
+    "status": {"enum": ["RUNNING", "SUCCEEDED", "FAILED"]},
+    "phase": {"type": "string"},
+    "job": {"$ref": "#/$defs/identity"},
+    "jobDefinitionSha256": {"$ref": "#/$defs/sha256"},
+    "jobDefinition": {"type": "object"},
+    "startedAt": {"type": "string", "format": "date-time"},
+    "completedAt": {"type": ["string", "null"], "format": "date-time"},
+    "resolvedInputs": {"type": "object"},
+    "functionalResult": {"type": "object", "required": ["plannedCases", "attemptedCases", "receivedValidDomainOutcomes", "verifiedCases", "matchingCases", "mismatchingCases", "unexecutedCases", "outcomeStatusCounts", "outcomeDecisionCounts", "cases"], "properties": {
+      "plannedCases": {"type": "integer", "minimum": 0}, "attemptedCases": {"type": "integer", "minimum": 0}, "receivedValidDomainOutcomes": {"type": "integer", "minimum": 0}, "verifiedCases": {"type": "integer", "minimum": 0}, "matchingCases": {"type": "integer", "minimum": 0}, "mismatchingCases": {"type": "integer", "minimum": 0}, "unexecutedCases": {"type": "integer", "minimum": 0}, "outcomeStatusCounts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}, "outcomeDecisionCounts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}, "cases": {"type": "array", "items": {"type": "object", "required": ["ordinal", "requestId", "state", "expectedOutcome"], "properties": {"ordinal": {"type": "integer", "minimum": 0}, "requestId": {"type": "string"}, "state": {"type": "string"}, "expectedOutcome": {"type": "object"}, "actualOutcome": {"type": "object"}, "diagnostic": {"type": "string"}}}}
+    }},
+    "benchmarkResult": {"type": "object", "required": ["measurementBoundary", "measurementProfile", "collectionMethod", "units", "resolutionAndValidation", "preparation", "workloadElapsed", "perRequestRoundTripNs", "minimumRoundTrip", "maximumRoundTrip", "meanRoundTrip", "release", "totalRun"], "properties": {"measurementBoundary": {"type": "string"}, "measurementProfile": {"$ref": "#/$defs/identity"}, "collectionMethod": {"type": "string"}, "units": {"const": "nanoseconds"}, "resolutionAndValidation": {"$ref": "#/$defs/measurement"}, "preparation": {"$ref": "#/$defs/measurement"}, "workloadElapsed": {"$ref": "#/$defs/measurement"}, "perRequestRoundTripNs": {"type": "array", "items": {"type": "integer", "minimum": 0}}, "minimumRoundTrip": {"$ref": "#/$defs/measurement"}, "maximumRoundTrip": {"$ref": "#/$defs/measurement"}, "meanRoundTrip": {"$ref": "#/$defs/measurement"}, "observedResponseRatePerSecond": {"type": "number", "minimum": 0}, "release": {"$ref": "#/$defs/measurement"}, "totalRun": {"$ref": "#/$defs/measurement"}}},
+    "technicalPerformanceMetrics": {"type": "object", "additionalProperties": false, "required": ["status"], "properties": {"status": {"const": "NOT_COLLECTED"}}},
+    "preparationDisposition": {"type": "string"}, "cleanupDisposition": {"type": "string"}, "failurePhase": {"type": "string"}, "diagnostic": {"type": "string"}
+  },
+  "$defs": {
+    "identity": {"type": "object", "additionalProperties": false, "required": ["id", "version"], "properties": {"id": {"type": "string"}, "version": {"type": "string"}}},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "measurement": {"type": "object", "additionalProperties": false, "required": ["available"], "properties": {"available": {"type": "boolean"}, "durationNs": {"type": "integer", "minimum": 0}}}
+  }
+}
