@@ -16,24 +16,28 @@ import (
 )
 
 type fakeServices struct {
-	repo              *httptest.Server
-	node              *httptest.Server
-	mu                sync.Mutex
-	requests          []string
-	prepareCount      int
-	releaseCount      int
-	prepared          []preparedItem
-	state             string
-	wrongNode         bool
-	wrongCapability   bool
-	failPrepare       bool
-	failRelease       bool
-	failScreen        bool
-	badScreen         bool
-	miscompareOrdinal int
-	blockScreen       chan struct{}
-	screenStarted     chan struct{}
-	blockOnce         sync.Once
+	repo                *httptest.Server
+	node                *httptest.Server
+	mu                  sync.Mutex
+	requests            []string
+	repoReferenceCount  int
+	prepareCount        int
+	releaseCount        int
+	prepared            []preparedItem
+	state               string
+	wrongNode           bool
+	wrongCapability     bool
+	failPrepare         bool
+	prepareAlreadyReady bool
+	prepareMissingReady bool
+	failRelease         bool
+	failScreen          bool
+	badScreen           bool
+	malformedOutcome    bool
+	miscompareOrdinal   int
+	blockScreen         chan struct{}
+	screenStarted       chan struct{}
+	blockOnce           sync.Once
 }
 
 func newTestManager(t *testing.T, options func(*fakeServices)) (*Manager, *fakeServices, string) {
@@ -76,6 +80,7 @@ func newTestManager(t *testing.T, options func(*fakeServices)) (*Manager, *fakeS
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/control-sets/reference":
+			fake.repoReferenceCount++
 			if fake.state != state {
 				state = fake.state
 			}
@@ -137,7 +142,11 @@ func newTestManager(t *testing.T, options func(*fakeServices)) (*Manager, *fakeS
 				http.Error(w, "bad", 400)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"controlSet": body.ControlSet, "state": "READY", "alreadyReady": false})
+			response := map[string]any{"controlSet": body.ControlSet, "state": "READY", "alreadyReady": fake.prepareAlreadyReady}
+			if fake.prepareMissingReady {
+				delete(response, "alreadyReady")
+			}
+			_ = json.NewEncoder(w).Encode(response)
 		case "/v1/prepared-control-sets/release":
 			fake.mu.Lock()
 			fake.releaseCount++
@@ -198,7 +207,10 @@ func newTestManager(t *testing.T, options func(*fakeServices)) (*Manager, *fakeS
 			var outcome map[string]any
 			_ = json.Unmarshal(fixtureCase.ExpectedOutcome, &outcome)
 			if fake.miscompareOrdinal >= 0 && request.ID == requestID(fixtureCases[fake.miscompareOrdinal].Request) {
-				outcome["decision"] = "NO_FINDING"
+				outcome["decision"] = "POTENTIAL_MATCH"
+			}
+			if fake.malformedOutcome {
+				outcome["status"] = "FAILED"
 			}
 			if attribution, ok := outcome["attribution"].(map[string]any); ok && attribution["kind"] == "evaluation" {
 				attribution["engine"] = map[string]any{"name": "reference-screening-engine", "version": "1"}
@@ -259,10 +271,124 @@ func TestLoadJobsAndFixtureIntegrity(t *testing.T) {
 	if len(fixture.Cases) != 10 || fixture.Cases[0].Ordinal != 0 || fixture.Cases[9].Ordinal != 9 {
 		t.Fatalf("fixture cases invalid: %+v", fixture.Manifest)
 	}
+	casesBytes, err := os.ReadFile(filepath.Join(root, "docs", "conformance", "handcrafted", "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeCases(casesBytes, fixture.Manifest.CaseCount)
+	if err != nil || fixture.CasesSHA256 != digest(casesBytes) || !reflect.DeepEqual(fixture.Cases, decoded) {
+		t.Fatalf("materialized cases did not match the digest-verified payload: digest=%s err=%v", fixture.CasesSHA256, err)
+	}
 	bad := job.job
 	bad.Fixture.ManifestSHA256 = strings.Repeat("0", 64)
 	if _, err := loadFixture(filepath.Join(root, "docs", "conformance"), bad); err == nil {
 		t.Fatal("fixture digest mismatch was accepted")
+	}
+}
+
+func TestExpectedOutcomesAreValidatedBeforeRunExecution(t *testing.T) {
+	manager, fake, root := newTestManager(t, nil)
+	fixtureRoot := t.TempDir()
+	fixtureDirectory := filepath.Join(fixtureRoot, "handcrafted")
+	if err := os.MkdirAll(fixtureDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"datasets.json", "policies.json"} {
+		payload, err := os.ReadFile(filepath.Join(root, "docs", "conformance", "handcrafted", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(fixtureDirectory, name), payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	casesBytes, err := os.ReadFile(filepath.Join(root, "docs", "conformance", "handcrafted", "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtureCases, err := decodeCases(casesBytes, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var malformed map[string]any
+	if err := json.Unmarshal(fixtureCases[0].ExpectedOutcome, &malformed); err != nil {
+		t.Fatal(err)
+	}
+	malformed["status"] = "FAILED"
+	malformed["decision"] = "UNDETERMINED"
+	fixtureCases[0].ExpectedOutcome, _ = json.Marshal(malformed)
+	var casesOutput strings.Builder
+	for _, item := range fixtureCases {
+		encoded, err := json.Marshal(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		casesOutput.Write(encoded)
+		casesOutput.WriteByte('\n')
+	}
+	casesBytes = []byte(casesOutput.String())
+	if err := os.WriteFile(filepath.Join(fixtureDirectory, "cases.jsonl"), casesBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestBytes, err := os.ReadFile(filepath.Join(root, "docs", "conformance", "handcrafted", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest FixtureManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.PayloadSHA256["cases.jsonl"] = digest(casesBytes)
+	manifestBytes, err = json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fixtureDirectory, "manifest.json"), manifestBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.config.FixtureRoot = fixtureRoot
+	definition, _ := manager.jobs.get(Identity{ID: "handcrafted", Version: "1"})
+	definition.job.Fixture.ManifestSHA256 = digest(manifestBytes)
+	manager.jobs.jobs[definition.job.Identity] = definition
+	run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
+	if err != nil || run.Status != "FAILED" || run.FunctionalResult.PlannedCases != 10 || run.FunctionalResult.UnexecutedCases != 10 || fake.repoReferenceCount != 0 || fake.prepareCount != 0 || len(fake.requests) != 0 {
+		t.Fatalf("invalid expected outcome was not rejected before service execution: run=%+v repositoryLookups=%d err=%v", run, fake.repoReferenceCount, err)
+	}
+}
+
+func TestMalformedActualOutcomeIsNotCountedAsValidOrMatched(t *testing.T) {
+	manager, fake, _ := newTestManager(t, func(fake *fakeServices) { fake.malformedOutcome = true })
+	run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
+	if err != nil || run.Status != "FAILED" || run.FunctionalResult.ReceivedValidOutcomes != 0 || run.FunctionalResult.VerifiedCases != 0 || run.FunctionalResult.MatchingCases != 0 || len(run.FunctionalResult.Cases) != 1 || run.FunctionalResult.Cases[0].State != "INVALID_OUTCOME" || fake.releaseCount != 1 {
+		t.Fatalf("malformed domain response was counted or accepted: run=%+v err=%v", run, err)
+	}
+}
+
+func TestRunResultEvidenceBudgetRetainsEarlierCasesAndTerminalRecord(t *testing.T) {
+	store, err := openRunStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := CaseResult{Ordinal: 0, RequestID: "case-0", State: "MATCHED", ExpectedOutcome: json.RawMessage(`{"retained":"expected"}`), ActualOutcome: json.RawMessage(`{"retained":"actual"}`)}
+	run := Run{SchemaVersion: RunSchemaVersion, RunID: "12345678-1234-4234-8234-123456789abc", Status: "RUNNING", Phase: "SCREENING_AND_VERIFYING",
+		Job: Identity{ID: "handcrafted", Version: "1"}, JobDigest: strings.Repeat("a", 64), JobDefinition: json.RawMessage(`{}`), StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		FunctionalResult: FunctionalResult{Cases: []CaseResult{previous}}, BenchmarkResult: BenchmarkResult{PerRequestRoundTrip: []int64{}},
+		TechnicalPerformanceMetrics: struct {
+			Status string `json:"status"`
+		}{Status: "NOT_COLLECTED"}}
+	large := json.RawMessage(`"` + strings.Repeat("x", ResultBodyLimit) + `"`)
+	appendCaseResult(&run, CaseResult{Ordinal: 1, RequestID: "case-1", State: "MATCHED", ExpectedOutcome: large, ActualOutcome: large})
+	if !runningResultFits(run) || run.FunctionalResult.Cases[0].ActualOutcome == nil || run.FunctionalResult.Cases[1].ActualOutcome != nil || !strings.HasSuffix(run.FunctionalResult.Cases[1].State, "_EVIDENCE_OMITTED") {
+		t.Fatalf("aggregate result budget did not retain prior evidence and compact the oversized case: %+v", run.FunctionalResult.Cases)
+	}
+	if err := store.save(run); err != nil {
+		t.Fatalf("progress Run did not fit its reserved result budget: %v", err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	run.Status, run.Phase, run.CompletedAt = "FAILED", "FINALISING_RESULTS", &now
+	run.CleanupDisposition, run.FailurePhase, run.Diagnostic = "NOT_PREPARED", "SCREENING_AND_VERIFYING", "aggregate result budget reached"
+	if err := store.save(run); err != nil {
+		t.Fatalf("terminal diagnostic reserve did not permit a failed result to persist: %v", err)
 	}
 }
 
@@ -337,8 +463,18 @@ func TestRejectedRunInputsAndPreparationFailuresAreExplicit(t *testing.T) {
 	t.Run("retired", func(t *testing.T) {
 		manager, fake, _ := newTestManager(t, func(fake *fakeServices) { fake.state = "RETIRED" })
 		run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
-		if err != nil || run.Status != "FAILED" || run.FailurePhase != "RESOLVING_INPUTS" || fake.prepareCount != 0 {
+		if err != nil || run.Status != "FAILED" || run.FailurePhase != "RESOLVING_INPUTS" || run.FunctionalResult.PlannedCases != 10 || run.FunctionalResult.UnexecutedCases != 10 || fake.prepareCount != 0 {
 			t.Fatalf("retired Run=%+v err=%v", run, err)
+		}
+	})
+	t.Run("job node differs from configured node", func(t *testing.T) {
+		manager, fake, _ := newTestManager(t, nil)
+		definition, _ := manager.jobs.get(Identity{ID: "handcrafted", Version: "1"})
+		definition.job.NodeID = "other-node"
+		manager.jobs.jobs[definition.job.Identity] = definition
+		run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
+		if err != nil || run.Status != "FAILED" || !strings.Contains(run.Diagnostic, "configured node") || fake.prepareCount != 0 || len(fake.requests) != 0 {
+			t.Fatalf("mismatched configured Job node was not rejected before service execution: run=%+v err=%v", run, err)
 		}
 	})
 	t.Run("wrong node", func(t *testing.T) {
@@ -393,6 +529,22 @@ func TestRejectedRunInputsAndPreparationFailuresAreExplicit(t *testing.T) {
 	})
 }
 
+func TestPrepareAlreadyReadyResponseDoesNotCreateReleaseOwnership(t *testing.T) {
+	manager, fake, _ := newTestManager(t, func(fake *fakeServices) { fake.prepareAlreadyReady = true })
+	run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
+	if err != nil || run.Status != "SUCCEEDED" || run.PreparationDisposition != "REUSED" || run.CleanupDisposition != "NOT_RELEASED_REUSED_PREPARATION" || fake.releaseCount != 0 {
+		t.Fatalf("already-ready preparation response was treated as manager-owned: run=%+v releaseCount=%d err=%v", run, fake.releaseCount, err)
+	}
+}
+
+func TestPrepareResponseRequiresExplicitOwnershipField(t *testing.T) {
+	manager, fake, _ := newTestManager(t, func(fake *fakeServices) { fake.prepareMissingReady = true })
+	run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
+	if err != nil || run.Status != "FAILED" || run.PreparationDisposition != "OWNERSHIP_UNCERTAIN" || run.CleanupDisposition != "OWNERSHIP_UNCERTAIN_OPERATOR_ACTION_REQUIRED" || fake.releaseCount != 0 {
+		t.Fatalf("missing alreadyReady did not leave ownership explicitly uncertain: run=%+v releaseCount=%d err=%v", run, fake.releaseCount, err)
+	}
+}
+
 func TestRunStoreRecoveryMarksInterruptedRunsFailed(t *testing.T) {
 	root := t.TempDir()
 	store, err := openRunStore(root)
@@ -400,7 +552,33 @@ func TestRunStoreRecoveryMarksInterruptedRunsFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := Run{SchemaVersion: RunSchemaVersion, RunID: "12345678-1234-4234-8234-123456789abc", Status: "RUNNING", Phase: "SCREENING_AND_VERIFYING",
-		StartedAt: time.Now().UTC().Format(time.RFC3339Nano), FunctionalResult: FunctionalResult{Cases: []CaseResult{}},
+		PreparationDisposition: "ACQUIRED", StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		FunctionalResult: FunctionalResult{PlannedCases: 10, AttemptedCases: 3, Cases: []CaseResult{{Ordinal: 0}, {Ordinal: 1}, {Ordinal: 2}}},
+		BenchmarkResult:  BenchmarkResult{PerRequestRoundTrip: []int64{}}}
+	if err := store.save(run); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openRunStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := reopened.get(run.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Status != "FAILED" || recovered.FailurePhase != "INTERRUPTED" || !strings.Contains(recovered.Diagnostic, "not resumed") || recovered.FunctionalResult.UnexecutedCases != 7 || recovered.CleanupDisposition != "RELEASE_REQUIRED_OPERATOR_ACTION_REQUIRED" {
+		t.Fatalf("recovered Run=%+v", recovered)
+	}
+}
+
+func TestInterruptedPreparationRecoveryRequiresOperatorInspectionWithoutNodeCalls(t *testing.T) {
+	root := t.TempDir()
+	store, err := openRunStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := Run{SchemaVersion: RunSchemaVersion, RunID: "12345678-1234-4234-8234-123456789abc", Status: "RUNNING", Phase: "PREPARING_CONTROL_SET",
+		StartedAt: time.Now().UTC().Format(time.RFC3339Nano), FunctionalResult: FunctionalResult{PlannedCases: 10, Cases: []CaseResult{}},
 		BenchmarkResult: BenchmarkResult{PerRequestRoundTrip: []int64{}}}
 	if err := store.save(run); err != nil {
 		t.Fatal(err)
@@ -413,8 +591,8 @@ func TestRunStoreRecoveryMarksInterruptedRunsFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recovered.Status != "FAILED" || recovered.FailurePhase != "INTERRUPTED" || !strings.Contains(recovered.Diagnostic, "not resumed") {
-		t.Fatalf("recovered Run=%+v", recovered)
+	if recovered.PreparationDisposition != "OWNERSHIP_UNCERTAIN" || recovered.CleanupDisposition != "OWNERSHIP_UNCERTAIN_OPERATOR_ACTION_REQUIRED" || recovered.FunctionalResult.UnexecutedCases != 10 {
+		t.Fatalf("interrupted preparation recovery did not preserve ambiguity: %+v", recovered)
 	}
 }
 
@@ -429,7 +607,11 @@ func TestSecondRunIsRejectedWhileManagerOwnsActiveRun(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("first Run did not reach screening")
 	}
-	_, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
+	runs, err := manager.store.list()
+	if err != nil || len(runs) != 1 || runs[0].FunctionalResult.PlannedCases != runs[0].FunctionalResult.AttemptedCases+runs[0].FunctionalResult.UnexecutedCases {
+		t.Fatalf("persisted active Run counters do not reconcile: runs=%+v err=%v", runs, err)
+	}
+	_, err = manager.Submit(Identity{ID: "handcrafted", Version: "1"})
 	var apiError *APIError
 	if !errors.As(err, &apiError) || apiError.Code != "run_in_progress" {
 		t.Fatalf("concurrent submission error=%v", err)

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type runStore struct {
@@ -38,10 +39,54 @@ func (s *runStore) save(run Run) error {
 	if err != nil {
 		return err
 	}
-	if len(data) > ResultBodyLimit {
-		return errors.New("Run record exceeds the configured result byte limit")
+	limit := ResultBodyLimit
+	if run.Status == "RUNNING" {
+		limit -= ResultTerminalReserve
+	}
+	if len(data) > limit {
+		return fmt.Errorf("Run record exceeds the %d-byte persistence budget", limit)
 	}
 	return atomicWrite(filepath.Join(s.root, "runs", run.RunID, "run.json"), data)
+}
+
+func appendCaseResult(run *Run, result CaseResult) {
+	run.FunctionalResult.Cases = append(run.FunctionalResult.Cases, result)
+	if runningResultFits(*run) {
+		return
+	}
+	caseResult := &run.FunctionalResult.Cases[len(run.FunctionalResult.Cases)-1]
+	originalDiagnostic := caseResult.Diagnostic
+	caseResult.ExpectedOutcome = nil
+	caseResult.ActualOutcome = nil
+	caseResult.ExpectedEngine = nil
+	caseResult.ActualEngine = nil
+	caseResult.State += "_EVIDENCE_OMITTED"
+	caseResult.Diagnostic = "outcome evidence omitted to keep the Run Result within its persistence budget"
+	if originalDiagnostic != "" {
+		caseResult.Diagnostic += ": " + limitText(originalDiagnostic, 512)
+	}
+	if !runningResultFits(*run) {
+		caseResult.Diagnostic = "outcome evidence omitted because the aggregate result budget was reached"
+		if !runningResultFits(*run) {
+			caseResult.Diagnostic = ""
+		}
+	}
+}
+
+func runningResultFits(run Run) bool {
+	data, err := json.MarshalIndent(run, "", "  ")
+	return err == nil && len(data) <= ResultBodyLimit-ResultTerminalReserve
+}
+
+func limitText(value string, maximumBytes int) string {
+	if len(value) <= maximumBytes {
+		return value
+	}
+	cut := maximumBytes
+	for cut > 0 && !utf8.RuneStart(value[cut]) {
+		cut--
+	}
+	return value[:cut] + "..."
 }
 
 func (s *runStore) get(runID string) (Run, error) {
@@ -80,6 +125,7 @@ func (s *runStore) recoverRunning() error {
 		if run.Status != "RUNNING" {
 			continue
 		}
+		interruptedPhase := run.Phase
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		run.Status = "FAILED"
 		run.Phase = "FINALISING_RESULTS"
@@ -87,6 +133,20 @@ func (s *runStore) recoverRunning() error {
 		run.FailurePhase = "INTERRUPTED"
 		run.Diagnostic = "manager restarted while this Run was active; workload was not resumed"
 		run.BenchmarkResult.TotalRun.Available = false
+		run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
+		switch {
+		case run.PreparationDisposition == "REUSED":
+			run.CleanupDisposition = "NOT_RELEASED_REUSED_PREPARATION"
+		case interruptedPhase == "RELEASING_CONTROL_SET":
+			run.CleanupDisposition = "OWNERSHIP_UNCERTAIN_OPERATOR_ACTION_REQUIRED"
+		case run.PreparationDisposition == "OWNERSHIP_UNCERTAIN" || interruptedPhase == "PREPARING_CONTROL_SET":
+			run.PreparationDisposition = "OWNERSHIP_UNCERTAIN"
+			run.CleanupDisposition = "OWNERSHIP_UNCERTAIN_OPERATOR_ACTION_REQUIRED"
+		case run.PreparationDisposition == "ACQUIRED":
+			run.CleanupDisposition = "RELEASE_REQUIRED_OPERATOR_ACTION_REQUIRED"
+		default:
+			run.CleanupDisposition = "NOT_PREPARED"
+		}
 		if err := s.save(run); err != nil {
 			return fmt.Errorf("finalise interrupted Run %s: %w", run.RunID, err)
 		}

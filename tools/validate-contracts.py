@@ -146,6 +146,7 @@ def main():
     validate(lab / "schemas/error.schema.json", lab / "examples/error.json")
     validate(lab / "schemas/run-result.schema.json", lab / "examples/succeeded-run.json")
     validate(lab / "schemas/run-result.schema.json", lab / "examples/failed-run.json")
+    must_reject(lab / "schemas/run-result.schema.json", lab / "examples/malformed-succeeded-run-missing-completion-evidence.json")
     must_reject(lab / "schemas/submit-run.schema.json", lab / "examples/malformed-submit-run.json")
     must_reject(lab / "schemas/error.schema.json", lab / "examples/malformed-error.json")
 

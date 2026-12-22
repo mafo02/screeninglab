@@ -78,10 +78,25 @@ func run(arguments []string, output, errorOutput io.Writer) error {
 			return err
 		}
 		printRun(output, errorOutput, result)
-		if result["status"] == "FAILED" {
-			return fmt.Errorf("Run %v failed; retained Run record is available with `lab show %v`", result["runId"], result["runId"])
+		status, ok := result["status"].(string)
+		if !ok {
+			return errors.New("manager returned a Run Result with missing or malformed status")
 		}
-		return nil
+		runID, idOK := result["runId"].(string)
+		switch status {
+		case "SUCCEEDED":
+			if !idOK || runID == "" {
+				return errors.New("manager returned a SUCCEEDED Run Result without a Run ID")
+			}
+			return nil
+		case "FAILED":
+			if !idOK || runID == "" {
+				return errors.New("manager returned a FAILED Run Result without a Run ID")
+			}
+			return fmt.Errorf("Run %s failed; retained Run record is available with `lab show %s`", runID, runID)
+		default:
+			return fmt.Errorf("manager returned unexpected Run status %q", status)
+		}
 	case "show":
 		if len(args) < 2 || len(args) > 3 {
 			return errors.New("usage: lab show <run-id> [--json]")

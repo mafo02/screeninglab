@@ -114,16 +114,19 @@ func (m *Manager) Submit(identity Identity) (Run, error) {
 func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Run {
 	totalStarted := time.Now()
 	resolutionStarted := totalStarted
-	var resolved *ResolvedInputs
 	var reference ControlSetReference
 	var acquired bool
 	failurePhase := ""
 	var failure error
 	setFailure := func(phase string, err error) {
+		if err == nil {
+			return
+		}
+		message := limitText(err.Error(), 8192)
 		if failure == nil {
-			failurePhase, failure = phase, err
+			failurePhase, failure = phase, errors.New(message)
 		} else if err != nil {
-			failure = fmt.Errorf("%v; %s: %w", failure, phase, err)
+			failure = errors.New(limitText(fmt.Sprintf("%v; %s: %s", failure, phase, message), 8192))
 		}
 	}
 	setPhase := func(phase string) {
@@ -137,9 +140,17 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 	fixture, err := loadFixture(m.config.FixtureRoot, definition.job)
 	if err != nil {
 		setFailure("RESOLVING_INPUTS", err)
+	} else {
+		run.FunctionalResult.PlannedCases = len(fixture.Cases)
+		run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases
+		if definition.job.NodeID != m.config.NodeID {
+			setFailure("RESOLVING_INPUTS", errors.New("Job Screening Node identity does not match the manager's configured node"))
+		} else if err := validateFixtureOutcomes(fixture); err != nil {
+			setFailure("RESOLVING_INPUTS", err)
+		}
+		setPhase("RESOLVING_INPUTS")
 	}
 	if failure == nil {
-		run.FunctionalResult.PlannedCases = len(fixture.Cases)
 		var state string
 		reference, state, err = m.services.repositoryReference(ctx, definition.job.ControlSet)
 		if err != nil {
@@ -179,8 +190,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 		}
 	}
 	if failure == nil {
-		resolved = makeResolvedInputs(definition.job, fixture, reference, descriptor)
-		run.ResolvedInputs = resolved
+		run.ResolvedInputs = makeResolvedInputs(definition.job, fixture, reference, descriptor)
 		run.BenchmarkResult.ResolutionAndValidation = DurationMeasurement{Available: true, DurationNS: time.Since(resolutionStarted).Nanoseconds()}
 		exactReady, planErr := preparationPlan(prepared, descriptor, reference)
 		if planErr != nil {
@@ -192,9 +202,12 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 			} else {
 				setPhase("PREPARING_CONTROL_SET")
 				if failure == nil {
-					if err := m.services.prepare(ctx, reference); err != nil {
+					alreadyReady, prepareErr := m.services.prepare(ctx, reference)
+					if prepareErr != nil {
 						run.PreparationDisposition = "OWNERSHIP_UNCERTAIN"
-						setFailure("PREPARING_CONTROL_SET", err)
+						setFailure("PREPARING_CONTROL_SET", prepareErr)
+					} else if alreadyReady {
+						run.PreparationDisposition = "REUSED"
 					} else {
 						acquired = true
 						run.PreparationDisposition = "ACQUIRED"
@@ -204,9 +217,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 			run.BenchmarkResult.Preparation = DurationMeasurement{Available: true, DurationNS: time.Since(preparationStarted).Nanoseconds()}
 			if failure == nil {
 				setPhase("SCREENING_AND_VERIFYING")
-				if failure == nil {
-					m.executeCases(ctx, fixture, reference, descriptor, &run, setFailure)
-				}
+				m.executeCases(ctx, fixture, reference, descriptor, &run, setFailure)
 			}
 		}
 	}
@@ -228,11 +239,11 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 		run.CleanupDisposition = "NOT_RELEASED_REUSED_PREPARATION"
 	} else if run.PreparationDisposition == "OWNERSHIP_UNCERTAIN" {
 		run.CleanupDisposition = "OWNERSHIP_UNCERTAIN_OPERATOR_ACTION_REQUIRED"
+	} else {
+		run.CleanupDisposition = "NOT_PREPARED"
 	}
 
-	if resolved != nil {
-		run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
-	}
+	run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
 	if run.BenchmarkResult.TotalRun.Available == false {
 		run.BenchmarkResult.TotalRun = DurationMeasurement{Available: true, DurationNS: time.Since(totalStarted).Nanoseconds()}
 	}
@@ -259,6 +270,19 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 		run.Status = "SUCCEEDED"
 	}
 	return run
+}
+
+func validateFixtureOutcomes(fixture Fixture) error {
+	reference := ControlSetReference{ID: fixture.Manifest.Snapshot.ID, Version: fixture.Manifest.Snapshot.Version}
+	for _, item := range fixture.Cases {
+		if err := validateOutcomeContract(item.ExpectedOutcome); err != nil {
+			return fmt.Errorf("fixture case %d expected outcome: %w", item.Ordinal, err)
+		}
+		if _, err := validateOutcomeAttribution(item.Request, item.ExpectedOutcome, reference, nil); err != nil {
+			return fmt.Errorf("fixture case %d expected outcome attribution: %w", item.Ordinal, err)
+		}
+	}
+	return nil
 }
 
 func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference ControlSetReference, descriptor NodeDescriptor, run *Run,
@@ -290,20 +314,21 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		if err != nil || len(envelope) > requestLimit || requestSubjectCount(item.Request) > descriptor.Limits.MaxSubjectsPerRequest {
 			caseResult.State = "NOT_SENT_RESOURCE_LIMIT"
 			caseResult.Diagnostic = "canonical Screening Request exceeds the configured node or manager request limits"
-			run.FunctionalResult.Cases = append(run.FunctionalResult.Cases, caseResult)
+			appendCaseResult(run, caseResult)
 			setFailure("SCREENING_AND_VERIFYING", errors.New(caseResult.Diagnostic))
 			_ = persistCase()
 			break
 		}
 		run.FunctionalResult.AttemptedCases++
+		run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
 		response, duration, err := m.services.screen(ctx, reference, item.Request)
 		if duration >= 0 {
 			run.BenchmarkResult.PerRequestRoundTrip = append(run.BenchmarkResult.PerRequestRoundTrip, duration)
 		}
 		if err != nil {
 			caseResult.State = "TRANSPORT_OR_PROTOCOL_FAILURE"
-			caseResult.Diagnostic = err.Error()
-			run.FunctionalResult.Cases = append(run.FunctionalResult.Cases, caseResult)
+			caseResult.Diagnostic = limitText(err.Error(), 2048)
+			appendCaseResult(run, caseResult)
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("case %d: %w", item.Ordinal, err))
 			_ = persistCase()
 			break
@@ -312,7 +337,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		if response.ControlSet != reference || response.Implementation.NodeID != descriptor.NodeID || response.Implementation.Engine.Name != descriptor.Implementation.Name || response.Implementation.Engine.Version != descriptor.Implementation.Version {
 			caseResult.State = "INVALID_ATTRIBUTION"
 			caseResult.Diagnostic = "response Control Set or implementation attribution does not match the inspected descriptor"
-			run.FunctionalResult.Cases = append(run.FunctionalResult.Cases, caseResult)
+			appendCaseResult(run, caseResult)
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("case %d: %s", item.Ordinal, caseResult.Diagnostic))
 			_ = persistCase()
 			break
@@ -322,8 +347,8 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		comparison, compareErr := compareOutcome(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference)
 		if compareErr != nil {
 			caseResult.State = "INVALID_OUTCOME"
-			caseResult.Diagnostic = compareErr.Error()
-			run.FunctionalResult.Cases = append(run.FunctionalResult.Cases, caseResult)
+			caseResult.Diagnostic = limitText(compareErr.Error(), 2048)
+			appendCaseResult(run, caseResult)
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("case %d: %w", item.Ordinal, compareErr))
 			_ = persistCase()
 			break
@@ -341,10 +366,10 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 			run.FunctionalResult.MatchingCases++
 		} else {
 			caseResult.State = "MISMATCHED"
-			caseResult.Diagnostic = comparison.diagnostic
+			caseResult.Diagnostic = limitText(comparison.diagnostic, 2048)
 			run.FunctionalResult.MismatchingCases++
 		}
-		run.FunctionalResult.Cases = append(run.FunctionalResult.Cases, caseResult)
+		appendCaseResult(run, caseResult)
 		if !persistCase() {
 			break
 		}
@@ -366,70 +391,40 @@ type comparisonResult struct {
 }
 
 func compareOutcome(requestBytes, expectedBytes, actualBytes json.RawMessage, responseEngine string, reference ControlSetReference) (comparisonResult, error) {
-	var request map[string]any
-	var expected, actual map[string]any
-	if err := json.Unmarshal(requestBytes, &request); err != nil {
-		return comparisonResult{}, fmt.Errorf("invalid fixture request: %w", err)
+	if err := validateOutcomeContract(expectedBytes); err != nil {
+		return comparisonResult{}, fmt.Errorf("invalid expected outcome: %w", err)
 	}
+	if err := validateOutcomeContract(actualBytes); err != nil {
+		return comparisonResult{}, fmt.Errorf("invalid actual outcome: %w", err)
+	}
+	var expected, actual map[string]any
 	if err := json.Unmarshal(expectedBytes, &expected); err != nil {
 		return comparisonResult{}, fmt.Errorf("invalid expected outcome: %w", err)
 	}
 	if err := json.Unmarshal(actualBytes, &actual); err != nil {
 		return comparisonResult{}, fmt.Errorf("invalid domain outcome: %w", err)
 	}
-	status, ok := actual["status"].(string)
-	if !ok || (status != "COMPLETED" && status != "INCOMPLETE" && status != "FAILED" && status != "REJECTED") {
-		return comparisonResult{}, errors.New("screening outcome has an unsupported status")
+	responseEngineID := &responseEngine
+	expectedEngine, err := validateOutcomeAttribution(requestBytes, expectedBytes, reference, nil)
+	if err != nil {
+		return comparisonResult{}, fmt.Errorf("invalid expected outcome attribution: %w", err)
 	}
-	decision, ok := actual["decision"].(string)
-	if !ok || (decision != "NO_FINDING" && decision != "POTENTIAL_MATCH" && decision != "MATCH" && decision != "UNDETERMINED") {
-		return comparisonResult{}, errors.New("screening outcome has an unsupported decision")
+	actualEngine, err := validateOutcomeAttribution(requestBytes, actualBytes, reference, responseEngineID)
+	if err != nil {
+		return comparisonResult{}, fmt.Errorf("invalid actual outcome attribution: %w", err)
 	}
-	actualAttribution, ok := actual["attribution"].(map[string]any)
-	if !ok {
-		return comparisonResult{}, errors.New("screening outcome attribution is invalid")
-	}
-	requestIDValue, _ := request["id"].(string)
-	requestContext, _ := request["context"].(map[string]any)
-	requestPolicy, _ := request["policy"].(map[string]any)
-	actualEngine, expectedEngine := (*string)(nil), (*string)(nil)
-	if actualAttribution["kind"] == "evaluation" {
-		if actualAttribution["requestId"] != requestIDValue || actualAttribution["evaluatedAt"] != requestContext["evaluatedAt"] || !reflect.DeepEqual(actualAttribution["policy"], requestPolicy) {
-			return comparisonResult{}, errors.New("evaluation attribution does not match submitted request")
-		}
-		actualSnapshot, _ := actualAttribution["snapshot"].(map[string]any)
-		if actualSnapshot["id"] != reference.ID || actualSnapshot["version"] != reference.Version {
-			return comparisonResult{}, errors.New("evaluation attribution snapshot does not match the selected Control Set")
-		}
-		engine, ok := actualAttribution["engine"].(map[string]any)
-		if !ok || engine["name"] == "" || engine["version"] == "" {
-			return comparisonResult{}, errors.New("evaluation attribution has no engine identity")
-		}
-		attributedEngine := fmt.Sprintf("%v:%v", engine["name"], engine["version"])
-		if attributedEngine != responseEngine {
-			return comparisonResult{}, errors.New("outcome engine attribution differs from response implementation")
-		}
-		actualEngine = &attributedEngine
-		if expectedAttribution, ok := expected["attribution"].(map[string]any); ok {
-			if engineMap, ok := expectedAttribution["engine"].(map[string]any); ok {
-				engineValue := fmt.Sprintf("%v:%v", engineMap["name"], engineMap["version"])
-				expectedEngine = &engineValue
-				delete(expectedAttribution, "engine")
-			}
-		}
+	expectedAttribution, _ := expected["attribution"].(map[string]any)
+	actualAttribution, _ := actual["attribution"].(map[string]any)
+	if expectedAttribution["kind"] == "evaluation" {
+		delete(expectedAttribution, "engine")
 		delete(actualAttribution, "engine")
-	} else if actualAttribution["kind"] != "unavailable" {
-		return comparisonResult{}, errors.New("screening outcome attribution kind is invalid")
 	}
-	if expectedAttribution, ok := expected["attribution"].(map[string]any); ok && actualAttribution["kind"] == "unavailable" {
-		if expectedAttribution["kind"] != "unavailable" {
-			return comparisonResult{}, errors.New("expected and actual attribution kinds differ")
-		}
+	if expectedAttribution["kind"] == "unavailable" && actualAttribution["kind"] == "unavailable" {
 		expectedAttribution["reason"] = reasonCategory(expectedAttribution["reason"])
 		actualAttribution["reason"] = reasonCategory(actualAttribution["reason"])
 	}
 	path, want, got, same := firstDifference(expected, actual, "$")
-	return comparisonResult{equal: same, diagnostic: fmt.Sprintf("%s expected %s, received %s", path, want, got), status: status, decision: decision, expectedEngine: expectedEngine, actualEngine: actualEngine}, nil
+	return comparisonResult{equal: same, diagnostic: fmt.Sprintf("%s expected %s, received %s", path, want, got), status: actual["status"].(string), decision: actual["decision"].(string), expectedEngine: expectedEngine, actualEngine: actualEngine}, nil
 }
 
 func firstDifference(expected, actual any, path string) (string, string, string, bool) {

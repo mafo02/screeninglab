@@ -155,28 +155,28 @@ type preparedItem struct {
 	State      string              `json:"state"`
 }
 
-func (s services) prepare(ctx context.Context, reference ControlSetReference) error {
+func (s services) prepare(ctx context.Context, reference ControlSetReference) (bool, error) {
 	endpoint := copyURL(s.nodeBase)
 	endpoint.Path = "/v1/prepared-control-sets/prepare"
 	status, data, err := s.request(ctx, http.MethodPost, endpoint, map[string]any{"controlSet": reference}, ResultBodyLimit)
 	if err != nil {
-		return fmt.Errorf("prepare Control Set: %w", err)
+		return false, fmt.Errorf("prepare Control Set: %w", err)
 	}
 	if status != http.StatusOK {
-		return serviceError("Control Set preparation", status, data)
+		return false, serviceError("Control Set preparation", status, data)
 	}
 	var result struct {
 		ControlSet   ControlSetReference `json:"controlSet"`
 		State        string              `json:"state"`
-		AlreadyReady bool                `json:"alreadyReady"`
+		AlreadyReady *bool               `json:"alreadyReady"`
 	}
 	if err := decodeStrict(data, &result); err != nil {
-		return fmt.Errorf("invalid preparation response: %w", err)
+		return false, fmt.Errorf("invalid preparation response: %w", err)
 	}
-	if result.ControlSet != reference || result.State != "READY" {
-		return errors.New("node preparation response does not confirm the requested exact reference as READY")
+	if result.ControlSet != reference || result.State != "READY" || result.AlreadyReady == nil {
+		return false, errors.New("node preparation response does not confirm the requested exact reference as READY")
 	}
-	return nil
+	return *result.AlreadyReady, nil
 }
 
 func (s services) release(ctx context.Context, reference ControlSetReference) error {

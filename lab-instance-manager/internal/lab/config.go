@@ -7,12 +7,13 @@ import (
 )
 
 const (
-	JobSchemaVersion = "screeninglab-lab-job-v1"
-	RunSchemaVersion = "screeninglab-lab-run-result-v1"
-	FixtureCaseLimit = 1000
-	FixtureFileLimit = 16 << 20
-	RequestBodyLimit = 1 << 20
-	ResultBodyLimit  = 16 << 20
+	JobSchemaVersion      = "screeninglab-lab-job-v1"
+	RunSchemaVersion      = "screeninglab-lab-run-result-v1"
+	FixtureCaseLimit      = 1000
+	FixtureFileLimit      = 16 << 20
+	RequestBodyLimit      = 1 << 20
+	ResultBodyLimit       = 16 << 20
+	ResultTerminalReserve = 2 << 20
 )
 
 type Config struct {

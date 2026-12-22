@@ -50,3 +50,33 @@ func TestOperatorCommandsUseManagerAPIAndPreserveFailedRunExitStatus(t *testing.
 		t.Fatalf("show JSON=%q", output.String())
 	}
 }
+
+func TestRunSubmissionSucceedsOnlyForSucceededStatus(t *testing.T) {
+	cases := []struct {
+		name   string
+		body   string
+		failed bool
+	}{
+		{"succeeded", `{"runId":"12345678-1234-4234-8234-123456789abc","status":"SUCCEEDED"}`, false},
+		{"failed", `{"runId":"12345678-1234-4234-8234-123456789abc","status":"FAILED"}`, true},
+		{"still running", `{"runId":"12345678-1234-4234-8234-123456789abc","status":"RUNNING"}`, true},
+		{"unknown status", `{"runId":"12345678-1234-4234-8234-123456789abc","status":"DONE"}`, true},
+		{"missing status", `{"runId":"12345678-1234-4234-8234-123456789abc"}`, true},
+		{"malformed status", `{"runId":"12345678-1234-4234-8234-123456789abc","status":7}`, true},
+		{"missing run ID", `{"status":"SUCCEEDED"}`, true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, test.body)
+			}))
+			defer server.Close()
+			var output, diagnostics strings.Builder
+			err := run([]string{"run", "handcrafted", "--version", "1", "--manager-url", server.URL}, &output, &diagnostics)
+			if (err != nil) != test.failed {
+				t.Fatalf("run error=%v wantFailed=%v output=%q", err, test.failed, output.String())
+			}
+		})
+	}
+}

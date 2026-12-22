@@ -117,6 +117,7 @@ func loadFixture(root string, job Job) (Fixture, error) {
 	}
 	files := []string{"datasets.json", "policies.json", "cases.jsonl"}
 	fileDigests := make(map[string]string, len(files))
+	fileBytes := make(map[string][]byte, len(files))
 	for _, name := range files {
 		data, err := readBounded(filepath.Join(directory, name), FixtureFileLimit)
 		if err != nil {
@@ -127,11 +128,10 @@ func loadFixture(root string, job Job) (Fixture, error) {
 			return Fixture{}, fmt.Errorf("fixture %s SHA-256 does not match its manifest", name)
 		}
 		fileDigests[name] = digestValue
+		fileBytes[name] = data
 	}
-	casesBytes, err := readBounded(filepath.Join(directory, "cases.jsonl"), FixtureFileLimit)
-	if err != nil {
-		return Fixture{}, err
-	}
+	// Decode the exact case payload bytes whose digest was verified above.
+	casesBytes := fileBytes["cases.jsonl"]
 	cases, err := decodeCases(casesBytes, manifest.CaseCount)
 	if err != nil {
 		return Fixture{}, err
@@ -159,6 +159,10 @@ func decodeCases(data []byte, expected int) ([]FixtureCase, error) {
 		if item.SchemaVersion != "screeninglab-fixture-case-v1" || item.Ordinal != ordinal || item.ExpectedOutcomeOrigin == "" ||
 			len(item.Request) == 0 || len(item.ExpectedOutcome) == 0 || !json.Valid(item.Request) || !json.Valid(item.ExpectedOutcome) {
 			return nil, fmt.Errorf("fixture case %d has invalid identity or missing request/outcome", ordinal)
+		}
+		caseID := requestID(item.Request)
+		if caseID == "" || len(caseID) > 1024 {
+			return nil, fmt.Errorf("fixture case %d request identity is missing or exceeds 1024 bytes", ordinal)
 		}
 		if len(item.Request)+len(item.ExpectedOutcome) > ResultBodyLimit {
 			return nil, fmt.Errorf("fixture case %d exceeds the materialized result limit", ordinal)
