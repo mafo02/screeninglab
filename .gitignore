@@ -1,5 +1,7 @@
 **/target/
 /benchmarks/fixtures/
 /benchmarks/results/
+/screeninglab-benchmark-corpus-v2.zip
 /control-set-repository/data/
 /lab-results/
+/.lab/
