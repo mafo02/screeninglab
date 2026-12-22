@@ -1,0 +1,84 @@
+openapi: 3.1.0
+info:
+  title: ScreeningLab Lab Management API
+  version: 1.0.0
+  description: Local management operations for declarative Jobs and correlated Lab Runs.
+servers:
+  - url: http://127.0.0.1:8082
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        '200':
+          description: Manager is available.
+  /v1/jobs:
+    get:
+      operationId: listJobs
+      responses:
+        '200':
+          description: Configured immutable Job identities.
+          content:
+            application/json:
+              schema:
+                $ref: schemas/jobs.schema.json
+  /v1/runs:
+    post:
+      operationId: submitRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: schemas/submit-run.schema.json
+      responses:
+        '201':
+          description: Terminal Run Result.
+          content:
+            application/json:
+              schema:
+                $ref: schemas/run-result.schema.json
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /v1/runs/{runId}:
+    get:
+      operationId: getRun
+      parameters:
+        - in: path
+          name: runId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Retained Run Result.
+          content:
+            application/json:
+              schema:
+                $ref: schemas/run-result.schema.json
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+components:
+  schemas:
+    Error:
+      $ref: schemas/error.schema.json
+  responses:
+    Error:
+      description: Machine-readable management error.
+      content:
+        application/json:
+          schema:
+            $ref: schemas/error.schema.json

@@ -28,6 +28,8 @@ Shared M2 contracts are in [`contracts/`](contracts/README.md). They define the 
 
 M2.3 adds the Go Control Set Repository as a standalone control-plane service. Run `./control-set-repository/run.sh` to start it locally or `./control-set-repository/smoke.sh` to publish the M1 handcrafted Control Set and exercise the packaged Java Screening Node end to end. See [`control-set-repository/README.md`](control-set-repository/README.md) for configuration and API details.
 
+M2.4 adds the Go Lab Instance Manager and a thin operator CLI. Run the complete local laboratory with `./lab.sh run handcrafted`; it builds and starts isolated repository, packaged Java node and manager services, publishes the handcrafted Control Set, executes and verifies all ten cases, and preserves results in `lab-results/runs/<runId>/run.json`. The manager owns the Run lifecycle; the CLI only submits and displays results. Manager HTTP observations are explicitly distinct from M1 kernel benchmarks. See the [manager guide](lab-instance-manager/README.md), [CLI guide](lab-operator/README.md) and [Lab Management contract](contracts/lab-management/README.md).
+
 ## Start the laboratory
 
 From the repository root, start the line-oriented REPL:

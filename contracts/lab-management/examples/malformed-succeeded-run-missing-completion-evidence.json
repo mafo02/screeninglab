@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "screeninglab-lab-run-result-v1",
+  "runId": "c3351ea9-558a-4462-b0f8-76f0b5cc887e",
+  "status": "SUCCEEDED",
+  "phase": "FINALISING_RESULTS",
+  "job": {
+    "id": "handcrafted",
+    "version": "1"
+  },
+  "jobDefinitionSha256": "0af18067e6f012c45fe722dbd932c0520a0c435819466252a9bcc529435b5a51",
+  "jobDefinition": {
+    "schemaVersion": "screeninglab-lab-job-v1",
+    "identity": {
+      "id": "handcrafted",
+      "version": "1"
+    },
+    "nodeId": "java-reference-01",
+    "controlSet": {
+      "id": "handcrafted-snapshot",
+      "version": "1",
+      "semanticFingerprint": "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b"
+    },
+    "fixture": {
+      "id": "handcrafted",
+      "manifestSha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec"
+    },
+    "workload": {
+      "type": "sequential",
+      "passes": 1
+    },
+    "measurementProfile": {
+      "id": "api-conformance",
+      "version": "1"
+    },
+    "verification": {
+      "mode": "full-outcome"
+    }
+  },
+  "startedAt": "2026-12-22T15:02:47.903722Z",
+  "functionalResult": {
+    "plannedCases": 10,
+    "attemptedCases": 10,
+    "receivedValidDomainOutcomes": 10,
+    "verifiedCases": 10,
+    "matchingCases": 10,
+    "mismatchingCases": 0,
+    "unexecutedCases": 0,
+    "outcomeStatusCounts": {
+      "COMPLETED": 5,
+      "INCOMPLETE": 3,
+      "REJECTED": 2
+    },
+    "outcomeDecisionCounts": {
+      "MATCH": 4,
+      "NO_FINDING": 1,
+      "UNDETERMINED": 5
+    },
+    "cases": []
+  },
+  "benchmarkResult": {
+    "measurementBoundary": "manager-http-round-trip",
+    "measurementProfile": {
+      "id": "api-conformance",
+      "version": "1"
+    },
+    "collectionMethod": "monotonic manager timing around HTTP request and complete response-body read",
+    "units": "nanoseconds",
+    "resolutionAndValidation": {
+      "available": true,
+      "durationNs": 22411209
+    },
+    "preparation": {
+      "available": true,
+      "durationNs": 112308542
+    },
+    "workloadElapsed": {
+      "available": true,
+      "durationNs": 15991083
+    },
+    "perRequestRoundTripNs": [
+      5634083,
+      1038292,
+      1235084,
+      831000,
+      934875,
+      920791,
+      754041,
+      1114625,
+      1770500,
+      1102458
+    ],
+    "minimumRoundTrip": {
+      "available": true,
+      "durationNs": 754041
+    },
+    "maximumRoundTrip": {
+      "available": true,
+      "durationNs": 5634083
+    },
+    "meanRoundTrip": {
+      "available": true,
+      "durationNs": 1533574
+    },
+    "observedResponseRatePerSecond": 625.3485145440118,
+    "release": {
+      "available": true,
+      "durationNs": 1519292
+    },
+    "totalRun": {
+      "available": true,
+      "durationNs": 169261459
+    }
+  },
+  "technicalPerformanceMetrics": {
+    "status": "NOT_COLLECTED"
+  },
+  "preparationDisposition": "ACQUIRED"
+}

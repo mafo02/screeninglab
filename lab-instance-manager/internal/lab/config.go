@@ -1,0 +1,46 @@
+package lab
+
+import (
+	"errors"
+	"net/url"
+	"time"
+)
+
+const (
+	JobSchemaVersion      = "screeninglab-lab-job-v1"
+	RunSchemaVersion      = "screeninglab-lab-run-result-v1"
+	FixtureCaseLimit      = 1000
+	FixtureFileLimit      = 16 << 20
+	RequestBodyLimit      = 1 << 20
+	ResultBodyLimit       = 16 << 20
+	ResultTerminalReserve = 2 << 20
+)
+
+type Config struct {
+	ListenAddress    string
+	RepositoryURL    *url.URL
+	NodeURL          *url.URL
+	NodeID           string
+	JobDirectory     string
+	FixtureRoot      string
+	ResultDirectory  string
+	OperationTimeout time.Duration
+	ExecutionTimeout time.Duration
+	RequestTimeout   time.Duration
+}
+
+func (c Config) Validate() error {
+	if c.ListenAddress == "" || c.RepositoryURL == nil || c.NodeURL == nil || c.NodeID == "" ||
+		c.JobDirectory == "" || c.FixtureRoot == "" || c.ResultDirectory == "" {
+		return errors.New("manager configuration has an empty required value")
+	}
+	for _, endpoint := range []*url.URL{c.RepositoryURL, c.NodeURL} {
+		if endpoint.Scheme != "http" && endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+			return errors.New("service endpoints must be absolute HTTP(S) base URLs without credentials, query, or fragment")
+		}
+	}
+	if c.OperationTimeout <= 0 || c.ExecutionTimeout <= 0 || c.RequestTimeout <= 0 {
+		return errors.New("manager timeouts must be positive")
+	}
+	return nil
+}

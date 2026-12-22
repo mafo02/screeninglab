@@ -1,0 +1,207 @@
+package lab
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+type JobCatalog struct {
+	jobs map[Identity]loadedJob
+}
+
+type loadedJob struct {
+	job    Job
+	bytes  json.RawMessage
+	digest string
+}
+
+func LoadJobs(directory string) (*JobCatalog, error) {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return nil, fmt.Errorf("read Job directory: %w", err)
+	}
+	catalog := &JobCatalog{jobs: make(map[Identity]loadedJob)}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		path := filepath.Join(directory, entry.Name())
+		data, err := readBounded(path, FixtureFileLimit)
+		if err != nil {
+			return nil, fmt.Errorf("read Job %q: %w", entry.Name(), err)
+		}
+		var job Job
+		if err := decodeStrict(data, &job); err != nil {
+			return nil, fmt.Errorf("decode Job %q: %w", entry.Name(), err)
+		}
+		if err := validateJob(job); err != nil {
+			return nil, fmt.Errorf("validate Job %q: %w", entry.Name(), err)
+		}
+		identity := job.Identity
+		if _, exists := catalog.jobs[identity]; exists {
+			return nil, fmt.Errorf("duplicate Job identity %q version %q", identity.ID, identity.Version)
+		}
+		digest := sha256.Sum256(data)
+		catalog.jobs[identity] = loadedJob{job: job, bytes: append(json.RawMessage(nil), data...), digest: hex.EncodeToString(digest[:])}
+	}
+	if len(catalog.jobs) == 0 {
+		return nil, errors.New("Job directory contains no JSON definitions")
+	}
+	return catalog, nil
+}
+
+func validateJob(job Job) error {
+	if job.SchemaVersion != JobSchemaVersion || !validIdentity(job.Identity) || strings.TrimSpace(job.NodeID) == "" {
+		return errors.New("Job schema, identity, or node ID is invalid")
+	}
+	if job.ControlSet.ID == "" || job.ControlSet.Version == "" || !validSHA256(job.ControlSet.SemanticFingerprint) ||
+		job.Fixture.ID == "" || !validSHA256(job.Fixture.ManifestSHA256) {
+		return errors.New("Job Control Set or fixture identity is invalid")
+	}
+	if job.Workload != (Workload{Type: "sequential", Passes: 1}) || job.Verification.Mode != "full-outcome" ||
+		job.MeasurementProfile != (Identity{ID: "api-conformance", Version: "1"}) {
+		return errors.New("unsupported M2.4 workload, verification, or measurement profile")
+	}
+	return nil
+}
+
+func (c *JobCatalog) list() []Job {
+	result := make([]Job, 0, len(c.jobs))
+	for _, definition := range c.jobs {
+		result = append(result, definition.job)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Identity.ID != result[j].Identity.ID {
+			return result[i].Identity.ID < result[j].Identity.ID
+		}
+		return result[i].Identity.Version < result[j].Identity.Version
+	})
+	return result
+}
+
+func (c *JobCatalog) get(identity Identity) (loadedJob, bool) {
+	job, ok := c.jobs[identity]
+	return job, ok
+}
+
+func loadFixture(root string, job Job) (Fixture, error) {
+	if filepath.Clean(job.Fixture.ID) != job.Fixture.ID || job.Fixture.ID == "." || strings.Contains(job.Fixture.ID, string(filepath.Separator)) || job.Fixture.ID == ".." {
+		return Fixture{}, errors.New("fixture identity is invalid")
+	}
+	directory := filepath.Join(root, job.Fixture.ID)
+	manifestBytes, err := readBounded(filepath.Join(directory, "manifest.json"), FixtureFileLimit)
+	if err != nil {
+		return Fixture{}, fmt.Errorf("read fixture manifest: %w", err)
+	}
+	manifestDigest := digest(manifestBytes)
+	if manifestDigest != job.Fixture.ManifestSHA256 {
+		return Fixture{}, errors.New("fixture manifest SHA-256 does not match the Job")
+	}
+	var manifest FixtureManifest
+	if err := decodeStrict(manifestBytes, &manifest); err != nil {
+		return Fixture{}, fmt.Errorf("decode fixture manifest: %w", err)
+	}
+	if manifest.SchemaVersion != "screeninglab-fixture-bundle-v1" || manifest.CaseCount <= 0 || manifest.CaseCount > FixtureCaseLimit ||
+		manifest.OrdinalRange.Start != 0 || manifest.OrdinalRange.Count != manifest.CaseCount || manifest.Snapshot.ID != job.ControlSet.ID ||
+		manifest.Snapshot.Version != job.ControlSet.Version || manifest.Snapshot.SemanticFingerprint != job.ControlSet.SemanticFingerprint {
+		return Fixture{}, errors.New("fixture manifest identity, schema, ordinals, or snapshot does not match the Job")
+	}
+	files := []string{"datasets.json", "policies.json", "cases.jsonl"}
+	fileDigests := make(map[string]string, len(files))
+	fileBytes := make(map[string][]byte, len(files))
+	for _, name := range files {
+		data, err := readBounded(filepath.Join(directory, name), FixtureFileLimit)
+		if err != nil {
+			return Fixture{}, fmt.Errorf("read fixture %s: %w", name, err)
+		}
+		digestValue := digest(data)
+		if manifest.PayloadSHA256[name] != digestValue {
+			return Fixture{}, fmt.Errorf("fixture %s SHA-256 does not match its manifest", name)
+		}
+		fileDigests[name] = digestValue
+		fileBytes[name] = data
+	}
+	// Decode the exact case payload bytes whose digest was verified above.
+	casesBytes := fileBytes["cases.jsonl"]
+	cases, err := decodeCases(casesBytes, manifest.CaseCount)
+	if err != nil {
+		return Fixture{}, err
+	}
+	return Fixture{Manifest: manifest, ManifestSHA256: manifestDigest,
+		DatasetSHA256: fileDigests["datasets.json"], PolicySHA256: fileDigests["policies.json"],
+		CasesSHA256: fileDigests["cases.jsonl"], Cases: cases}, nil
+}
+
+func decodeCases(data []byte, expected int) ([]FixtureCase, error) {
+	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	if len(lines) != expected || len(lines) > FixtureCaseLimit {
+		return nil, fmt.Errorf("fixture case count is %d; manifest declares %d", len(lines), expected)
+	}
+	cases := make([]FixtureCase, len(lines))
+	totalMaterialized := 0
+	for ordinal, line := range lines {
+		if len(line) == 0 || len(line) > RequestBodyLimit*2 {
+			return nil, fmt.Errorf("fixture case %d exceeds the case byte limit", ordinal)
+		}
+		if err := decodeStrict(line, &cases[ordinal]); err != nil {
+			return nil, fmt.Errorf("decode fixture case %d: %w", ordinal, err)
+		}
+		item := cases[ordinal]
+		if item.SchemaVersion != "screeninglab-fixture-case-v1" || item.Ordinal != ordinal || item.ExpectedOutcomeOrigin == "" ||
+			len(item.Request) == 0 || len(item.ExpectedOutcome) == 0 || !json.Valid(item.Request) || !json.Valid(item.ExpectedOutcome) {
+			return nil, fmt.Errorf("fixture case %d has invalid identity or missing request/outcome", ordinal)
+		}
+		caseID := requestID(item.Request)
+		if caseID == "" || len(caseID) > 1024 {
+			return nil, fmt.Errorf("fixture case %d request identity is missing or exceeds 1024 bytes", ordinal)
+		}
+		if len(item.Request)+len(item.ExpectedOutcome) > ResultBodyLimit {
+			return nil, fmt.Errorf("fixture case %d exceeds the materialized result limit", ordinal)
+		}
+		totalMaterialized += len(item.Request) + len(item.ExpectedOutcome)
+		if totalMaterialized > ResultBodyLimit {
+			return nil, errors.New("fixture workload exceeds the aggregate materialized result limit")
+		}
+	}
+	return cases, nil
+}
+
+func decodeStrict(data []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		if err == nil {
+			return errors.New("multiple JSON values are not allowed")
+		}
+		return err
+	}
+	return nil
+}
+
+func readBounded(path string, limit int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("file exceeds %d-byte limit", limit)
+	}
+	return data, nil
+}

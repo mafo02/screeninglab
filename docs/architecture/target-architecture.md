@@ -1,6 +1,6 @@
 # Target architecture
 
-Status: M2.0 proposal for architecture-owner review. This document is the authoritative target architecture; implementation remains subject to later milestone approval.
+Status: M2.0 target architecture, clarified by ADR-0008. M2.1–M2.3 establish the shared contracts, Java node and Go Control-set Repository; M2.4 adds the Go Lab Instance Manager and thin operator CLI as the first complete vertical slice.
 
 ## Purpose and constraints
 
@@ -41,7 +41,7 @@ flowchart LR
 
 The UI may call a repository or fabric directly for its management functions. The manager configures only its immediate dependencies: Screening Nodes, Control-set Repository, Payment Data Fabric and List Data Fabric. The repository depends on List Data Fabric; a node depends on the repository for preparation. The Synthetic Universe is a shared specification or immutable artifact, never a seventh runnable component.
 
-M2.3 implements the Control-set Repository as an independent Go process over the existing portable Control Set contracts. It owns logical validation, fingerprinting, publication, immutable local storage, reference inspection and retirement. Screening Nodes continue to own physical preparation and screening execution; their retrieval dependency is used only during preparation.
+M2.3 implements the Control-set Repository as an independent Go process over the existing portable Control Set contracts. It owns logical validation, fingerprinting, publication, immutable local storage, reference inspection and retirement. Screening Nodes continue to own physical preparation and screening execution; their retrieval dependency is used only during preparation. M2.4 implements Lab Job loading, Run orchestration, independent verification and correlated result persistence in the Lab Instance Manager. The CLI remains a client of the Lab Management API and does not own experiment lifecycle behavior. M1 handcrafted fixtures temporarily provide the workload and expected outcomes until the Payment Data Fabric is implemented.
 
 | Component | Initial configured dependencies |
 |---|---|
