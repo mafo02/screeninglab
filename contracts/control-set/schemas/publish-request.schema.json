@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Control Set publication request v1",
+  "type": "object",
+  "properties": {
+    "identity": { "$ref": "../../screening/schemas/common.schema.json#/$defs/identity" },
+    "datasetsJson": { "type": "string", "minLength": 2 },
+    "policiesJson": { "type": "string", "minLength": 2 },
+    "publicationProvenance": { "$ref": "manifest.schema.json#/properties/publicationProvenance" }
+  },
+  "required": ["identity", "datasetsJson", "policiesJson", "publicationProvenance"],
+  "additionalProperties": false
+}

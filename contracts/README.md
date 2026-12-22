@@ -6,7 +6,7 @@ These contracts are language-independent descriptions of logical HTTP/JSON opera
 |---|---|---|
 | `screening/` | Screening Node / Lab Instance Manager | Screening API v1 and M1-compatible request/outcome values |
 | `node-management/` | Screening Node / Lab Instance Manager | Node Management API v1 |
-| `control-set/` | Control-set Repository / Screening Node | Immutable Control Set v1 and exact-byte retrieval |
+| `control-set/` | Control-set Repository / Screening Node | Immutable Control Set v1, management lifecycle and exact-byte retrieval |
 | `benchmark/` | Benchmark implementations | Existing M1 benchmark protocol under `specifications/`; no duplicate is defined here |
 
 Wire schemas validate shape, types and local field constraints. They cannot establish all domain semantics. Each contract README records cross-field rules such as identity uniqueness, reference resolution, counts, capability compatibility and immutable artifact hashes. Consumers must apply those checks before use.

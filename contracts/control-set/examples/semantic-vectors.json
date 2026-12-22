@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "screeninglab-control-set-semantic-vectors-v1",
+  "normalization": "NFC_LOWER_ROOT:1",
+  "normalizationVectors": [
+    { "input": "E\u0301LODIE", "normalized": "élodie" },
+    { "input": "\u0130", "normalized": "i\u0307" },
+    { "input": "\u039F\u03A3", "normalized": "ος" },
+    { "input": "\ud801\udc00", "normalized": "\ud801\udc28" }
+  ],
+  "javaStringOrderVectors": [
+    { "first": "\ud800\udc00", "second": "\ue000", "firstBeforeSecond": true }
+  ]
+}

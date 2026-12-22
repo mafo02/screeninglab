@@ -140,6 +140,15 @@ def main():
     for name in ("artifact-integrity-error", "unsupported-capability-error", "unprepared-control-set-error"):
         validate(error_schema, node / f"examples/{name}.json")
 
+    validate(control / "schemas/publish-request.schema.json", control / "examples/publish-request.json")
+    validate(control / "schemas/publish-response.schema.json", control / "examples/publish-response.json")
+    validate(control / "schemas/control-set-list.schema.json", control / "examples/control-set-list.json")
+    validate(control / "schemas/control-set-reference-response.schema.json", control / "examples/reference-response.json")
+    validate(control / "schemas/retire-request.schema.json", control / "examples/retire-request.json")
+    validate(control / "schemas/control-set-reference-response.schema.json", control / "examples/retire-response.json")
+    must_reject(control / "schemas/publish-request.schema.json", control / "examples/malformed-publish-request.json")
+    validate(control / "schemas/semantic-vectors.schema.json", control / "examples/semantic-vectors.json")
+
     print(
         f"Validated {openapi_count} OpenAPI documents, {len(schema_paths)} JSON Schemas, "
         f"{example_count} positive examples and rejection of {rejected_example_count} negative examples; "

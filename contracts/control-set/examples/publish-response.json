@@ -1,0 +1,9 @@
+{
+  "reference": {
+    "id": "handcrafted-snapshot",
+    "version": "1",
+    "semanticFingerprint": "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b",
+    "manifestSha256": "5d721f263b66ef2256f25a1cba096073758abae111d0bdfc0c8ddfb3f86ed54a"
+  },
+  "state": "PUBLISHED"
+}

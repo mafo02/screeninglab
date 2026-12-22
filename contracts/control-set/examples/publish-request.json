@@ -1,0 +1,12 @@
+{
+  "identity": {
+    "id": "handcrafted-snapshot",
+    "version": "1"
+  },
+  "datasetsJson": "{\"schemaVersion\":\"screeninglab-fixture-datasets-v1\",\"datasets\":[{\"identity\":{\"id\":\"fixture-dataset\",\"version\":\"1\"},\"records\":[{\"sourceIdentity\":{\"authority\":\"test-authority\",\"source\":\"source-a\",\"recordId\":\"record-a\"},\"names\":[{\"value\":\"ALPHA\",\"provenance\":{\"source\":\"source-a\",\"recordReference\":\"record-a\",\"attributeReference\":\"primary\"}},{\"value\":\"Alpha Alias\",\"provenance\":{\"source\":\"source-a\",\"recordReference\":\"record-a\",\"attributeReference\":\"alias\"}}],\"designations\":[]},{\"sourceIdentity\":{\"authority\":\"test-authority\",\"source\":\"source-b\",\"recordId\":\"record-b\"},\"names\":[{\"value\":\"ALPHA\",\"provenance\":{\"source\":\"source-b\",\"recordReference\":\"record-b\",\"attributeReference\":\"primary\"}},{\"value\":\"Élodie\",\"provenance\":{\"source\":\"source-b\",\"recordReference\":\"record-b\",\"attributeReference\":\"unicode\"}}],\"designations\":[{\"programme\":\"programme-x\",\"value\":\"listed\"}]}]}]}\n",
+  "policiesJson": "{\"schemaVersion\":\"screeninglab-fixture-policies-v1\",\"policies\":[{\"identity\":{\"id\":\"fixture-identity\",\"version\":\"1\"},\"applicableRoles\":[\"creditor\",\"debtor\"],\"requiredRoles\":[\"debtor\"],\"datasets\":[{\"id\":\"fixture-dataset\",\"version\":\"1\"}],\"strategies\":[{\"id\":\"EXACT_NAME\",\"version\":\"1\"}],\"normalization\":{\"id\":\"IDENTITY\",\"version\":\"1\"}},{\"identity\":{\"id\":\"fixture-unicode\",\"version\":\"1\"},\"applicableRoles\":[\"debtor\"],\"requiredRoles\":[\"debtor\"],\"datasets\":[{\"id\":\"fixture-dataset\",\"version\":\"1\"}],\"strategies\":[{\"id\":\"EXACT_NAME\",\"version\":\"1\"}],\"normalization\":{\"id\":\"NFC_LOWER_ROOT\",\"version\":\"1\"}}]}\n",
+  "publicationProvenance": {
+    "kind": "derived-example",
+    "sourceReference": "docs/conformance/handcrafted"
+  }
+}

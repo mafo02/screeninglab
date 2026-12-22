@@ -1,0 +1,185 @@
+package controlset
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+)
+
+const handcraftedFingerprint = "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b"
+
+func handcrafted(t *testing.T) Publication {
+	t.Helper()
+	datasets, err := os.ReadFile("../../../docs/conformance/handcrafted/datasets.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies, err := os.ReadFile("../../../docs/conformance/handcrafted/policies.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Publication{Identity: Identity{ID: "handcrafted-snapshot", Version: "1"}, DatasetsJSON: string(datasets), PoliciesJSON: string(policies), PublicationProvenance: Provenance{Kind: "milestone-test", SourceReference: "docs/conformance/handcrafted"}}
+}
+
+func TestCompileReproducesHandcraftedJavaFingerprintAndPreservesPayloadBytes(t *testing.T) {
+	publication := handcrafted(t)
+	artifact, err := Compile(publication, 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if artifact.Reference.SemanticFingerprint != handcraftedFingerprint {
+		t.Fatalf("fingerprint=%s, want %s", artifact.Reference.SemanticFingerprint, handcraftedFingerprint)
+	}
+	if string(artifact.Datasets) != publication.DatasetsJSON || string(artifact.Policies) != publication.PoliciesJSON {
+		t.Fatal("compilation changed exact canonical payload bytes")
+	}
+	if sha(artifact.Manifest) != artifact.Reference.ManifestSHA256 {
+		t.Fatal("manifest reference hash does not describe exact bytes")
+	}
+	var manifest Manifest
+	if err := DecodeStrict(artifact.Manifest, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Payloads["datasets.json"].SHA256 != sha(artifact.Datasets) || manifest.Payloads["policies.json"].SHA256 != sha(artifact.Policies) {
+		t.Fatal("manifest payload hashes do not describe exact bytes")
+	}
+}
+
+func TestPolicyAndDatasetContainerOrderDoesNotChangeMeaning(t *testing.T) {
+	publication := handcrafted(t)
+	baseline, err := Compile(publication, 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data datasetsPayload
+	var policies policiesPayload
+	if err := DecodeStrict([]byte(publication.DatasetsJSON), &data); err != nil {
+		t.Fatal(err)
+	}
+	if err := DecodeStrict([]byte(publication.PoliciesJSON), &policies); err != nil {
+		t.Fatal(err)
+	}
+	for i, j := 0, len(data.Datasets)-1; i < j; i, j = i+1, j-1 {
+		data.Datasets[i], data.Datasets[j] = data.Datasets[j], data.Datasets[i]
+	}
+	for i, j := 0, len(policies.Policies)-1; i < j; i, j = i+1, j-1 {
+		policies.Policies[i], policies.Policies[j] = policies.Policies[j], policies.Policies[i]
+	}
+	for i := range policies.Policies {
+		if len(policies.Policies[i].ApplicableRoles) > 1 {
+			policies.Policies[i].ApplicableRoles[0], policies.Policies[i].ApplicableRoles[1] = policies.Policies[i].ApplicableRoles[1], policies.Policies[i].ApplicableRoles[0]
+		}
+	}
+	publication.DatasetsJSON = marshal(t, data)
+	publication.PoliciesJSON = marshal(t, policies)
+	result, err := Compile(publication, 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Reference.SemanticFingerprint != baseline.Reference.SemanticFingerprint {
+		t.Fatalf("equivalent ordering changed fingerprint: %s vs %s", result.Reference.SemanticFingerprint, baseline.Reference.SemanticFingerprint)
+	}
+}
+
+func TestSemanticallySignificantRecordAndNameOrderChangesFingerprint(t *testing.T) {
+	publication := handcrafted(t)
+	baseline, err := Compile(publication, 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data datasetsPayload
+	if err := DecodeStrict([]byte(publication.DatasetsJSON), &data); err != nil {
+		t.Fatal(err)
+	}
+	data.Datasets[0].Records[0], data.Datasets[0].Records[1] = data.Datasets[0].Records[1], data.Datasets[0].Records[0]
+	publication.DatasetsJSON = marshal(t, data)
+	reordered, err := Compile(publication, 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reordered.Reference.SemanticFingerprint == baseline.Reference.SemanticFingerprint {
+		t.Fatal("record order must affect semantic fingerprint")
+	}
+}
+
+func TestJavaUnicodeNormalizationAndUTF16OrderingVectors(t *testing.T) {
+	var shared struct {
+		NormalizationVectors []struct {
+			Input      string `json:"input"`
+			Normalized string `json:"normalized"`
+		} `json:"normalizationVectors"`
+		JavaStringOrderVectors []struct {
+			First             string `json:"first"`
+			Second            string `json:"second"`
+			FirstBeforeSecond bool   `json:"firstBeforeSecond"`
+		} `json:"javaStringOrderVectors"`
+	}
+	contents, err := os.ReadFile("../../../contracts/control-set/examples/semantic-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(contents, &shared); err != nil {
+		t.Fatal(err)
+	}
+	for _, vector := range shared.NormalizationVectors {
+		if got := normalize(vector.Input, "NFC_LOWER_ROOT"); got != vector.Normalized {
+			t.Errorf("normalize(%q)=%q want %q", vector.Input, got, vector.Normalized)
+		}
+	}
+	for _, vector := range shared.JavaStringOrderVectors {
+		if got := javaLess(vector.First, vector.Second); got != vector.FirstBeforeSecond {
+			t.Errorf("javaLess(%q,%q)=%t want %t", vector.First, vector.Second, got, vector.FirstBeforeSecond)
+		}
+	}
+	if !javaBlank("\u2003") || javaBlank("\u00a0") {
+		t.Fatal("blank classification must match Java String.isBlank, including nonbreaking-space behavior")
+	}
+}
+
+func TestStrictJSONRejectsDuplicateUnknownAndUnpairedUnicode(t *testing.T) {
+	for _, input := range []string{`{"value":"a","value":"b"}`, `{"value":"\uD800"}`, `{"value":"\uDC00"}`, `{"value":"x","extra":1}`, `{"Value":"case-folded field"}`} {
+		var value struct {
+			Value string `json:"value"`
+		}
+		if err := DecodeStrict([]byte(input), &value); err == nil {
+			t.Errorf("DecodeStrict accepted %s", input)
+		}
+	}
+	if err := DecodeStrict([]byte("{\"value\":\"\xff\"}"), new(any)); err == nil {
+		t.Fatal("DecodeStrict accepted invalid UTF-8")
+	}
+}
+
+func TestCompileRejectsInvalidReferencesUnsupportedCapabilitiesAndMissingArrays(t *testing.T) {
+	base := handcrafted(t)
+	badReference := base
+	badReference.PoliciesJSON = strings.Replace(badReference.PoliciesJSON, `"fixture-dataset"`, `"absent-dataset"`, 1)
+	if _, err := Compile(badReference, 16<<20); err == nil {
+		t.Fatal("unresolved policy reference was accepted")
+	}
+	badCapability := base
+	badCapability.PoliciesJSON = strings.Replace(badCapability.PoliciesJSON, `"EXACT_NAME"`, `"OTHER"`, 1)
+	if _, err := Compile(badCapability, 16<<20); err == nil || !strings.Contains(err.Error(), "unsupported matching capability") {
+		t.Fatalf("unsupported strategy error=%v", err)
+	}
+	missingArray := base
+	missingArray.DatasetsJSON = `{"schemaVersion":"screeninglab-fixture-datasets-v1","datasets":[{"identity":{"id":"d","version":"1"},"records":[{"sourceIdentity":{"authority":"a","source":"s","recordId":"r"},"names":null,"designations":[]}]}]}`
+	if _, err := Compile(missingArray, 16<<20); err == nil {
+		t.Fatal("null required array was accepted")
+	}
+	blankName := base
+	blankName.DatasetsJSON = strings.Replace(blankName.DatasetsJSON, `"ALPHA"`, `"\u2003"`, 1)
+	if _, err := Compile(blankName, 16<<20); err == nil {
+		t.Fatal("Java-blank identity name was accepted")
+	}
+}
+
+func marshal(t *testing.T, value any) string {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Control Set cross-language semantic vectors v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": "screeninglab-control-set-semantic-vectors-v1" },
+    "normalization": { "const": "NFC_LOWER_ROOT:1" },
+    "normalizationVectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": { "input": { "type": "string" }, "normalized": { "type": "string" } },
+        "required": ["input", "normalized"],
+        "additionalProperties": false
+      }
+    },
+    "javaStringOrderVectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": { "first": { "type": "string" }, "second": { "type": "string" }, "firstBeforeSecond": { "type": "boolean" } },
+        "required": ["first", "second", "firstBeforeSecond"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["schemaVersion", "normalization", "normalizationVectors", "javaStringOrderVectors"],
+  "additionalProperties": false
+}

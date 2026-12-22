@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Control Set retirement request v1",
+  "type": "object",
+  "properties": { "reference": { "$ref": "control-set-reference.schema.json" } },
+  "required": ["reference"],
+  "additionalProperties": false
+}

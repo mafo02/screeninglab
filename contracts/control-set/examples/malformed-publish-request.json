@@ -1,0 +1,7 @@
+{
+  "identity": { "id": "example", "version": "1" },
+  "datasetsJson": "{}",
+  "policiesJson": "{}",
+  "publicationProvenance": { "kind": "fixture", "sourceReference": "example" },
+  "semanticFingerprint": "caller-supplied-values-are-not-accepted"
+}
