@@ -13,4 +13,4 @@ lab show <run-id> --json
 
 Set `SCREENINGLAB_MANAGER_URL` or pass `--manager-url` to select the manager. A failed experiment is printed with its retained diagnostic and returns a nonzero exit status.
 
-Run the complete local laboratory from the repository root using `./lab.sh run handcrafted`. The launcher starts isolated loopback services, publishes the handcrafted Control Set through the repository API, invokes this CLI and retains results under `lab-results/runs/<runId>/run.json`. No container runtime or manually started service is needed.
+Run the local laboratory from the repository root with `./lab.sh up`, then submit with `./lab.sh run handcrafted`. The CLI uses the Lab Management API and the manager owns preparation, screening, verification, cleanup and result retention. Results are stored under `lab-results/runs/<runId>/run.json` and remain after `./lab.sh down` or a restart. If there is no persistent session, `./lab.sh run handcrafted` retains the isolated, self-cleaning workflow. See the [root laboratory guide](../README.md) for addresses and API examples.

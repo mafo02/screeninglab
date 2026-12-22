@@ -65,7 +65,7 @@ The objective is simple, understandable, predictable and measurable software, no
 
 ### 4. Verify
 
-Run the toolchain and verification commands from the component project that owns the implementation. For the M1 Java reference project:
+Run the toolchain and verification commands from the component project that owns the implementation. The Java reference project has its native Maven Wrapper under `screening-nodes/java/`:
 
 ```sh
 cd screening-nodes/java
@@ -74,7 +74,9 @@ java -version
 ./mvnw clean verify
 ```
 
-The root `./mvnw` is only a compatibility forwarder to the Java project. Do not treat it as a root Maven reactor or cross-component build.
+There is no root Maven wrapper or cross-component build. Go modules and the Java Maven project are built independently with their native toolchains. Use `./lab.sh run handcrafted` for the self-cleaning isolated end-to-end workflow when no persistent session is recorded. Use `./lab.sh up`, `status`, `logs` and `down` for the persistent local laboratory; `./lab.sh run handcrafted` reuses a healthy persistent session without rebuilding services. Lifecycle ownership, ports and failure handling are documented in the root README and M2.4.1 milestone specification.
+
+The M1 Java benchmark runner is `screening-nodes/java/bench.sh`; do not rely on root-level benchmark forwarders. The root `lab.sh` owns local process lifecycle only, while experiment orchestration remains in the Lab Instance Manager.
 
 Run any additional milestone-specific acceptance checks, smoke tests or benchmarks. Inspect the final diff and repository status. Report actual commands and outcomes, including failures, skipped checks and environmental limitations. Never claim an unexecuted check passed.
 

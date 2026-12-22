@@ -21,3 +21,42 @@ Startup diagnostics report effective node and resource configuration. Preparatio
 `smoke-node.sh` builds the executable and test client, starts a test-only JDK artifact server and launches the actual packaged JAR as a child process. It compares all existing handcrafted M1 HTTP outcomes with the established semantic comparator, then stops the repository and verifies screening still works, preparation is idempotent and release removes readiness. It cleans up the child process on success or failure.
 
 Repository-level benchmark fixtures, suites, reports, handcrafted conformance assets and specifications remain at repository root. `bench.sh` sets distinct repository, Java-project and caller roots so relative user-supplied paths continue to resolve from the caller.
+
+## M1 interactive laboratory and CLI
+
+The same JAR retains the M1 line-oriented REPL and headless commands. Start the REPL after building with `./mvnw -q -DskipTests package`:
+
+```sh
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar
+```
+
+The REPL starts with a small deterministic configuration and does not generate a dataset or workload until asked. Enter `help` for commands, `quit` or EOF to exit. It uses ordinary line input and output and does not require terminal mode changes. Headless examples:
+
+```sh
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --help
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json dataset summary
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar --json run 0 20
+java -jar target/screening-lab-0.1.0-SNAPSHOT.jar fixtures verify ../../docs/conformance/handcrafted
+```
+
+Common REPL commands:
+
+| Command | Purpose |
+| --- | --- |
+| `config show`, `config set`, `config load`, `config save` | Inspect and edit the bounded laboratory configuration. Invalid edits leave active state intact. |
+| `population inspect <ordinal>` | Generate one identity from the configured population. |
+| `dataset generate`, `dataset summary`, `dataset inspect <ordinal>` | Generate and inspect canonical sanctions data and provenance. |
+| `workload prepare`, `workload summary`, `workload inspect <ordinal>` | Prepare and inspect the random access request workload. |
+| `truth inspect <ordinal>` | Inspect separate synthetic identity truth; it is not passed to the screening engine. |
+| `policy list`, `policy validate`, `normalize`, `compare` | Inspect policy selections and versioned comparison behavior. |
+| `snapshot compile`, `snapshot summary`, `snapshot inspect` | Compile and inspect immutable prepared values. |
+| `engine prepare`, `engine summary`, `screen <ordinal>` | Bind the reference engine to the prepared snapshot and screen one request. |
+| `run [start count]` | Evaluate a sequential ordinal range and report outcomes and separate synthetic identity metrics. |
+| `fixtures export <directory> [start count]` | Write a portable bundle with exact payload hashes and expected outcomes. Existing destinations are refused. |
+| `fixtures verify <directory>` | Recompile a fixture bundle and compare full outcome semantics in isolated state. |
+
+Configuration defaults and limits are for a deterministic interactive flow, not realism or performance measurement. `NFC_LOWER_ROOT:1` applies NFC, root-locale lowercase, then NFC; it does not trim, remove accents or perform full Unicode case folding. See [language-independent screening semantics](../../docs/architecture/screening-semantics.md), [portable fixture rules](../../docs/architecture/conformance-fixtures.md), and the [benchmark protocol](../../specifications/benchmark-protocol.md) for canonical details.
+
+Headless JSON output uses the versioned `screeninglab-json-v1` structure. Valid screening outcomes return status 0; fixture semantic mismatches return status 1; malformed bundles, invalid arguments and missing prerequisites return status 2. Screening output contains attribution and required evidence but no synthetic identity truth. The reference engine and its matching behavior are documented in [screening semantics](../../docs/architecture/screening-semantics.md).
+
+For the multi-component laboratory and persistent local service lifecycle, use the repository-root [`lab.sh`](../../README.md) launcher. The Java project owns its Maven wrapper and native benchmark runner; there are no root Java or benchmark forwarding scripts.
