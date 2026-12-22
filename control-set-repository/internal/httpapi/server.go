@@ -94,7 +94,12 @@ func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		code, status := publicationError(err)
 		log.Printf("control-set publication failed id=%q version=%q code=%s elapsedMs=%d", request.Identity.ID, request.Identity.Version, code, time.Since(started).Milliseconds())
-		writeError(w, status, code, publicMessage(code))
+		message := publicMessage(code)
+		var categorized *controlset.Error
+		if errors.As(err, &categorized) && categorized.Category == controlset.IncompatibleSemantics {
+			message = err.Error()
+		}
+		writeError(w, status, code, message)
 		return
 	}
 	status := http.StatusCreated
@@ -255,6 +260,8 @@ func publicationError(err error) (string, int) {
 			return "insufficient_resources", http.StatusConflict
 		case controlset.InvalidRepresentation:
 			return "invalid_wire_representation", http.StatusBadRequest
+		case controlset.IncompatibleSemantics:
+			return "control_set_incompatible", http.StatusConflict
 		}
 	}
 	return "control_set_incompatible", http.StatusConflict

@@ -2,8 +2,10 @@ package controlset
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -128,7 +130,20 @@ func TestJavaUnicodeNormalizationAndUTF16OrderingVectors(t *testing.T) {
 			Java27SemanticFingerprint      string   `json:"java27SemanticFingerprint"`
 			GoUnicode17SemanticFingerprint string   `json:"goUnicode17SemanticFingerprint"`
 			Equivalent                     bool     `json:"equivalent"`
+			NormalizationMode              string   `json:"normalizationMode"`
+			AcceptedByGoRepository         bool     `json:"acceptedByGoRepository"`
+			RejectionCodePoint             string   `json:"rejectionCodePoint"`
 		} `json:"fingerprintVectors"`
+		PermittedNFCNameVectors []struct {
+			CodePoint             string `json:"codePoint"`
+			Input                 string `json:"input"`
+			Java27Normalized      string `json:"java27Normalized"`
+			GoUnicode17Normalized string `json:"goUnicode17Normalized"`
+		} `json:"permittedNFCNameVectors"`
+		PermittedNFCNameCodePointRanges []struct {
+			First string `json:"first"`
+			Last  string `json:"last"`
+		} `json:"permittedNFCNameCodePointRanges"`
 	}
 	contents, err := os.ReadFile("../../../contracts/control-set/examples/semantic-vectors.json")
 	if err != nil {
@@ -160,7 +175,14 @@ func TestJavaUnicodeNormalizationAndUTF16OrderingVectors(t *testing.T) {
 		}
 	}
 	for _, vector := range shared.FingerprintVectors {
-		artifact, err := Compile(fingerprintVectorPublication(t, vector.NameValues), 16<<20)
+		artifact, err := Compile(fingerprintVectorPublication(t, vector.NameValues, vector.NormalizationMode), 16<<20)
+		if !vector.AcceptedByGoRepository {
+			var categorized *Error
+			if !errors.As(err, &categorized) || categorized.Category != IncompatibleSemantics || !strings.Contains(err.Error(), "U+"+vector.RejectionCodePoint) {
+				t.Errorf("%s Compile error=%v, want control_set_incompatible naming U+%s", vector.Name, err, vector.RejectionCodePoint)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatalf("%s compile: %v", vector.Name, err)
 		}
@@ -171,12 +193,45 @@ func TestJavaUnicodeNormalizationAndUTF16OrderingVectors(t *testing.T) {
 			t.Errorf("%s is marked equivalent but fingerprints differ", vector.Name)
 		}
 	}
+	seenCodePoints := make(map[rune]bool, len(shared.PermittedNFCNameVectors))
+	for _, vector := range shared.PermittedNFCNameVectors {
+		codePoint, err := strconv.ParseInt(vector.CodePoint, 16, 32)
+		if err != nil {
+			t.Errorf("invalid permitted code point %q: %v", vector.CodePoint, err)
+			continue
+		}
+		point := rune(codePoint)
+		if seenCodePoints[point] || vector.Input != string(point) || !permittedNFCRune(point) {
+			t.Errorf("invalid or duplicate permitted NFC vector U+%s", vector.CodePoint)
+		}
+		seenCodePoints[point] = true
+		if got := normalize(vector.Input, "NFC_LOWER_ROOT"); got != vector.Java27Normalized || got != vector.GoUnicode17Normalized {
+			t.Errorf("permitted U+%s normalization=%q, Java=%q Go=%q", vector.CodePoint, got, vector.Java27Normalized, vector.GoUnicode17Normalized)
+		}
+	}
+	if len(seenCodePoints) != 157 {
+		t.Errorf("permitted NFC vectors cover %d code points, want 157", len(seenCodePoints))
+	}
+	if len(shared.PermittedNFCNameCodePointRanges) != 4 {
+		t.Errorf("shared permitted NFC repertoire has %d ranges, want exactly four", len(shared.PermittedNFCNameCodePointRanges))
+	}
+	for _, expected := range []struct{ first, last string }{{"0020", "007E"}, {"00C0", "00D6"}, {"00D8", "00F6"}, {"00F8", "00FF"}} {
+		found := false
+		for _, actual := range shared.PermittedNFCNameCodePointRanges {
+			if actual.First == expected.first && actual.Last == expected.last {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("shared permitted NFC repertoire lacks U+%s–U+%s", expected.first, expected.last)
+		}
+	}
 	if !javaBlank("\u2003") || javaBlank("\u00a0") {
 		t.Fatal("blank classification must match Java String.isBlank, including nonbreaking-space behavior")
 	}
 }
 
-func fingerprintVectorPublication(t *testing.T, names []string) Publication {
+func fingerprintVectorPublication(t *testing.T, names []string, normalizationMode string) Publication {
 	t.Helper()
 	nameValues := make([]identityName, len(names))
 	for i, value := range names {
@@ -192,7 +247,7 @@ func fingerprintVectorPublication(t *testing.T, names []string) Publication {
 	policies := policiesPayload{SchemaVersion: PolicySchema, Policies: []policy{{
 		Identity: Identity{ID: "fixture-policy", Version: "1"}, ApplicableRoles: []string{"debtor"}, RequiredRoles: []string{"debtor"},
 		Datasets: []Identity{{ID: "fixture-dataset", Version: "1"}}, Strategies: []versionedID{{ID: "EXACT_NAME", Version: "1"}},
-		Normalization: versionedID{ID: "NFC_LOWER_ROOT", Version: "1"},
+		Normalization: versionedID{ID: normalizationMode, Version: "1"},
 	}}}
 	return Publication{Identity: Identity{ID: "vector", Version: "1"}, DatasetsJSON: marshal(t, datasets), PoliciesJSON: marshal(t, policies), PublicationProvenance: Provenance{Kind: "test", SourceReference: "fixture"}}
 }
@@ -232,6 +287,40 @@ func TestCompileRejectsInvalidReferencesUnsupportedCapabilitiesAndMissingArrays(
 	blankName.DatasetsJSON = strings.Replace(blankName.DatasetsJSON, `"ALPHA"`, `"\u2003"`, 1)
 	if _, err := Compile(blankName, 16<<20); err == nil {
 		t.Fatal("Java-blank identity name was accepted")
+	}
+}
+
+func TestNFCPublicationRepertoireAndIdentityUnrestrictedUnicode(t *testing.T) {
+	for _, value := range []string{"A" + strings.Repeat("\u0301", 128), "ΑΣ\U0001e5eeΒ", "東京", "🙂", "\u0301"} {
+		publication := handcrafted(t)
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		publication.DatasetsJSON = strings.Replace(publication.DatasetsJSON, `"ALPHA"`, string(encoded), 1)
+		_, err = Compile(publication, 16<<20)
+		var categorized *Error
+		if !errors.As(err, &categorized) || categorized.Category != IncompatibleSemantics {
+			t.Errorf("NFC publication accepted/rejected incorrectly for %q: %v", value, err)
+		}
+	}
+
+	publication := handcrafted(t)
+	publication.PoliciesJSON = strings.ReplaceAll(publication.PoliciesJSON, `"NFC_LOWER_ROOT"`, `"IDENTITY"`)
+	unicodeName := "東京🙂"
+	encoded, _ := json.Marshal(unicodeName)
+	publication.DatasetsJSON = strings.Replace(publication.DatasetsJSON, `"ALPHA"`, string(encoded), 1)
+	if _, err := Compile(publication, 16<<20); err != nil {
+		t.Fatalf("IDENTITY publication rejected valid Unicode name: %v", err)
+	}
+
+	// Other canonical text fields retain their existing Unicode semantics.
+	publication = handcrafted(t)
+	publication.Identity.ID = "control-set-東京"
+	publication.PublicationProvenance.Kind = "公開"
+	publication.PublicationProvenance.SourceReference = "東京"
+	if _, err := Compile(publication, 16<<20); err != nil {
+		t.Fatalf("NFC name repertoire restriction affected unrelated canonical text: %v", err)
 	}
 }
 

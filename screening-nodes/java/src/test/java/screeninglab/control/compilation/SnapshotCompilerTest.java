@@ -49,6 +49,11 @@ class SnapshotCompilerTest {
             assertEquals(vector.get("java27Normalized"),
                     NormalizationMode.NFC_LOWER_ROOT.normalize((String) vector.get("input")), (String) vector.get("name"));
         }
+        for (Map<String, Object> vector : vectorObjects(vectors, "permittedNFCNameVectors")) {
+            String actual = NormalizationMode.NFC_LOWER_ROOT.normalize((String) vector.get("input"));
+            assertEquals(vector.get("java27Normalized"), actual, "permitted U+" + vector.get("codePoint"));
+            assertEquals(vector.get("goUnicode17Normalized"), actual, "permitted U+" + vector.get("codePoint"));
+        }
         for (Map<String, Object> vector : vectorObjects(vectors, "fingerprintVectors")) {
             DatasetIdentity datasetId = new DatasetIdentity("fixture-dataset", "1");
             List<IdentityName> names = new java.util.ArrayList<>();
@@ -62,11 +67,13 @@ class SnapshotCompilerTest {
             SubjectRole debtor = new SubjectRole("debtor");
             ScreeningProfile vectorPolicy = new ScreeningProfile(new PolicyReference("fixture-policy", "1"),
                     Set.of(debtor), Set.of(debtor), List.of(datasetId), Set.of(MatchingStrategy.EXACT_NAME),
-                    NormalizationMode.NFC_LOWER_ROOT);
+                    NormalizationMode.valueOf((String) vector.get("normalizationMode")));
             String actual = compiler.compile(new SnapshotIdentity("vector", "1"), List.of(vectorDataset),
                     List.of(vectorPolicy), "vector").manifest().semanticFingerprint();
             assertEquals(vector.get("java27SemanticFingerprint"), actual, (String) vector.get("name"));
-            assertEquals(vector.get("equivalent"), actual.equals(vector.get("goUnicode17SemanticFingerprint")), (String) vector.get("name"));
+            if ((Boolean) vector.get("acceptedByGoRepository")) {
+                assertEquals(vector.get("goUnicode17SemanticFingerprint"), actual, (String) vector.get("name"));
+            }
         }
     }
 

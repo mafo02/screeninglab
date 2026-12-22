@@ -85,6 +85,36 @@ func TestInvalidPublicationLeavesNoVisibleArtifact(t *testing.T) {
 	}
 }
 
+func TestNFCRepertoireRejectionLeavesNoPersistentEntryAndRepositoryReopens(t *testing.T) {
+	dir := t.TempDir()
+	repo, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publication := testPublication(t)
+	publication.DatasetsJSON = strings.Replace(publication.DatasetsJSON, `"ALPHA"`, `"\u6771\u4eac"`, 1)
+	if _, _, err := repo.Publish(publication); err == nil || !strings.Contains(err.Error(), "U+6771") {
+		t.Fatalf("unsupported NFC name error=%v", err)
+	}
+	if entries := repo.List(); len(entries) != 0 {
+		t.Fatalf("rejected publication became visible: %+v", entries)
+	}
+	controlSets, err := os.ReadDir(filepath.Join(dir, "control-sets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(controlSets) != 0 {
+		t.Fatalf("rejected publication persisted entries: %+v", controlSets)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("repository did not reopen after rejection: %v", err)
+	}
+	if entries := reopened.List(); len(entries) != 0 {
+		t.Fatalf("reopened rejected publication visible: %+v", entries)
+	}
+}
+
 func TestOversizedManifestPublicationLeavesRepositoryReopenable(t *testing.T) {
 	dir := t.TempDir()
 	repo, err := Open(dir)

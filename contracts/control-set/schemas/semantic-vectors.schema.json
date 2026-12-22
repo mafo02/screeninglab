@@ -17,9 +17,33 @@
           "java27Normalized": { "type": "string" },
           "goUnicode17Normalized": { "type": "string" },
           "equivalent": { "type": "boolean" },
-          "note": { "type": "string" }
+          "note": { "type": "string" },
+          "acceptedByGoRepository": { "type": "boolean" },
+          "publicationErrorCode": { "const": "control_set_incompatible" },
+          "rejectionCodePoint": { "type": "string", "pattern": "^[0-9A-F]{4,6}$" }
         },
         "required": ["name", "input", "java27Normalized", "goUnicode17Normalized", "equivalent"]
+      }
+    },
+    "permittedNFCNameCodePointRanges": {
+      "const": [
+        { "first": "0020", "last": "007E" },
+        { "first": "00C0", "last": "00D6" },
+        { "first": "00D8", "last": "00F6" },
+        { "first": "00F8", "last": "00FF" }
+      ]
+    },
+    "permittedNFCNameVectors": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "codePoint": { "type": "string", "pattern": "^[0-9A-F]{4,6}$" },
+          "input": { "type": "string", "minLength": 1 },
+          "java27Normalized": { "type": "string" },
+          "goUnicode17Normalized": { "type": "string" }
+        },
+        "required": ["codePoint", "input", "java27Normalized", "goUnicode17Normalized"]
       }
     },
     "javaStringOrderVectors": {
@@ -41,12 +65,16 @@
           "nameValues": { "type": "array", "minItems": 1, "items": { "type": "string" } },
           "java27SemanticFingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "goUnicode17SemanticFingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "equivalent": { "type": "boolean" }
+          "equivalent": { "type": "boolean" },
+          "normalizationMode": { "enum": ["IDENTITY", "NFC_LOWER_ROOT"] },
+          "acceptedByGoRepository": { "type": "boolean" },
+          "publicationErrorCode": { "const": "control_set_incompatible" },
+          "rejectionCodePoint": { "type": "string", "pattern": "^[0-9A-F]{4,6}$" }
         },
-        "required": ["name", "nameValues", "java27SemanticFingerprint", "goUnicode17SemanticFingerprint", "equivalent"]
+        "required": ["name", "nameValues", "java27SemanticFingerprint", "goUnicode17SemanticFingerprint", "equivalent", "normalizationMode", "acceptedByGoRepository"]
       }
     }
   },
-  "required": ["schemaVersion", "unicodeVersion", "javaRuntime", "normalization", "normalizationVectors", "javaStringOrderVectors", "fingerprintVectors"],
+  "required": ["schemaVersion", "unicodeVersion", "javaRuntime", "normalization", "normalizationVectors", "permittedNFCNameCodePointRanges", "permittedNFCNameVectors", "javaStringOrderVectors", "fingerprintVectors"],
   "additionalProperties": false
 }

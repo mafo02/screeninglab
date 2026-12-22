@@ -315,6 +315,22 @@ func Compile(publication Publication, maxPayloadBytes int64) (Artifact, error) {
 		if item.Normalization.Version != "1" || (item.Normalization.ID != "IDENTITY" && item.Normalization.ID != "NFC_LOWER_ROOT") {
 			return Artifact{}, categoryError(UnsupportedCapability, "unsupported normalization capability %s:%s", item.Normalization.ID, item.Normalization.Version)
 		}
+		if item.Normalization.ID == "NFC_LOWER_ROOT" {
+			for _, ref := range item.Datasets {
+				data := datasetByIdentity[ref]
+				for recordIndex, record := range data.Records {
+					for nameIndex, name := range record.Names {
+						for _, codePoint := range name.Value {
+							if !permittedNFCRune(codePoint) {
+								return Artifact{}, categoryError(IncompatibleSemantics,
+									"policy %q dataset %q version %q record[%d] name[%d] contains U+%04X outside the M2.3 NFC_LOWER_ROOT:1 publication repertoire",
+									item.Identity.ID, ref.ID, ref.Version, recordIndex, nameIndex, codePoint)
+							}
+						}
+					}
+				}
+			}
+		}
 		capabilities[Capability{Kind: "matching-strategy", ID: "EXACT_NAME", Version: "1"}] = struct{}{}
 		capabilities[Capability{Kind: "normalization", ID: item.Normalization.ID, Version: item.Normalization.Version}] = struct{}{}
 		for _, ref := range item.Datasets {
@@ -415,6 +431,13 @@ func Compile(publication Publication, maxPayloadBytes int64) (Artifact, error) {
 	}
 	ref := Reference{ID: publication.Identity.ID, Version: publication.Identity.Version, SemanticFingerprint: semantic, ManifestSHA256: sha(manifestBytes)}
 	return Artifact{Reference: ref, Manifest: manifestBytes, Datasets: bytes.Clone(datasetBytes), Policies: bytes.Clone(policyBytes), Publication: publication}, nil
+}
+
+func permittedNFCRune(r rune) bool {
+	return (r >= 0x0020 && r <= 0x007E) ||
+		(r >= 0x00C0 && r <= 0x00D6) ||
+		(r >= 0x00D8 && r <= 0x00F6) ||
+		(r >= 0x00F8 && r <= 0x00FF)
 }
 
 func DecodeStrict(data []byte, target any) error {

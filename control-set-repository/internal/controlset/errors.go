@@ -9,6 +9,7 @@ const (
 	UnsupportedCapability ErrorCategory = "unsupported_capability"
 	ResourceLimit         ErrorCategory = "resource_limit"
 	RequestTooLarge       ErrorCategory = "request_too_large"
+	IncompatibleSemantics ErrorCategory = "incompatible_semantics"
 	IdentityConflict      ErrorCategory = "identity_conflict"
 	IdentityNotFound      ErrorCategory = "identity_not_found"
 )

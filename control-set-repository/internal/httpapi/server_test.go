@@ -128,6 +128,26 @@ func TestManagementHTTPRejectsJavaBlankPublicationProvenance(t *testing.T) {
 	}
 }
 
+func TestManagementHTTPReportsNFCRepertoireConflict(t *testing.T) {
+	handler, publication := testAPI(t)
+	publication.DatasetsJSON = strings.Replace(publication.DatasetsJSON, `"ALPHA"`, `"\u6771\u4eac"`, 1)
+	body, err := json.Marshal(publication)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := request(handler, http.MethodPost, "/v1/control-sets/publish", body, "application/json")
+	if response.Code != http.StatusConflict {
+		t.Fatalf("publish status=%d body=%s", response.Code, response.Body.String())
+	}
+	var envelope map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope["code"] != "control_set_incompatible" || !strings.Contains(envelope["message"], "U+6771") {
+		t.Fatalf("error envelope=%v", envelope)
+	}
+}
+
 func TestAPIUsesSmallBoundedConcurrentCompilationCapacity(t *testing.T) {
 	api := newAPI(nil)
 	if got := cap(api.compileSlots); got != maxConcurrentCompilations {

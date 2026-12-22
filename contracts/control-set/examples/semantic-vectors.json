@@ -9,7 +9,10 @@
       "input": "A\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
       "java27Normalized": "\u00e1\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
       "goUnicode17Normalized": "\u00e1\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u034f\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u034f\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u034f\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u034f\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
-      "equivalent": false
+      "equivalent": false,
+      "acceptedByGoRepository": false,
+      "publicationErrorCode": "control_set_incompatible",
+      "rejectionCodePoint": "0301"
     },
     {
       "name": "root-locale-dotted-i",
@@ -38,7 +41,10 @@
       "java27Normalized": "\u03b1\u03c2\ud839\uddee\u03b2",
       "goUnicode17Normalized": "\u03b1\u03c3\ud839\uddee\u03b2",
       "equivalent": false,
-      "note": "U+1E5EE OL ONAL SIGN MU is Case_Ignorable in Unicode 17; Java 27 Final_Cased word-boundary handling and x/text Unicode 17 default Final_Sigma differ for this context."
+      "note": "U+1E5EE OL ONAL SIGN MU is Case_Ignorable in Unicode 17; Java 27 Final_Cased word-boundary handling and x/text Unicode 17 default Final_Sigma differ for this context.",
+      "acceptedByGoRepository": false,
+      "publicationErrorCode": "control_set_incompatible",
+      "rejectionCodePoint": "0391"
     },
     {
       "name": "supplementary-deseret-case",
@@ -57,6 +63,20 @@
   ],
   "fingerprintVectors": [
     {
+      "name": "complete-fingerprint-permitted-repertoire",
+      "normalizationMode": "NFC_LOWER_ROOT",
+      "nameValues": [
+        "ALPHA",
+        "\u00c9lodie",
+        "\u00ff",
+        "A"
+      ],
+      "java27SemanticFingerprint": "6aadf68d4d4a76625bcf0c04af9c66276b9da8a1e37852203490cdd4ddfbb151",
+      "goUnicode17SemanticFingerprint": "6aadf68d4d4a76625bcf0c04af9c66276b9da8a1e37852203490cdd4ddfbb151",
+      "equivalent": true,
+      "acceptedByGoRepository": true
+    },
+    {
       "name": "complete-fingerprint-equivalent-unicode-set",
       "nameValues": [
         "\u039f\u03a3",
@@ -66,7 +86,11 @@
       ],
       "java27SemanticFingerprint": "cfec59e4d7cb9cc60e2ab573d000ae25e8c6e527e351f7ed0c7a788618c20f2d",
       "goUnicode17SemanticFingerprint": "cfec59e4d7cb9cc60e2ab573d000ae25e8c6e527e351f7ed0c7a788618c20f2d",
-      "equivalent": true
+      "equivalent": true,
+      "normalizationMode": "NFC_LOWER_ROOT",
+      "acceptedByGoRepository": false,
+      "publicationErrorCode": "control_set_incompatible",
+      "rejectionCodePoint": "039F"
     },
     {
       "name": "complete-fingerprint-long-unicode-set",
@@ -79,7 +103,11 @@
       ],
       "java27SemanticFingerprint": "8ae352057ffe36391cc345b2d0541128a668afe5f4e64e2b6e70455e94380bc7",
       "goUnicode17SemanticFingerprint": "25740f088ab7f7e3d56ee1fb7b730444bf8502e57356212852730da65204bea7",
-      "equivalent": false
+      "equivalent": false,
+      "normalizationMode": "NFC_LOWER_ROOT",
+      "acceptedByGoRepository": false,
+      "publicationErrorCode": "control_set_incompatible",
+      "rejectionCodePoint": "0301"
     },
     {
       "name": "complete-fingerprint-unicode-17-sigma-context",
@@ -88,7 +116,987 @@
       ],
       "java27SemanticFingerprint": "530b948a9853024867229c2f95784c1f3aa8eea7e8468820771663f1304992b5",
       "goUnicode17SemanticFingerprint": "26dc2bb8f93e3c5f729332dbf21be60b65b21b04afd4d582e2cd52fd573755aa",
-      "equivalent": false
+      "equivalent": false,
+      "normalizationMode": "NFC_LOWER_ROOT",
+      "acceptedByGoRepository": false,
+      "publicationErrorCode": "control_set_incompatible",
+      "rejectionCodePoint": "0391"
+    },
+    {
+      "name": "complete-fingerprint-identity-unrestricted-unicode",
+      "normalizationMode": "IDENTITY",
+      "nameValues": [
+        "A\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
+        "\u0391\u03a3\ud839\uddee\u0392",
+        "\u6771\u4eac",
+        "\ud83d\ude42"
+      ],
+      "java27SemanticFingerprint": "07679525b612698f514f1ce1ac341e320646b648961153ad91074d2461f09e0f",
+      "goUnicode17SemanticFingerprint": "07679525b612698f514f1ce1ac341e320646b648961153ad91074d2461f09e0f",
+      "equivalent": true,
+      "acceptedByGoRepository": true
+    }
+  ],
+  "permittedNFCNameCodePointRanges": [
+    {
+      "first": "0020",
+      "last": "007E"
+    },
+    {
+      "first": "00C0",
+      "last": "00D6"
+    },
+    {
+      "first": "00D8",
+      "last": "00F6"
+    },
+    {
+      "first": "00F8",
+      "last": "00FF"
+    }
+  ],
+  "permittedNFCNameVectors": [
+    {
+      "codePoint": "0020",
+      "input": " ",
+      "java27Normalized": " ",
+      "goUnicode17Normalized": " "
+    },
+    {
+      "codePoint": "0021",
+      "input": "!",
+      "java27Normalized": "!",
+      "goUnicode17Normalized": "!"
+    },
+    {
+      "codePoint": "0022",
+      "input": "\"",
+      "java27Normalized": "\"",
+      "goUnicode17Normalized": "\""
+    },
+    {
+      "codePoint": "0023",
+      "input": "#",
+      "java27Normalized": "#",
+      "goUnicode17Normalized": "#"
+    },
+    {
+      "codePoint": "0024",
+      "input": "$",
+      "java27Normalized": "$",
+      "goUnicode17Normalized": "$"
+    },
+    {
+      "codePoint": "0025",
+      "input": "%",
+      "java27Normalized": "%",
+      "goUnicode17Normalized": "%"
+    },
+    {
+      "codePoint": "0026",
+      "input": "&",
+      "java27Normalized": "&",
+      "goUnicode17Normalized": "&"
+    },
+    {
+      "codePoint": "0027",
+      "input": "'",
+      "java27Normalized": "'",
+      "goUnicode17Normalized": "'"
+    },
+    {
+      "codePoint": "0028",
+      "input": "(",
+      "java27Normalized": "(",
+      "goUnicode17Normalized": "("
+    },
+    {
+      "codePoint": "0029",
+      "input": ")",
+      "java27Normalized": ")",
+      "goUnicode17Normalized": ")"
+    },
+    {
+      "codePoint": "002A",
+      "input": "*",
+      "java27Normalized": "*",
+      "goUnicode17Normalized": "*"
+    },
+    {
+      "codePoint": "002B",
+      "input": "+",
+      "java27Normalized": "+",
+      "goUnicode17Normalized": "+"
+    },
+    {
+      "codePoint": "002C",
+      "input": ",",
+      "java27Normalized": ",",
+      "goUnicode17Normalized": ","
+    },
+    {
+      "codePoint": "002D",
+      "input": "-",
+      "java27Normalized": "-",
+      "goUnicode17Normalized": "-"
+    },
+    {
+      "codePoint": "002E",
+      "input": ".",
+      "java27Normalized": ".",
+      "goUnicode17Normalized": "."
+    },
+    {
+      "codePoint": "002F",
+      "input": "/",
+      "java27Normalized": "/",
+      "goUnicode17Normalized": "/"
+    },
+    {
+      "codePoint": "0030",
+      "input": "0",
+      "java27Normalized": "0",
+      "goUnicode17Normalized": "0"
+    },
+    {
+      "codePoint": "0031",
+      "input": "1",
+      "java27Normalized": "1",
+      "goUnicode17Normalized": "1"
+    },
+    {
+      "codePoint": "0032",
+      "input": "2",
+      "java27Normalized": "2",
+      "goUnicode17Normalized": "2"
+    },
+    {
+      "codePoint": "0033",
+      "input": "3",
+      "java27Normalized": "3",
+      "goUnicode17Normalized": "3"
+    },
+    {
+      "codePoint": "0034",
+      "input": "4",
+      "java27Normalized": "4",
+      "goUnicode17Normalized": "4"
+    },
+    {
+      "codePoint": "0035",
+      "input": "5",
+      "java27Normalized": "5",
+      "goUnicode17Normalized": "5"
+    },
+    {
+      "codePoint": "0036",
+      "input": "6",
+      "java27Normalized": "6",
+      "goUnicode17Normalized": "6"
+    },
+    {
+      "codePoint": "0037",
+      "input": "7",
+      "java27Normalized": "7",
+      "goUnicode17Normalized": "7"
+    },
+    {
+      "codePoint": "0038",
+      "input": "8",
+      "java27Normalized": "8",
+      "goUnicode17Normalized": "8"
+    },
+    {
+      "codePoint": "0039",
+      "input": "9",
+      "java27Normalized": "9",
+      "goUnicode17Normalized": "9"
+    },
+    {
+      "codePoint": "003A",
+      "input": ":",
+      "java27Normalized": ":",
+      "goUnicode17Normalized": ":"
+    },
+    {
+      "codePoint": "003B",
+      "input": ";",
+      "java27Normalized": ";",
+      "goUnicode17Normalized": ";"
+    },
+    {
+      "codePoint": "003C",
+      "input": "<",
+      "java27Normalized": "<",
+      "goUnicode17Normalized": "<"
+    },
+    {
+      "codePoint": "003D",
+      "input": "=",
+      "java27Normalized": "=",
+      "goUnicode17Normalized": "="
+    },
+    {
+      "codePoint": "003E",
+      "input": ">",
+      "java27Normalized": ">",
+      "goUnicode17Normalized": ">"
+    },
+    {
+      "codePoint": "003F",
+      "input": "?",
+      "java27Normalized": "?",
+      "goUnicode17Normalized": "?"
+    },
+    {
+      "codePoint": "0040",
+      "input": "@",
+      "java27Normalized": "@",
+      "goUnicode17Normalized": "@"
+    },
+    {
+      "codePoint": "0041",
+      "input": "A",
+      "java27Normalized": "a",
+      "goUnicode17Normalized": "a"
+    },
+    {
+      "codePoint": "0042",
+      "input": "B",
+      "java27Normalized": "b",
+      "goUnicode17Normalized": "b"
+    },
+    {
+      "codePoint": "0043",
+      "input": "C",
+      "java27Normalized": "c",
+      "goUnicode17Normalized": "c"
+    },
+    {
+      "codePoint": "0044",
+      "input": "D",
+      "java27Normalized": "d",
+      "goUnicode17Normalized": "d"
+    },
+    {
+      "codePoint": "0045",
+      "input": "E",
+      "java27Normalized": "e",
+      "goUnicode17Normalized": "e"
+    },
+    {
+      "codePoint": "0046",
+      "input": "F",
+      "java27Normalized": "f",
+      "goUnicode17Normalized": "f"
+    },
+    {
+      "codePoint": "0047",
+      "input": "G",
+      "java27Normalized": "g",
+      "goUnicode17Normalized": "g"
+    },
+    {
+      "codePoint": "0048",
+      "input": "H",
+      "java27Normalized": "h",
+      "goUnicode17Normalized": "h"
+    },
+    {
+      "codePoint": "0049",
+      "input": "I",
+      "java27Normalized": "i",
+      "goUnicode17Normalized": "i"
+    },
+    {
+      "codePoint": "004A",
+      "input": "J",
+      "java27Normalized": "j",
+      "goUnicode17Normalized": "j"
+    },
+    {
+      "codePoint": "004B",
+      "input": "K",
+      "java27Normalized": "k",
+      "goUnicode17Normalized": "k"
+    },
+    {
+      "codePoint": "004C",
+      "input": "L",
+      "java27Normalized": "l",
+      "goUnicode17Normalized": "l"
+    },
+    {
+      "codePoint": "004D",
+      "input": "M",
+      "java27Normalized": "m",
+      "goUnicode17Normalized": "m"
+    },
+    {
+      "codePoint": "004E",
+      "input": "N",
+      "java27Normalized": "n",
+      "goUnicode17Normalized": "n"
+    },
+    {
+      "codePoint": "004F",
+      "input": "O",
+      "java27Normalized": "o",
+      "goUnicode17Normalized": "o"
+    },
+    {
+      "codePoint": "0050",
+      "input": "P",
+      "java27Normalized": "p",
+      "goUnicode17Normalized": "p"
+    },
+    {
+      "codePoint": "0051",
+      "input": "Q",
+      "java27Normalized": "q",
+      "goUnicode17Normalized": "q"
+    },
+    {
+      "codePoint": "0052",
+      "input": "R",
+      "java27Normalized": "r",
+      "goUnicode17Normalized": "r"
+    },
+    {
+      "codePoint": "0053",
+      "input": "S",
+      "java27Normalized": "s",
+      "goUnicode17Normalized": "s"
+    },
+    {
+      "codePoint": "0054",
+      "input": "T",
+      "java27Normalized": "t",
+      "goUnicode17Normalized": "t"
+    },
+    {
+      "codePoint": "0055",
+      "input": "U",
+      "java27Normalized": "u",
+      "goUnicode17Normalized": "u"
+    },
+    {
+      "codePoint": "0056",
+      "input": "V",
+      "java27Normalized": "v",
+      "goUnicode17Normalized": "v"
+    },
+    {
+      "codePoint": "0057",
+      "input": "W",
+      "java27Normalized": "w",
+      "goUnicode17Normalized": "w"
+    },
+    {
+      "codePoint": "0058",
+      "input": "X",
+      "java27Normalized": "x",
+      "goUnicode17Normalized": "x"
+    },
+    {
+      "codePoint": "0059",
+      "input": "Y",
+      "java27Normalized": "y",
+      "goUnicode17Normalized": "y"
+    },
+    {
+      "codePoint": "005A",
+      "input": "Z",
+      "java27Normalized": "z",
+      "goUnicode17Normalized": "z"
+    },
+    {
+      "codePoint": "005B",
+      "input": "[",
+      "java27Normalized": "[",
+      "goUnicode17Normalized": "["
+    },
+    {
+      "codePoint": "005C",
+      "input": "\\",
+      "java27Normalized": "\\",
+      "goUnicode17Normalized": "\\"
+    },
+    {
+      "codePoint": "005D",
+      "input": "]",
+      "java27Normalized": "]",
+      "goUnicode17Normalized": "]"
+    },
+    {
+      "codePoint": "005E",
+      "input": "^",
+      "java27Normalized": "^",
+      "goUnicode17Normalized": "^"
+    },
+    {
+      "codePoint": "005F",
+      "input": "_",
+      "java27Normalized": "_",
+      "goUnicode17Normalized": "_"
+    },
+    {
+      "codePoint": "0060",
+      "input": "`",
+      "java27Normalized": "`",
+      "goUnicode17Normalized": "`"
+    },
+    {
+      "codePoint": "0061",
+      "input": "a",
+      "java27Normalized": "a",
+      "goUnicode17Normalized": "a"
+    },
+    {
+      "codePoint": "0062",
+      "input": "b",
+      "java27Normalized": "b",
+      "goUnicode17Normalized": "b"
+    },
+    {
+      "codePoint": "0063",
+      "input": "c",
+      "java27Normalized": "c",
+      "goUnicode17Normalized": "c"
+    },
+    {
+      "codePoint": "0064",
+      "input": "d",
+      "java27Normalized": "d",
+      "goUnicode17Normalized": "d"
+    },
+    {
+      "codePoint": "0065",
+      "input": "e",
+      "java27Normalized": "e",
+      "goUnicode17Normalized": "e"
+    },
+    {
+      "codePoint": "0066",
+      "input": "f",
+      "java27Normalized": "f",
+      "goUnicode17Normalized": "f"
+    },
+    {
+      "codePoint": "0067",
+      "input": "g",
+      "java27Normalized": "g",
+      "goUnicode17Normalized": "g"
+    },
+    {
+      "codePoint": "0068",
+      "input": "h",
+      "java27Normalized": "h",
+      "goUnicode17Normalized": "h"
+    },
+    {
+      "codePoint": "0069",
+      "input": "i",
+      "java27Normalized": "i",
+      "goUnicode17Normalized": "i"
+    },
+    {
+      "codePoint": "006A",
+      "input": "j",
+      "java27Normalized": "j",
+      "goUnicode17Normalized": "j"
+    },
+    {
+      "codePoint": "006B",
+      "input": "k",
+      "java27Normalized": "k",
+      "goUnicode17Normalized": "k"
+    },
+    {
+      "codePoint": "006C",
+      "input": "l",
+      "java27Normalized": "l",
+      "goUnicode17Normalized": "l"
+    },
+    {
+      "codePoint": "006D",
+      "input": "m",
+      "java27Normalized": "m",
+      "goUnicode17Normalized": "m"
+    },
+    {
+      "codePoint": "006E",
+      "input": "n",
+      "java27Normalized": "n",
+      "goUnicode17Normalized": "n"
+    },
+    {
+      "codePoint": "006F",
+      "input": "o",
+      "java27Normalized": "o",
+      "goUnicode17Normalized": "o"
+    },
+    {
+      "codePoint": "0070",
+      "input": "p",
+      "java27Normalized": "p",
+      "goUnicode17Normalized": "p"
+    },
+    {
+      "codePoint": "0071",
+      "input": "q",
+      "java27Normalized": "q",
+      "goUnicode17Normalized": "q"
+    },
+    {
+      "codePoint": "0072",
+      "input": "r",
+      "java27Normalized": "r",
+      "goUnicode17Normalized": "r"
+    },
+    {
+      "codePoint": "0073",
+      "input": "s",
+      "java27Normalized": "s",
+      "goUnicode17Normalized": "s"
+    },
+    {
+      "codePoint": "0074",
+      "input": "t",
+      "java27Normalized": "t",
+      "goUnicode17Normalized": "t"
+    },
+    {
+      "codePoint": "0075",
+      "input": "u",
+      "java27Normalized": "u",
+      "goUnicode17Normalized": "u"
+    },
+    {
+      "codePoint": "0076",
+      "input": "v",
+      "java27Normalized": "v",
+      "goUnicode17Normalized": "v"
+    },
+    {
+      "codePoint": "0077",
+      "input": "w",
+      "java27Normalized": "w",
+      "goUnicode17Normalized": "w"
+    },
+    {
+      "codePoint": "0078",
+      "input": "x",
+      "java27Normalized": "x",
+      "goUnicode17Normalized": "x"
+    },
+    {
+      "codePoint": "0079",
+      "input": "y",
+      "java27Normalized": "y",
+      "goUnicode17Normalized": "y"
+    },
+    {
+      "codePoint": "007A",
+      "input": "z",
+      "java27Normalized": "z",
+      "goUnicode17Normalized": "z"
+    },
+    {
+      "codePoint": "007B",
+      "input": "{",
+      "java27Normalized": "{",
+      "goUnicode17Normalized": "{"
+    },
+    {
+      "codePoint": "007C",
+      "input": "|",
+      "java27Normalized": "|",
+      "goUnicode17Normalized": "|"
+    },
+    {
+      "codePoint": "007D",
+      "input": "}",
+      "java27Normalized": "}",
+      "goUnicode17Normalized": "}"
+    },
+    {
+      "codePoint": "007E",
+      "input": "~",
+      "java27Normalized": "~",
+      "goUnicode17Normalized": "~"
+    },
+    {
+      "codePoint": "00C0",
+      "input": "\u00c0",
+      "java27Normalized": "\u00e0",
+      "goUnicode17Normalized": "\u00e0"
+    },
+    {
+      "codePoint": "00C1",
+      "input": "\u00c1",
+      "java27Normalized": "\u00e1",
+      "goUnicode17Normalized": "\u00e1"
+    },
+    {
+      "codePoint": "00C2",
+      "input": "\u00c2",
+      "java27Normalized": "\u00e2",
+      "goUnicode17Normalized": "\u00e2"
+    },
+    {
+      "codePoint": "00C3",
+      "input": "\u00c3",
+      "java27Normalized": "\u00e3",
+      "goUnicode17Normalized": "\u00e3"
+    },
+    {
+      "codePoint": "00C4",
+      "input": "\u00c4",
+      "java27Normalized": "\u00e4",
+      "goUnicode17Normalized": "\u00e4"
+    },
+    {
+      "codePoint": "00C5",
+      "input": "\u00c5",
+      "java27Normalized": "\u00e5",
+      "goUnicode17Normalized": "\u00e5"
+    },
+    {
+      "codePoint": "00C6",
+      "input": "\u00c6",
+      "java27Normalized": "\u00e6",
+      "goUnicode17Normalized": "\u00e6"
+    },
+    {
+      "codePoint": "00C7",
+      "input": "\u00c7",
+      "java27Normalized": "\u00e7",
+      "goUnicode17Normalized": "\u00e7"
+    },
+    {
+      "codePoint": "00C8",
+      "input": "\u00c8",
+      "java27Normalized": "\u00e8",
+      "goUnicode17Normalized": "\u00e8"
+    },
+    {
+      "codePoint": "00C9",
+      "input": "\u00c9",
+      "java27Normalized": "\u00e9",
+      "goUnicode17Normalized": "\u00e9"
+    },
+    {
+      "codePoint": "00CA",
+      "input": "\u00ca",
+      "java27Normalized": "\u00ea",
+      "goUnicode17Normalized": "\u00ea"
+    },
+    {
+      "codePoint": "00CB",
+      "input": "\u00cb",
+      "java27Normalized": "\u00eb",
+      "goUnicode17Normalized": "\u00eb"
+    },
+    {
+      "codePoint": "00CC",
+      "input": "\u00cc",
+      "java27Normalized": "\u00ec",
+      "goUnicode17Normalized": "\u00ec"
+    },
+    {
+      "codePoint": "00CD",
+      "input": "\u00cd",
+      "java27Normalized": "\u00ed",
+      "goUnicode17Normalized": "\u00ed"
+    },
+    {
+      "codePoint": "00CE",
+      "input": "\u00ce",
+      "java27Normalized": "\u00ee",
+      "goUnicode17Normalized": "\u00ee"
+    },
+    {
+      "codePoint": "00CF",
+      "input": "\u00cf",
+      "java27Normalized": "\u00ef",
+      "goUnicode17Normalized": "\u00ef"
+    },
+    {
+      "codePoint": "00D0",
+      "input": "\u00d0",
+      "java27Normalized": "\u00f0",
+      "goUnicode17Normalized": "\u00f0"
+    },
+    {
+      "codePoint": "00D1",
+      "input": "\u00d1",
+      "java27Normalized": "\u00f1",
+      "goUnicode17Normalized": "\u00f1"
+    },
+    {
+      "codePoint": "00D2",
+      "input": "\u00d2",
+      "java27Normalized": "\u00f2",
+      "goUnicode17Normalized": "\u00f2"
+    },
+    {
+      "codePoint": "00D3",
+      "input": "\u00d3",
+      "java27Normalized": "\u00f3",
+      "goUnicode17Normalized": "\u00f3"
+    },
+    {
+      "codePoint": "00D4",
+      "input": "\u00d4",
+      "java27Normalized": "\u00f4",
+      "goUnicode17Normalized": "\u00f4"
+    },
+    {
+      "codePoint": "00D5",
+      "input": "\u00d5",
+      "java27Normalized": "\u00f5",
+      "goUnicode17Normalized": "\u00f5"
+    },
+    {
+      "codePoint": "00D6",
+      "input": "\u00d6",
+      "java27Normalized": "\u00f6",
+      "goUnicode17Normalized": "\u00f6"
+    },
+    {
+      "codePoint": "00D8",
+      "input": "\u00d8",
+      "java27Normalized": "\u00f8",
+      "goUnicode17Normalized": "\u00f8"
+    },
+    {
+      "codePoint": "00D9",
+      "input": "\u00d9",
+      "java27Normalized": "\u00f9",
+      "goUnicode17Normalized": "\u00f9"
+    },
+    {
+      "codePoint": "00DA",
+      "input": "\u00da",
+      "java27Normalized": "\u00fa",
+      "goUnicode17Normalized": "\u00fa"
+    },
+    {
+      "codePoint": "00DB",
+      "input": "\u00db",
+      "java27Normalized": "\u00fb",
+      "goUnicode17Normalized": "\u00fb"
+    },
+    {
+      "codePoint": "00DC",
+      "input": "\u00dc",
+      "java27Normalized": "\u00fc",
+      "goUnicode17Normalized": "\u00fc"
+    },
+    {
+      "codePoint": "00DD",
+      "input": "\u00dd",
+      "java27Normalized": "\u00fd",
+      "goUnicode17Normalized": "\u00fd"
+    },
+    {
+      "codePoint": "00DE",
+      "input": "\u00de",
+      "java27Normalized": "\u00fe",
+      "goUnicode17Normalized": "\u00fe"
+    },
+    {
+      "codePoint": "00DF",
+      "input": "\u00df",
+      "java27Normalized": "\u00df",
+      "goUnicode17Normalized": "\u00df"
+    },
+    {
+      "codePoint": "00E0",
+      "input": "\u00e0",
+      "java27Normalized": "\u00e0",
+      "goUnicode17Normalized": "\u00e0"
+    },
+    {
+      "codePoint": "00E1",
+      "input": "\u00e1",
+      "java27Normalized": "\u00e1",
+      "goUnicode17Normalized": "\u00e1"
+    },
+    {
+      "codePoint": "00E2",
+      "input": "\u00e2",
+      "java27Normalized": "\u00e2",
+      "goUnicode17Normalized": "\u00e2"
+    },
+    {
+      "codePoint": "00E3",
+      "input": "\u00e3",
+      "java27Normalized": "\u00e3",
+      "goUnicode17Normalized": "\u00e3"
+    },
+    {
+      "codePoint": "00E4",
+      "input": "\u00e4",
+      "java27Normalized": "\u00e4",
+      "goUnicode17Normalized": "\u00e4"
+    },
+    {
+      "codePoint": "00E5",
+      "input": "\u00e5",
+      "java27Normalized": "\u00e5",
+      "goUnicode17Normalized": "\u00e5"
+    },
+    {
+      "codePoint": "00E6",
+      "input": "\u00e6",
+      "java27Normalized": "\u00e6",
+      "goUnicode17Normalized": "\u00e6"
+    },
+    {
+      "codePoint": "00E7",
+      "input": "\u00e7",
+      "java27Normalized": "\u00e7",
+      "goUnicode17Normalized": "\u00e7"
+    },
+    {
+      "codePoint": "00E8",
+      "input": "\u00e8",
+      "java27Normalized": "\u00e8",
+      "goUnicode17Normalized": "\u00e8"
+    },
+    {
+      "codePoint": "00E9",
+      "input": "\u00e9",
+      "java27Normalized": "\u00e9",
+      "goUnicode17Normalized": "\u00e9"
+    },
+    {
+      "codePoint": "00EA",
+      "input": "\u00ea",
+      "java27Normalized": "\u00ea",
+      "goUnicode17Normalized": "\u00ea"
+    },
+    {
+      "codePoint": "00EB",
+      "input": "\u00eb",
+      "java27Normalized": "\u00eb",
+      "goUnicode17Normalized": "\u00eb"
+    },
+    {
+      "codePoint": "00EC",
+      "input": "\u00ec",
+      "java27Normalized": "\u00ec",
+      "goUnicode17Normalized": "\u00ec"
+    },
+    {
+      "codePoint": "00ED",
+      "input": "\u00ed",
+      "java27Normalized": "\u00ed",
+      "goUnicode17Normalized": "\u00ed"
+    },
+    {
+      "codePoint": "00EE",
+      "input": "\u00ee",
+      "java27Normalized": "\u00ee",
+      "goUnicode17Normalized": "\u00ee"
+    },
+    {
+      "codePoint": "00EF",
+      "input": "\u00ef",
+      "java27Normalized": "\u00ef",
+      "goUnicode17Normalized": "\u00ef"
+    },
+    {
+      "codePoint": "00F0",
+      "input": "\u00f0",
+      "java27Normalized": "\u00f0",
+      "goUnicode17Normalized": "\u00f0"
+    },
+    {
+      "codePoint": "00F1",
+      "input": "\u00f1",
+      "java27Normalized": "\u00f1",
+      "goUnicode17Normalized": "\u00f1"
+    },
+    {
+      "codePoint": "00F2",
+      "input": "\u00f2",
+      "java27Normalized": "\u00f2",
+      "goUnicode17Normalized": "\u00f2"
+    },
+    {
+      "codePoint": "00F3",
+      "input": "\u00f3",
+      "java27Normalized": "\u00f3",
+      "goUnicode17Normalized": "\u00f3"
+    },
+    {
+      "codePoint": "00F4",
+      "input": "\u00f4",
+      "java27Normalized": "\u00f4",
+      "goUnicode17Normalized": "\u00f4"
+    },
+    {
+      "codePoint": "00F5",
+      "input": "\u00f5",
+      "java27Normalized": "\u00f5",
+      "goUnicode17Normalized": "\u00f5"
+    },
+    {
+      "codePoint": "00F6",
+      "input": "\u00f6",
+      "java27Normalized": "\u00f6",
+      "goUnicode17Normalized": "\u00f6"
+    },
+    {
+      "codePoint": "00F8",
+      "input": "\u00f8",
+      "java27Normalized": "\u00f8",
+      "goUnicode17Normalized": "\u00f8"
+    },
+    {
+      "codePoint": "00F9",
+      "input": "\u00f9",
+      "java27Normalized": "\u00f9",
+      "goUnicode17Normalized": "\u00f9"
+    },
+    {
+      "codePoint": "00FA",
+      "input": "\u00fa",
+      "java27Normalized": "\u00fa",
+      "goUnicode17Normalized": "\u00fa"
+    },
+    {
+      "codePoint": "00FB",
+      "input": "\u00fb",
+      "java27Normalized": "\u00fb",
+      "goUnicode17Normalized": "\u00fb"
+    },
+    {
+      "codePoint": "00FC",
+      "input": "\u00fc",
+      "java27Normalized": "\u00fc",
+      "goUnicode17Normalized": "\u00fc"
+    },
+    {
+      "codePoint": "00FD",
+      "input": "\u00fd",
+      "java27Normalized": "\u00fd",
+      "goUnicode17Normalized": "\u00fd"
+    },
+    {
+      "codePoint": "00FE",
+      "input": "\u00fe",
+      "java27Normalized": "\u00fe",
+      "goUnicode17Normalized": "\u00fe"
+    },
+    {
+      "codePoint": "00FF",
+      "input": "\u00ff",
+      "java27Normalized": "\u00ff",
+      "goUnicode17Normalized": "\u00ff"
     }
   ]
 }
