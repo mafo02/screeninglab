@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -19,12 +20,13 @@ import (
 )
 
 type Manager struct {
-	config   Config
-	jobs     *JobCatalog
-	store    *runStore
-	services services
-	mu       sync.Mutex
-	active   bool
+	nativeSchemas func() (benchmarkSchemas, error)
+	config        Config
+	jobs          *JobCatalog
+	store         *runStore
+	services      services
+	mu            sync.Mutex
+	active        bool
 }
 
 type APIError struct {
@@ -49,6 +51,9 @@ func NewManager(config Config) (*Manager, error) {
 	}
 	return &Manager{
 		config: config, jobs: jobs, store: store,
+		nativeSchemas: sync.OnceValues(func() (benchmarkSchemas, error) {
+			return loadBenchmarkSchemas(filepath.Join(config.BenchmarkSuiteRoot, "..", "..", "specifications", "schemas"))
+		}),
 		services: services{repositoryBase: config.RepositoryURL, nodeBase: config.NodeURL,
 			client: &http.Client{Timeout: config.RequestTimeout}},
 	}, nil
@@ -57,11 +62,20 @@ func NewManager(config Config) (*Manager, error) {
 func (m *Manager) Jobs() []Job { return m.jobs.list() }
 
 func (m *Manager) GetRun(runID string) (Run, error) {
+	run, _, err := m.getRunWithNativeEvidence(runID)
+	return run, err
+}
+
+func (m *Manager) getRunWithNativeEvidence(runID string) (Run, *nativeEvidence, error) {
 	run, err := m.store.get(runID)
 	if errors.Is(err, os.ErrNotExist) {
-		return Run{}, &APIError{Code: "run_not_found", Message: "Run was not found", Status: http.StatusNotFound}
+		return Run{}, nil, &APIError{Code: "run_not_found", Message: "Run was not found", Status: http.StatusNotFound}
 	}
-	return run, err
+	if err != nil {
+		return Run{}, nil, err
+	}
+	evidence, err := m.retainedNativeEvidence(run)
+	return run, evidence, err
 }
 
 func (m *Manager) Submit(identity Identity) (Run, error) {
@@ -891,17 +905,17 @@ func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference,
 	return result
 }
 
-func fixtureSubjectsPerRequest(fixture Fixture) int {
+func fixtureSubjectsPerRequest(fixture Fixture) *int {
 	if len(fixture.Cases) == 0 {
-		return 0
+		return nil
 	}
-	var request struct {
-		Subjects []json.RawMessage `json:"subjects"`
+	count := requestSubjectCount(fixture.Cases[0].Request)
+	for _, item := range fixture.Cases[1:] {
+		if requestSubjectCount(item.Request) != count {
+			return nil
+		}
 	}
-	if json.Unmarshal(fixture.Cases[0].Request, &request) != nil {
-		return 0
-	}
-	return len(request.Subjects)
+	return &count
 }
 
 func finishLatencyStatistics(result *BenchmarkResult) {

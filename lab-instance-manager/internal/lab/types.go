@@ -191,71 +191,6 @@ type KernelReportAttribution struct {
 	Provenance            string   `json:"provenance"`
 }
 
-type nativeBenchmarkReport struct {
-	SchemaVersion   string         `json:"schema_version"`
-	ProtocolVersion string         `json:"protocol_version"`
-	ReportKind      string         `json:"report_kind"`
-	ReportID        string         `json:"run_id"`
-	State           string         `json:"state"`
-	Environment     map[string]any `json:"environment"`
-	Implementation  struct {
-		Language      string `json:"language"`
-		EngineID      string `json:"engine_id"`
-		EngineVersion string `json:"engine_version"`
-	} `json:"implementation"`
-	Suite struct {
-		ID      string `json:"suite_id"`
-		Version string `json:"suite_version"`
-		SHA256  string `json:"suite_sha256"`
-	} `json:"suite"`
-	Workloads []nativeBenchmarkWorkload `json:"workloads"`
-}
-
-type nativeBenchmarkWorkload struct {
-	ID                    string            `json:"workload_id"`
-	State                 string            `json:"state"`
-	FixtureHashes         map[string]string `json:"fixture_hashes"`
-	SnapshotFingerprint   string            `json:"snapshot_semantic_fingerprint"`
-	SourceRecordCount     int               `json:"source_record_count"`
-	NameOccurrenceCount   int               `json:"name_occurrence_count"`
-	RequestCount          int               `json:"request_count"`
-	SubjectsPerRequest    int               `json:"subjects_per_request"`
-	ConfiguredRepetitions int               `json:"configured_repetitions"`
-	Conformance           struct {
-		Status        string `json:"status"`
-		CasesChecked  int    `json:"cases_checked"`
-		MismatchCount int    `json:"mismatch_count"`
-	} `json:"conformance"`
-	Repetitions []nativeBenchmarkRepetition `json:"repetitions"`
-}
-
-type nativeBenchmarkRepetition struct {
-	ID                   string                 `json:"repetition_id"`
-	State                string                 `json:"state"`
-	AttemptedEvaluations int                    `json:"attempted_evaluations"`
-	ReturnedEvaluations  int                    `json:"returned_evaluations"`
-	LoopElapsedNS        int64                  `json:"loop_elapsed_ns"`
-	Throughput           float64                `json:"throughput_evaluations_per_second"`
-	Latency              nativeBenchmarkLatency `json:"latency"`
-	DigestValidation     struct {
-		Algorithm      string `json:"algorithm"`
-		MeasuredSHA256 string `json:"measured_sha256"`
-		UntimedSHA256  string `json:"untimed_sha256"`
-		MatchesUntimed bool   `json:"matches_untimed"`
-	} `json:"digest_validation"`
-}
-
-type nativeBenchmarkLatency struct {
-	SampleCount int64   `json:"sample_count"`
-	MinimumNS   int64   `json:"minimum_ns"`
-	MaximumNS   int64   `json:"maximum_ns"`
-	MeanNS      float64 `json:"mean_ns"`
-	P50NS       int64   `json:"p50_ns"`
-	P95NS       int64   `json:"p95_ns"`
-	P99NS       int64   `json:"p99_ns"`
-	P999NS      int64   `json:"p99_9_ns"`
-}
-
 type TechnicalMetrics struct {
 	Status              string          `json:"status"`
 	Baseline            json.RawMessage `json:"baseline,omitempty"`
@@ -295,7 +230,7 @@ type ResolvedInputs struct {
 	SourceRecordCount   int             `json:"sourceRecordCount,omitempty"`
 	NameOccurrenceCount int             `json:"nameOccurrenceCount,omitempty"`
 	RequestCount        int             `json:"requestCount,omitempty"`
-	SubjectsPerRequest  int             `json:"subjectsPerRequest,omitempty"`
+	SubjectsPerRequest  *int            `json:"subjectsPerRequest"`
 }
 
 func (inputs ResolvedInputs) MarshalJSON() ([]byte, error) {

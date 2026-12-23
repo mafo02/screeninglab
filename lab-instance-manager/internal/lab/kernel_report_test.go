@@ -2,6 +2,9 @@ package lab
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,104 +12,349 @@ import (
 	"time"
 )
 
-func TestAssociateKernelReportRequiresExactM1InputsAndRetainsCopy(t *testing.T) {
-	manager, _, root := newTestManager(t, nil)
-	jobBytes, err := os.ReadFile(filepath.Join(root, "lab-instance-manager", "jobs", "reference-compatible.json"))
+type reportObject = map[string]any
+
+func reportWorkload(doc reportObject) reportObject { return doc["workloads"].([]any)[0].(reportObject) }
+func reportRepetition(doc reportObject) reportObject {
+	return reportWorkload(doc)["repetitions"].([]any)[0].(reportObject)
+}
+
+func nativeTestBundle(t *testing.T, manager *Manager, name, fixture string, edit func(reportObject)) (string, string) {
+	t.Helper()
+	source := os.DirFS(filepath.Join("testdata", "native-smoke", fixture))
+	dest := filepath.Join(manager.config.BenchmarkReportRoot, name)
+	if err := os.CopyFS(dest, source); err != nil {
+		t.Fatal(err)
+	}
+	reportPath := filepath.Join(name, "report.json")
+	path := filepath.Join(manager.config.BenchmarkReportRoot, reportPath)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var job Job
-	if err := json.Unmarshal(jobBytes, &job); err != nil {
-		t.Fatal(err)
+	if edit != nil {
+		var obj reportObject
+		if err := json.Unmarshal(data, &obj); err != nil {
+			t.Fatal(err)
+		}
+		edit(obj)
+		data, err = json.Marshal(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	fixture, err := loadFixtureRoots(filepath.Join(root, "docs", "conformance"), filepath.Join(root, "benchmarks", "fixtures", "m1-baseline"), job)
+	return reportPath, digest(data)
+}
+
+func smokeRun(t *testing.T, manager *Manager, id string) Run {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS("testdata/native-smoke"), "first/report.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager.config.BenchmarkReportRoot = t.TempDir()
-	workload := nativeBenchmarkWorkload{ID: job.Suite.WorkloadID, State: "complete", SnapshotFingerprint: fixture.Manifest.Snapshot.SemanticFingerprint, SourceRecordCount: 1000, NameOccurrenceCount: 3000, RequestCount: 1000, SubjectsPerRequest: 4, ConfiguredRepetitions: 1, Repetitions: []nativeBenchmarkRepetition{{ID: "rep-01", State: "complete", AttemptedEvaluations: 1000, ReturnedEvaluations: 1000, LoopElapsedNS: 1000, Throughput: 1000000, Latency: nativeBenchmarkLatency{SampleCount: 1000, MinimumNS: 50, MaximumNS: 500, P50NS: 100, P95NS: 200, P99NS: 300, P999NS: 400}, DigestValidation: struct {
-		Algorithm      string `json:"algorithm"`
-		MeasuredSHA256 string `json:"measured_sha256"`
-		UntimedSHA256  string `json:"untimed_sha256"`
-		MatchesUntimed bool   `json:"matches_untimed"`
-	}{SemanticDigestAlgorithm, strings.Repeat("a", 64), strings.Repeat("a", 64), true}}}, FixtureHashes: map[string]string{
-		"manifest.json": fixture.ManifestSHA256, "datasets.json": fixture.DatasetSHA256, "policies.json": fixture.PolicySHA256, "cases.jsonl": fixture.CasesSHA256,
-	}}
-	workload.Conformance.Status = "passed"
-	workload.Conformance.CasesChecked = 1010
-	report := nativeBenchmarkReport{SchemaVersion: "screeninglab-benchmark-report-v1", ProtocolVersion: "screeninglab-benchmark-protocol-v1", ReportKind: "measured", ReportID: "benchmark-test", State: "complete", Environment: map[string]any{"os_name": "macOS", "architecture": "aarch64"}, Workloads: []nativeBenchmarkWorkload{workload}}
-	report.Suite.ID, report.Suite.Version, report.Suite.SHA256 = job.Suite.ID, job.Suite.Version, job.Suite.SuiteSHA256
-	report.Implementation.Language, report.Implementation.EngineID, report.Implementation.EngineVersion = "java", "reference-screening-engine", "1"
-	data, err := json.Marshal(report)
+	var report nativeBenchmarkReport
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	w := report.Workloads[0]
+	suite := &SuiteReference{ID: report.Suite.ID, Version: report.Suite.Version, SuiteSHA256: report.Suite.SHA256, WorkloadID: w.ID}
+	suiteBytes, err := os.ReadFile(filepath.Join(manager.config.BenchmarkSuiteRoot, suite.ID+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalid := report
-	invalid.Workloads = append([]nativeBenchmarkWorkload(nil), report.Workloads...)
-	invalid.Workloads[0].Repetitions = nil
-	invalidData, _ := json.Marshal(invalid)
-	if err := os.WriteFile(filepath.Join(manager.config.BenchmarkReportRoot, "report.json"), invalidData, 0o600); err != nil {
+	var definition nativeSuite
+	if err := json.Unmarshal(suiteBytes, &definition); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(manager.config.BenchmarkReportRoot, "report.json"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	snapshot := definition.Workloads[0].Fixture.Snapshot
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	run := Run{SchemaVersion: RunSchemaVersionV2, RunID: "42345678-1234-4234-8234-123456789abc", Status: "SUCCEEDED", Phase: "FINALISING_RESULTS", Job: job.Identity, JobDefinition: jobBytes, StartedAt: now, CompletedAt: &now,
-		ResolvedInputs: makeResolvedInputs(job, fixture, ControlSetReference{ID: job.ControlSet.ID, Version: job.ControlSet.Version, SemanticFingerprint: job.ControlSet.SemanticFingerprint}, NodeDescriptor{}, controlSetManifest{Counts: struct {
-			Datasets        int `json:"datasets"`
-			Policies        int `json:"policies"`
-			SourceRecords   int `json:"sourceRecords"`
-			NameOccurrences int `json:"nameOccurrences"`
-		}{2, 1, 1000, 3000}})}
+	job, err := json.Marshal(Job{SchemaVersion: JobSchemaVersionV2, Suite: suite})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := int(w.RequestCount)
+	run := Run{RunID: id, SchemaVersion: RunSchemaVersionV2, Status: "SUCCEEDED", Phase: "FINALISING_RESULTS", CompletedAt: &now,
+		JobDefinition: job, FunctionalDigest: w.Repetitions[0].Digest.MeasuredSHA256, FunctionalDigestAlgorithm: SemanticDigestAlgorithm,
+		FunctionalResult: FunctionalResult{PlannedCases: count, AttemptedCases: count, ReceivedValidOutcomes: count, VerifiedCases: count, MatchingCases: count},
+		ResolvedInputs: &ResolvedInputs{Suite: suite, VerificationProfile: Identity{ID: "full-outcome", Version: "1"}, ControlSet: ControlSetReference{ID: snapshot.ID, Version: snapshot.Version, SemanticFingerprint: snapshot.Fingerprint},
+			SourceRecordCount: int(w.SourceRecordCount), NameOccurrenceCount: int(w.NameOccurrenceCount), RequestCount: count, SubjectsPerRequest: &w.SubjectsPerRequest}}
+	f := &run.ResolvedInputs.Fixture
+	f.ManifestSHA256, f.DatasetSHA256, f.PolicySHA256, f.CasesSHA256, f.CaseCount = w.FixtureHashes["manifest.json"], w.FixtureHashes["datasets.json"], w.FixtureHashes["policies.json"], w.FixtureHashes["cases.jsonl"], count
 	if err := manager.store.save(run); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(manager.config.BenchmarkReportRoot, "report.json"), invalidData, 0o600); err != nil {
-		t.Fatal(err)
+	return run
+}
+
+func TestAssociateKernelReportValidatesM1ContractAndSuite(t *testing.T) {
+	manager, _, _ := newTestManager(t, nil)
+	manager.config.BenchmarkReportRoot = t.TempDir()
+	run := smokeRun(t, manager, "42345678-1234-4234-8234-123456789abc")
+	tests := []struct {
+		name, diagnostic string
+		edit             func(reportObject)
+	}{
+		{"missing metadata", "M1 report schema", func(d reportObject) { delete(d["implementation"].(reportObject), "engine_id") }},
+		{"bad timestamp", "M1 report schema", func(d reportObject) { d["generated_at_utc"] = "2026-02-31T12:00:00Z" }},
+		{"example", "not complete measured evidence", func(d reportObject) { d["report_kind"] = "example" }},
+		{"suite hash", "exact published suite", func(d reportObject) { d["suite"].(reportObject)["suite_sha256"] = strings.Repeat("a", 64) }},
+		{"extra workload", "every published suite workload", func(d reportObject) { d["workloads"] = append(d["workloads"].([]any), reportWorkload(d)) }},
+		{"workload order", "workload order", func(d reportObject) { reportWorkload(d)["workload_id"] = "SMK-02" }},
+		{"fixture", "fixture hash", func(d reportObject) {
+			reportWorkload(d)["fixture_hashes"].(reportObject)["cases.jsonl"] = strings.Repeat("a", 64)
+		}},
+		{"policy", "or policy differs", func(d reportObject) { reportWorkload(d)["policy"].(reportObject)["id"] = "different" }},
+		{"case range", "workload order", func(d reportObject) { reportWorkload(d)["case_range"].(reportObject)["start"] = 1 }},
+		{"workload count", "counts differ from the suite", func(d reportObject) { reportWorkload(d)["name_occurrence_count"] = 1 }},
+		{"warmup", "execution settings", func(d reportObject) { reportWorkload(d)["warmup_full_passes"] = 1 }},
+		{"missing repetition", "repetition completeness", func(d reportObject) { reportWorkload(d)["configured_repetitions"] = 2 }},
+		{"repetition ID", "repetition identity", func(d reportObject) { reportRepetition(d)["repetition_id"] = "rep-02" }},
+		{"conformance scope", "conformance does not reconcile", func(d reportObject) { reportWorkload(d)["conformance"].(reportObject)["cases_checked"] = 100 }},
+		{"returned count", "evaluation or subject counts", func(d reportObject) { reportRepetition(d)["returned_evaluations"] = 99 }},
+		{"throughput", "throughput do not reconcile", func(d reportObject) { reportRepetition(d)["throughput_evaluations_per_second"] = 1 }},
+		{"digest", "does not match untimed", func(d reportObject) {
+			reportRepetition(d)["digest_validation"].(reportObject)["untimed_sha256"] = strings.Repeat("a", 64)
+		}},
+		{"valid unequal digest", "independently verified HTTP Run digest", func(d reportObject) {
+			m := reportRepetition(d)["digest_validation"].(reportObject)
+			m["untimed_sha256"] = strings.Repeat("a", 64)
+			m["measured_sha256"] = m["untimed_sha256"]
+		}},
+		{"sample reference required", "M1 report schema", func(d reportObject) { delete(reportRepetition(d)["latency"].(reportObject), "samples") }},
+		{"sample traversal", "M1 report schema", func(d reportObject) {
+			reportRepetition(d)["latency"].(reportObject)["samples"].(reportObject)["path"] = "../outside.jsonl"
+		}},
+		{"sample unavailable", "latency sidecar", func(d reportObject) {
+			reportRepetition(d)["latency"].(reportObject)["samples"].(reportObject)["path"] = "missing.jsonl"
+		}},
+		{"sample hash", "sidecar count, encoding or SHA-256", func(d reportObject) {
+			reportRepetition(d)["latency"].(reportObject)["samples"].(reportObject)["sha256"] = strings.Repeat("a", 64)
+		}},
+		{"sample summary", "latency percentile", func(d reportObject) { reportRepetition(d)["latency"].(reportObject)["p50_ns"] = 1 }},
 	}
-	if _, err := manager.AssociateKernelReport(run.RunID, "report.json", digest(invalidData)); err == nil {
-		t.Fatal("native report without complete repetition evidence was accepted")
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path, sha := nativeTestBundle(t, manager, fmt.Sprintf("bad-%d", i), "first", tt.edit)
+			_, err := manager.AssociateKernelReport(run.RunID, path, sha)
+			var api *APIError
+			if !errors.As(err, &api) || api.Code != "kernel_report_incompatible" || !strings.Contains(api.Message, tt.diagnostic) {
+				t.Fatalf("want %q, got %v", tt.diagnostic, err)
+			}
+		})
 	}
-	if err := os.WriteFile(filepath.Join(manager.config.BenchmarkReportRoot, "report.json"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	associated, err := manager.AssociateKernelReport(run.RunID, "report.json", digest(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if associated.KernelBenchmarkReport == nil || associated.KernelBenchmarkReport.RunID != report.ReportID || associated.KernelBenchmarkReport.SourcePath != "report.json" || len(associated.Artifacts) != 1 {
-		t.Fatalf("report attribution was not persisted: %+v", associated)
-	}
-	if _, err := manager.GetRun(run.RunID); err != nil {
-		t.Fatalf("retained report failed integrity verification: %v", err)
-	}
-	if _, err := manager.AssociateKernelReport(run.RunID, "report.json", digest(data)); err == nil {
-		t.Fatal("second report association was accepted")
+	if _, err := os.Stat(filepath.Join(manager.store.root, "runs", run.RunID, "kernel-report")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rejected evidence was retained: %v", err)
 	}
 }
 
-func TestAssociateKernelReportRejectsHashAndInputConflicts(t *testing.T) {
-	manager, _, root := newTestManager(t, nil)
-	jobBytes, err := os.ReadFile(filepath.Join(root, "lab-instance-manager", "jobs", "reference-compatible.json"))
+func TestAssociateKernelReportReconcilesIndependentlyResolvedInputs(t *testing.T) {
+	manager, _, _ := newTestManager(t, nil)
+	manager.config.BenchmarkReportRoot = t.TempDir()
+	path, sha := nativeTestBundle(t, manager, "valid", "first", nil)
+	tests := []struct {
+		name, diagnostic string
+		edit             func(*ResolvedInputs)
+	}{
+		{"source records", "workload counts", func(r *ResolvedInputs) { r.SourceRecordCount++ }},
+		{"name occurrences", "workload counts", func(r *ResolvedInputs) { r.NameOccurrenceCount++ }},
+		{"request count", "workload counts", func(r *ResolvedInputs) { r.RequestCount++ }},
+		{"subjects per request", "workload counts", func(r *ResolvedInputs) { n := *r.SubjectsPerRequest + 1; r.SubjectsPerRequest = &n }},
+		{"nonuniform subjects", "workload counts", func(r *ResolvedInputs) { r.SubjectsPerRequest = nil }},
+		{"manifest hash", "native fixture or Control Set", func(r *ResolvedInputs) { r.Fixture.ManifestSHA256 = strings.Repeat("a", 64) }},
+		{"Control Set fingerprint", "native fixture or Control Set", func(r *ResolvedInputs) { r.ControlSet.SemanticFingerprint = strings.Repeat("a", 64) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			run := smokeRun(t, manager, "42345678-1234-4234-8234-123456789abc")
+			tt.edit(run.ResolvedInputs)
+			if err := manager.store.save(run); err != nil {
+				t.Fatal(err)
+			}
+			_, err := manager.AssociateKernelReport(run.RunID, path, sha)
+			var api *APIError
+			if !errors.As(err, &api) || api.Code != "kernel_report_incompatible" || !strings.Contains(api.Message, tt.diagnostic) {
+				t.Fatalf("want %q, got %v", tt.diagnostic, err)
+			}
+		})
+	}
+}
+
+func TestRetainedNativeReportUsesSameContractAndRetainsSidecars(t *testing.T) {
+	manager, _, _ := newTestManager(t, nil)
+	manager.config.BenchmarkReportRoot = t.TempDir()
+	run := smokeRun(t, manager, "42345678-1234-4234-8234-123456789abc")
+	path, sha := nativeTestBundle(t, manager, "valid", "first", nil)
+	associated, err := manager.AssociateKernelReport(run.RunID, path, sha)
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager.config.BenchmarkReportRoot = t.TempDir()
-	data := []byte(`{"schema_version":"screeninglab-benchmark-report-v1","run_id":"x","state":"complete"}`)
-	if err := os.WriteFile(filepath.Join(manager.config.BenchmarkReportRoot, "report.json"), data, 0o600); err != nil {
+	if associated.KernelBenchmarkReport.Path != retainedReportPath {
+		t.Fatal(associated.KernelBenchmarkReport)
+	}
+	if err := os.RemoveAll(manager.config.BenchmarkReportRoot); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	run := Run{SchemaVersion: RunSchemaVersionV2, RunID: "52345678-1234-4234-8234-123456789abc", Status: "SUCCEEDED", Phase: "FINALISING_RESULTS", Job: Identity{ID: "reference-compatible", Version: "1"}, JobDefinition: jobBytes, StartedAt: now, CompletedAt: &now,
-		ResolvedInputs: &ResolvedInputs{ControlSet: ControlSetReference{SemanticFingerprint: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}
+	if _, err := manager.GetRun(run.RunID); err != nil {
+		t.Fatalf("retained bundle relied on original source: %v", err)
+	}
+	in := associated.ResolvedInputs
+	in.RequestCount--
+	if err := manager.store.save(associated); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.GetRun(run.RunID); err == nil || !strings.Contains(err.Error(), "workload counts") {
+		t.Fatalf("retrieval skipped count reconciliation: %v", err)
+	}
+	in.RequestCount++
+	if err := manager.store.save(associated); err != nil {
+		t.Fatal(err)
+	}
+	sidecar := filepath.Join(manager.store.root, "runs", run.RunID, "kernel-report", "samples", "smk-01-rep-01-latency-ns.jsonl")
+	if err := os.WriteFile(sidecar, []byte("0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.GetRun(run.RunID); err == nil || !strings.Contains(err.Error(), "sidecar count") {
+		t.Fatalf("retrieval accepted corrupted samples: %v", err)
+	}
+}
+
+func TestCompareCompliantNativeReports(t *testing.T) {
+	manager, _, _ := newTestManager(t, nil)
+	manager.config.BenchmarkReportRoot = t.TempDir()
+	knownHost := func(d reportObject) {
+		e := d["environment"].(reportObject)
+		e["power_mode"], e["affinity_or_limits"] = "test-power-mode", "test-limits"
+	}
+	add := func(n int, fixture string, edit func(reportObject)) Run {
+		run := smokeRun(t, manager, fmt.Sprintf("%d2345678-1234-4234-8234-123456789abc", n))
+		path, sha := nativeTestBundle(t, manager, fmt.Sprintf("bundle-%d", n), fixture, edit)
+		run, err := manager.AssociateKernelReport(run.RunID, path, sha)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	left := add(1, "first", knownHost)
+	right := add(2, "second", func(d reportObject) {
+		knownHost(d)
+		i := d["implementation"].(reportObject)
+		i["language"], i["engine_id"] = "go", "test-engine"
+	})
+	indexed := add(3, "second", func(d reportObject) {
+		knownHost(d)
+		d["implementation"].(reportObject)["algorithm_class"] = "indexed"
+	})
+	unavailable := add(4, "first", nil)
+	unavailable2 := add(5, "second", nil)
+	reused := add(6, "first", knownHost)
+	for _, tt := range []struct {
+		a, b          Run
+		class, reason string
+		metrics       int
+	}{
+		{left, right, "COMPARABLE", "EXACT_M1", 5},
+		{left, indexed, "NOT_COMPARABLE", "NATIVE_ALGORITHM_CLASS_DIFFERENT", 0},
+		{unavailable, unavailable2, "INSUFFICIENT_EVIDENCE", "NATIVE_EXECUTION_ENVIRONMENT_UNAVAILABLE", 0},
+		{left, reused, "COMPARABLE_WITH_LIMITATIONS", "SAME_NATIVE_REPORT_REUSED", 0},
+	} {
+		got, err := manager.Compare(tt.a.RunID, tt.b.RunID)
+		if err != nil || got.KernelBenchmark.Classification != tt.class || len(got.Metrics) != tt.metrics || len(got.KernelBenchmark.Reasons) == 0 || !strings.Contains(got.KernelBenchmark.Reasons[0], tt.reason) {
+			t.Fatalf("want %s with %d differences, got %+v err=%v", tt.class, tt.metrics, got, err)
+		}
+	}
+}
+
+func TestCompleteReportCannotSelectJustOneReferenceWorkload(t *testing.T) {
+	manager, _, _ := newTestManager(t, nil)
+	manager.config.BenchmarkReportRoot = t.TempDir()
+	run := smokeRun(t, manager, "42345678-1234-4234-8234-123456789abc")
+	suiteBytes, err := os.ReadFile(filepath.Join(manager.config.BenchmarkSuiteRoot, "reference-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := &SuiteReference{ID: "reference-v1", Version: "2", SuiteSHA256: digest(suiteBytes), WorkloadID: "REF-06"}
+	run.ResolvedInputs.Suite = ref
+	run.JobDefinition, err = json.Marshal(Job{SchemaVersion: JobSchemaVersionV2, Suite: ref})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := manager.store.save(run); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.AssociateKernelReport(run.RunID, "report.json", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"); err == nil {
-		t.Fatal("incorrect report hash was accepted")
+	path, sha := nativeTestBundle(t, manager, "partial", "first", func(d reportObject) {
+		s := d["suite"].(reportObject)
+		s["suite_id"], s["suite_version"], s["suite_sha256"] = ref.ID, ref.Version, ref.SuiteSHA256
+		reportWorkload(d)["workload_id"] = ref.WorkloadID
+	})
+	_, err = manager.AssociateKernelReport(run.RunID, path, sha)
+	var api *APIError
+	if !errors.As(err, &api) || api.Code != "kernel_report_incompatible" || !strings.Contains(api.Message, "every published suite workload") {
+		t.Fatalf("partial reference report was not rejected by the suite completeness check: %v", err)
 	}
-	if _, err := manager.AssociateKernelReport(run.RunID, "../report.json", digest(data)); err == nil {
-		t.Fatal("report path traversal was accepted")
+}
+
+func TestNoKernelDifferencesWhenLaterRepetitionIsIncompatible(t *testing.T) {
+	// The association validator rejects malformed repetitions before comparison.
+	// Exercise the comparison guard independently to verify it emits atomically.
+	manager, _, _ := newTestManager(t, nil)
+	manager.config.BenchmarkReportRoot = t.TempDir()
+	load := func(id int, fixture string) (Run, *nativeEvidence) {
+		run := smokeRun(t, manager, fmt.Sprintf("%d2345678-1234-4234-8234-123456789abc", id))
+		path, sha := nativeTestBundle(t, manager, fixture, fixture, func(d reportObject) {
+			e := d["environment"].(reportObject)
+			e["power_mode"], e["affinity_or_limits"] = "test-power-mode", "test-limits"
+		})
+		if _, err := manager.AssociateKernelReport(run.RunID, path, sha); err != nil {
+			t.Fatal(err)
+		}
+		run, evidence, err := manager.getRunWithNativeEvidence(run.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run, evidence
+	}
+	left, a := load(1, "first")
+	right, b := load(2, "second")
+	x, y := a.workload.Repetitions[0], b.workload.Repetitions[0]
+	x.ID, y.ID = "rep-02", "rep-03"
+	a.workload.Repetitions = append(a.workload.Repetitions, x)
+	b.workload.Repetitions = append(b.workload.Repetitions, y)
+	var result Comparison
+	compareKernelReports(left, right, a, b, &result)
+	if result.KernelBenchmark.Classification != "NOT_COMPARABLE" || len(result.Metrics) != 0 {
+		t.Fatalf("comparison emitted differences before checking every repetition: %+v", result)
+	}
+}
+
+func TestReferenceWorkloadRequiresLatencySidecar(t *testing.T) {
+	// Use a complete workload from the measured smoke bundle to exercise the
+	// reference retention requirement without a second copy of the large corpus.
+	data, err := os.ReadFile("testdata/native-smoke/first/report.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report nativeBenchmarkReport
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	suiteBytes, err := os.ReadFile("../../../benchmarks/suites/smoke-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var suite nativeSuite
+	if err := json.Unmarshal(suiteBytes, &suite); err != nil {
+		t.Fatal(err)
+	}
+	workload := report.Workloads[0]
+	workload.Repetitions[0].Latency.Samples.Kind = "inline"
+	err = workload.validate(suite.Workloads[0], true, func(string) ([]byte, error) {
+		t.Fatal("inline samples should be rejected before attempting to open a sidecar")
+		return nil, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "reference workloads require latency sidecars") {
+		t.Fatalf("want reference retention error, got %v", err)
 	}
 }

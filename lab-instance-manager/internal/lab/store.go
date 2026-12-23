@@ -139,48 +139,6 @@ func (s *runStore) finishLatency(run *Run) error {
 	return nil
 }
 
-func (s *runStore) importKernelReport(runID string, data []byte) (ArtifactReference, error) {
-	if !validRunID(runID) || len(data) == 0 || len(data) > ArtifactByteLimit {
-		return ArtifactReference{}, errors.New("native report is invalid or exceeds its byte limit")
-	}
-	directory := filepath.Join(s.root, "runs", runID)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return ArtifactReference{}, err
-	}
-	var total int64
-	for _, name := range []string{"latency-ns.jsonl", "outcomes.jsonl", "latency-ns.jsonl.partial", "outcomes.jsonl.partial", "kernel-report.json"} {
-		info, err := os.Stat(filepath.Join(directory, name))
-		if err == nil {
-			total += info.Size()
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return ArtifactReference{}, err
-		}
-	}
-	if total+int64(len(data)) > RunArtifactLimit {
-		return ArtifactReference{}, errors.New("aggregate Run artifact limit exceeded")
-	}
-	path := filepath.Join(directory, "kernel-report.json")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return ArtifactReference{}, err
-	}
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return ArtifactReference{}, err
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return ArtifactReference{}, err
-	}
-	if err := file.Close(); err != nil {
-		_ = os.Remove(path)
-		return ArtifactReference{}, err
-	}
-	return ArtifactReference{Path: "kernel-report.json", Type: "m1-native-benchmark-report", FormatVersion: "screeninglab-benchmark-report-v1", SHA256: digest(data), Bytes: int64(len(data)), Records: 1}, nil
-}
-
 func openRunStore(root string) (*runStore, error) {
 	if err := os.MkdirAll(filepath.Join(root, "runs"), 0o700); err != nil {
 		return nil, err
@@ -367,43 +325,7 @@ func (s *runStore) get(runID string) (Run, error) {
 			return Run{}, err
 		}
 	}
-	if run.KernelBenchmarkReport != nil {
-		found := false
-		for _, artifact := range run.Artifacts {
-			if artifact.Type == "m1-native-benchmark-report" && artifact.Path == run.KernelBenchmarkReport.Path && artifact.SHA256 == run.KernelBenchmarkReport.SHA256 {
-				data, err := readBounded(filepath.Join(s.root, "runs", runID, artifact.Path), ArtifactByteLimit)
-				var report nativeBenchmarkReport
-				if err == nil && json.Unmarshal(data, &report) == nil && report.ReportID == run.KernelBenchmarkReport.RunID && report.Implementation.Language == "java" && report.Implementation.EngineID == "reference-screening-engine" && report.Implementation.EngineVersion == "1" && report.Suite.ID == run.KernelBenchmarkReport.Suite.ID && report.Suite.Version == run.KernelBenchmarkReport.Suite.Version && run.ResolvedInputs != nil && run.ResolvedInputs.ControlSet.SemanticFingerprint == run.KernelBenchmarkReport.ControlSetFingerprint {
-					for _, workload := range report.Workloads {
-						attribution := run.KernelBenchmarkReport
-						if workload.ID == attribution.WorkloadID && workload.State == "complete" && workload.Conformance.Status == "passed" && workload.Conformance.MismatchCount == 0 && workload.FixtureHashes["manifest.json"] == run.ResolvedInputs.Fixture.ManifestSHA256 && workload.FixtureHashes["datasets.json"] == run.ResolvedInputs.Fixture.DatasetSHA256 && workload.FixtureHashes["policies.json"] == run.ResolvedInputs.Fixture.PolicySHA256 && workload.FixtureHashes["cases.jsonl"] == run.ResolvedInputs.Fixture.CasesSHA256 && workload.SnapshotFingerprint == attribution.ControlSetFingerprint && workload.SourceRecordCount == attribution.SourceRecordCount && workload.NameOccurrenceCount == attribution.NameOccurrenceCount && workload.RequestCount == attribution.RequestCount && workload.SubjectsPerRequest == attribution.SubjectsPerRequest && validNativeRepetitions(workload) {
-							found = true
-							break
-						}
-					}
-				}
-				break
-			}
-		}
-		if !found {
-			return Run{}, errors.New("kernel report attribution does not match its retained artifact")
-		}
-	}
 	return run, nil
-}
-
-func validNativeRepetitions(workload nativeBenchmarkWorkload) bool {
-	if workload.ConfiguredRepetitions < 1 || workload.ConfiguredRepetitions != len(workload.Repetitions) || workload.RequestCount < 1 {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, repetition := range workload.Repetitions {
-		if repetition.ID == "" || seen[repetition.ID] || repetition.State != "complete" || repetition.AttemptedEvaluations != workload.RequestCount || repetition.ReturnedEvaluations != workload.RequestCount || repetition.LoopElapsedNS <= 0 || repetition.Throughput <= 0 || repetition.Latency.SampleCount != int64(workload.RequestCount) || repetition.Latency.MinimumNS < 0 || repetition.Latency.MaximumNS < repetition.Latency.MinimumNS || repetition.Latency.P50NS < repetition.Latency.MinimumNS || repetition.Latency.P95NS < repetition.Latency.P50NS || repetition.Latency.P99NS < repetition.Latency.P95NS || repetition.Latency.P999NS < repetition.Latency.P99NS || repetition.Latency.MaximumNS < repetition.Latency.P999NS || repetition.DigestValidation.Algorithm != SemanticDigestAlgorithm || !validSHA256(repetition.DigestValidation.MeasuredSHA256) || repetition.DigestValidation.MeasuredSHA256 != repetition.DigestValidation.UntimedSHA256 || !repetition.DigestValidation.MatchesUntimed {
-			return false
-		}
-		seen[repetition.ID] = true
-	}
-	return true
 }
 
 func (s *runStore) verifyArtifact(runID string, ref ArtifactReference) error {
@@ -434,13 +356,6 @@ func (s *runStore) verifyArtifact(runID string, ref ArtifactReference) error {
 	case "m1-native-benchmark-report":
 		if ref.FormatVersion != "screeninglab-benchmark-report-v1" || ref.Records != 1 {
 			return errors.New("unsupported native benchmark report format")
-		}
-		var report nativeBenchmarkReport
-		if err := json.Unmarshal(data, &report); err != nil || report.SchemaVersion != "screeninglab-benchmark-report-v1" || report.ProtocolVersion != "screeninglab-benchmark-protocol-v1" || report.ReportKind != "measured" || report.State != "complete" || report.Environment == nil {
-			return errors.New("native benchmark report artifact is malformed or incomplete")
-		}
-		if ref.Records != 1 {
-			return fmt.Errorf("Run artifact %s record count mismatch", ref.Path)
 		}
 	case "latency-samples":
 		if ref.FormatVersion != "screeninglab-latency-jsonl-v1" {

@@ -452,7 +452,7 @@
         "sourceRecordCount": {"type": "integer", "minimum": 1},
         "nameOccurrenceCount": {"type": "integer", "minimum": 1},
         "requestCount": {"type": "integer", "minimum": 1},
-        "subjectsPerRequest": {"type": "integer", "minimum": 1}
+        "subjectsPerRequest": {"type": ["integer", "null"], "minimum": 0}
       }
     },
     "measurement": {
@@ -858,7 +858,7 @@
         },
         "path": {
           "type": "string",
-          "const": "kernel-report.json"
+          "enum": ["kernel-report/report.json", "kernel-report.json"]
         },
         "sha256": {
           "$ref": "#/$defs/sha256"

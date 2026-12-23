@@ -2,6 +2,7 @@ package lab
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,35 +82,48 @@ func TestFailedRunsAndUnavailableEnvironmentDoNotProduceMetricDifferences(t *tes
 			CaseCount      int    `json:"caseCount"`
 		}{CasesSHA256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", CaseCount: 1}},
 		FunctionalResult: FunctionalResult{PlannedCases: 1, AttemptedCases: 1, ReceivedValidOutcomes: 1, VerifiedCases: 1, MatchingCases: 1}, BenchmarkResult: BenchmarkResult{Latency: &LatencyStatistics{Count: 1, MedianNS: 1}}, TechnicalPerformanceMetrics: TechnicalMetrics{Status: "BOUNDARY_OBSERVATIONS", Baseline: environment, Final: environment}}
-	failed := base
-	failed.RunID = "22345678-1234-4234-8234-123456789abc"
-	failed.Status = "FAILED"
-	failed.FailurePhase = "SCREENING_AND_VERIFYING"
-	failed.Diagnostic = "injected failure"
+	base.TechnicalPerformanceMetrics.IntervalDeltas = map[string]any{
+		"processCpuTimeNs": map[string]any{"available": true, "value": 100.0, "unit": "nanoseconds"},
+	}
 	if err := manager.store.save(base); err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.store.save(failed); err != nil {
-		t.Fatal(err)
+	same, err := manager.Compare(base.RunID, base.RunID)
+	if err != nil || same.TechnicalMetrics.Classification != "COMPARABLE_WITH_LIMITATIONS" {
+		t.Fatalf("test telemetry cannot produce an interval comparison: %+v err=%v", same, err)
 	}
-	comparison, err := manager.Compare(base.RunID, failed.RunID)
-	if err != nil || comparison.Functional.Classification != "INSUFFICIENT_EVIDENCE" || comparison.APIPerformance.Classification != "INSUFFICIENT_EVIDENCE" || len(comparison.Metrics) != 0 {
-		t.Fatalf("failed Run produced comparable metric differences: %+v err=%v", comparison, err)
-	}
-	base.RunID = "32345678-1234-4234-8234-123456789abc"
-	base.TechnicalPerformanceMetrics.Baseline = nil
-	base.TechnicalPerformanceMetrics.Final = nil
-	unavailable := base
-	unavailable.RunID = "42345678-1234-4234-8234-123456789abc"
-	if err := manager.store.save(base); err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.store.save(unavailable); err != nil {
-		t.Fatal(err)
-	}
-	comparison, err = manager.Compare(base.RunID, unavailable.RunID)
-	if err != nil || comparison.APIPerformance.Classification != "INSUFFICIENT_EVIDENCE" || len(comparison.Metrics) != 0 || comparison.TechnicalMetrics.Classification != "INSUFFICIENT_EVIDENCE" {
-		t.Fatalf("unavailable environment produced comparable metric differences: %+v err=%v", comparison, err)
+	for i, test := range []struct {
+		name   string
+		update func(*Run)
+	}{
+		{"failed", func(r *Run) { r.Status = "FAILED"; r.FailurePhase = "SCREENING_AND_VERIFYING" }},
+		{"incomplete", func(r *Run) { r.FunctionalResult.VerifiedCases = 0 }},
+		{"same unavailable CPU", func(r *Run) {
+			r.TechnicalPerformanceMetrics.Baseline = json.RawMessage(`{"environment":{"os":"macOS","architecture":"aarch64","cpuModel":"unavailable","logicalCpuCount":8,"physicalMemoryBytes":{"available":true,"value":17179869184}}}`)
+			r.TechnicalPerformanceMetrics.Final = r.TechnicalPerformanceMetrics.Baseline
+		}},
+		{"same unavailable memory", func(r *Run) {
+			r.TechnicalPerformanceMetrics.Baseline = json.RawMessage(`{"environment":{"os":"macOS","architecture":"aarch64","cpuModel":"test CPU","logicalCpuCount":8,"physicalMemoryBytes":{"available":false,"reason":"unsupported"}}}`)
+			r.TechnicalPerformanceMetrics.Final = r.TechnicalPerformanceMetrics.Baseline
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			other := base
+			other.RunID = fmt.Sprintf("%d2345678-1234-4234-8234-123456789abc", i+2)
+			test.update(&other)
+			if err := manager.store.save(other); err != nil {
+				t.Fatal(err)
+			}
+			leftID := base.RunID
+			if i >= 2 {
+				leftID = other.RunID
+			}
+			result, err := manager.Compare(leftID, other.RunID)
+			if err != nil || result.APIPerformance.Classification != "INSUFFICIENT_EVIDENCE" ||
+				result.TechnicalMetrics.Classification != "INSUFFICIENT_EVIDENCE" || len(result.Metrics) != 0 {
+				t.Fatalf("missing evidence produced metric differences: %+v err=%v", result, err)
+			}
+		})
 	}
 }
 
@@ -136,51 +150,6 @@ func TestCompareHistoricalM24ResultReportsMissingEvidenceWithoutInventingValues(
 	result, err := manager.Compare(legacy.RunID, current.RunID)
 	if err != nil || result.Functional.Classification != "INSUFFICIENT_EVIDENCE" || result.APIPerformance.Classification != "INSUFFICIENT_EVIDENCE" || result.KernelBenchmark.Classification != "INSUFFICIENT_EVIDENCE" || len(result.Metrics) != 0 {
 		t.Fatalf("historical comparison invented evidence: %+v err=%v", result, err)
-	}
-}
-
-func TestCompareRunsUsesAssociatedM1KernelObservationsWithoutPooling(t *testing.T) {
-	manager, _, _ := newTestManager(t, nil)
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	create := func(id string, p50 int64, reportID string) {
-		workload := nativeBenchmarkWorkload{ID: "SMK-01", State: "complete", SnapshotFingerprint: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", SourceRecordCount: 100, NameOccurrenceCount: 300, RequestCount: 100, SubjectsPerRequest: 4, ConfiguredRepetitions: 1}
-		workload.Conformance.Status = "passed"
-		workload.Conformance.CasesChecked = 100
-		workload.Repetitions = []nativeBenchmarkRepetition{{ID: "rep-01", State: "complete", LoopElapsedNS: 1000, Throughput: 100, Latency: nativeBenchmarkLatency{SampleCount: 100, MinimumNS: p50 - 5, MaximumNS: p50 + 30, P50NS: p50, P95NS: p50 + 10, P99NS: p50 + 20, P999NS: p50 + 25}}}
-		workload.Repetitions[0].AttemptedEvaluations, workload.Repetitions[0].ReturnedEvaluations = 100, 100
-		workload.Repetitions[0].DigestValidation.Algorithm = SemanticDigestAlgorithm
-		workload.Repetitions[0].DigestValidation.MeasuredSHA256, workload.Repetitions[0].DigestValidation.UntimedSHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-		workload.Repetitions[0].DigestValidation.MatchesUntimed = true
-		report := nativeBenchmarkReport{SchemaVersion: "screeninglab-benchmark-report-v1", ProtocolVersion: "screeninglab-benchmark-protocol-v1", ReportKind: "measured", ReportID: reportID, State: "complete", Environment: map[string]any{"os_name": "macOS", "architecture": "aarch64"}, Workloads: []nativeBenchmarkWorkload{workload}}
-		report.Implementation.Language, report.Implementation.EngineID, report.Implementation.EngineVersion = "java", "reference-screening-engine", "1"
-		report.Suite.ID, report.Suite.Version, report.Suite.SHA256 = "smoke-v1", "2", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-		data, _ := json.Marshal(report)
-		artifact, err := manager.store.importKernelReport(id, data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		run := Run{SchemaVersion: RunSchemaVersionV2, RunID: id, Status: "SUCCEEDED", Phase: "FINALISING_RESULTS", Job: Identity{ID: "reference-compatible", Version: "1"}, StartedAt: now, CompletedAt: &now,
-			FunctionalDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", FunctionalDigestAlgorithm: SemanticDigestAlgorithm,
-			ResolvedInputs:        &ResolvedInputs{ControlSet: ControlSetReference{SemanticFingerprint: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}},
-			KernelBenchmarkReport: &KernelReportAttribution{RunID: reportID, Path: artifact.Path, SHA256: artifact.SHA256, Suite: Identity{ID: "smoke-v1", Version: "2"}, WorkloadID: "SMK-01", ControlSetFingerprint: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", SourceRecordCount: 100, NameOccurrenceCount: 300, RequestCount: 100, SubjectsPerRequest: 4},
-			Artifacts:             []ArtifactReference{artifact}}
-		if err := manager.store.save(run); err != nil {
-			t.Fatal(err)
-		}
-	}
-	create("62345678-1234-4234-8234-123456789abc", 100, "native-a")
-	create("72345678-1234-4234-8234-123456789abc", 90, "native-b")
-	comparison, err := manager.Compare("62345678-1234-4234-8234-123456789abc", "72345678-1234-4234-8234-123456789abc")
-	if err != nil || comparison.KernelBenchmark.Classification != "COMPARABLE" || len(comparison.Metrics) != 4 {
-		t.Fatalf("native observations were not compared individually: %+v err=%v", comparison, err)
-	}
-	if comparison.Metrics[0].Name != "native-rep-01-p50" || *comparison.Metrics[0].AbsoluteDifference != -10 || *comparison.Metrics[0].RelativeDifference != -0.1 {
-		t.Fatalf("native kernel delta=%+v", comparison.Metrics[0])
-	}
-	create("82345678-1234-4234-8234-123456789abc", 100, "native-a")
-	reused, err := manager.Compare("62345678-1234-4234-8234-123456789abc", "82345678-1234-4234-8234-123456789abc")
-	if err != nil || reused.KernelBenchmark.Classification != "COMPARABLE_WITH_LIMITATIONS" || len(reused.Metrics) != 0 {
-		t.Fatalf("same native report was presented as an independent comparison: %+v err=%v", reused, err)
 	}
 }
 
