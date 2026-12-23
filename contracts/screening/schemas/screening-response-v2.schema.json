@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "screening-response-v2.schema.json",
+  "title": "Screening Response v2 with structured rejection category",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "controlSet",
+    "implementation",
+    "outcome"
+  ],
+  "properties": {
+    "controlSet": {
+      "$ref": "../../control-set/schemas/control-set-reference.schema.json"
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeId",
+        "engine"
+      ],
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "engine": {
+          "$ref": "common.schema.json#/$defs/engineIdentity"
+        }
+      }
+    },
+    "outcome": {
+      "$ref": "screening-outcome.schema.json"
+    },
+    "rejectionCategory": {
+      "enum": [
+        "UNKNOWN_POLICY",
+        "DUPLICATE_SUBJECT_ID"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "properties": {
+              "status": {
+                "const": "REJECTED"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "required": [
+          "rejectionCategory"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "properties": {
+              "status": {
+                "not": {
+                  "const": "REJECTED"
+                }
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "rejectionCategory"
+          ]
+        }
+      }
+    }
+  ]
+}

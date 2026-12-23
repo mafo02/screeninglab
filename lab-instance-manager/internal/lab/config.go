@@ -7,26 +7,35 @@ import (
 )
 
 const (
-	JobSchemaVersion      = "screeninglab-lab-job-v1"
-	RunSchemaVersion      = "screeninglab-lab-run-result-v1"
-	FixtureCaseLimit      = 1000
-	FixtureFileLimit      = 16 << 20
-	RequestBodyLimit      = 1 << 20
-	ResultBodyLimit       = 16 << 20
-	ResultTerminalReserve = 2 << 20
+	JobSchemaVersion        = "screeninglab-lab-job-v1"
+	RunSchemaVersion        = "screeninglab-lab-run-result-v1"
+	RunSchemaVersionV2      = "screeninglab-lab-run-result-v2"
+	JobSchemaVersionV2      = "screeninglab-lab-job-v2"
+	FixtureCaseLimit        = 10000
+	FixtureFileLimit        = 16 << 20
+	RequestBodyLimit        = 1 << 20
+	ResultBodyLimit         = 16 << 20
+	ResultTerminalReserve   = 2 << 20
+	ArtifactByteLimit       = 64 << 20
+	RunArtifactLimit        = 128 << 20
+	DiagnosticEvidenceLimit = 10
+	RepetitionLimit         = 10
 )
 
 type Config struct {
-	ListenAddress    string
-	RepositoryURL    *url.URL
-	NodeURL          *url.URL
-	NodeID           string
-	JobDirectory     string
-	FixtureRoot      string
-	ResultDirectory  string
-	OperationTimeout time.Duration
-	ExecutionTimeout time.Duration
-	RequestTimeout   time.Duration
+	ListenAddress       string
+	RepositoryURL       *url.URL
+	NodeURL             *url.URL
+	NodeID              string
+	JobDirectory        string
+	FixtureRoot         string
+	CorpusRoot          string
+	BenchmarkReportRoot string
+	BenchmarkSuiteRoot  string
+	ResultDirectory     string
+	OperationTimeout    time.Duration
+	ExecutionTimeout    time.Duration
+	RequestTimeout      time.Duration
 }
 
 func (c Config) Validate() error {

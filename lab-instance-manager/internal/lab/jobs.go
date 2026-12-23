@@ -60,16 +60,39 @@ func LoadJobs(directory string) (*JobCatalog, error) {
 }
 
 func validateJob(job Job) error {
-	if job.SchemaVersion != JobSchemaVersion || !validIdentity(job.Identity) || strings.TrimSpace(job.NodeID) == "" {
+	if (job.SchemaVersion != JobSchemaVersion && job.SchemaVersion != JobSchemaVersionV2) || !validIdentity(job.Identity) || strings.TrimSpace(job.NodeID) == "" {
 		return errors.New("Job schema, identity, or node ID is invalid")
 	}
 	if job.ControlSet.ID == "" || job.ControlSet.Version == "" || !validSHA256(job.ControlSet.SemanticFingerprint) ||
 		job.Fixture.ID == "" || !validSHA256(job.Fixture.ManifestSHA256) {
 		return errors.New("Job Control Set or fixture identity is invalid")
 	}
-	if job.Workload != (Workload{Type: "sequential", Passes: 1}) || job.Verification.Mode != "full-outcome" ||
-		job.MeasurementProfile != (Identity{ID: "api-conformance", Version: "1"}) {
-		return errors.New("unsupported M2.4 workload, verification, or measurement profile")
+	if job.Workload.Type != "sequential" || job.Workload.Passes != 1 || job.Verification.Mode != "full-outcome" {
+		return errors.New("unsupported workload or verification profile")
+	}
+	if job.SchemaVersion == JobSchemaVersion {
+		if job.MeasurementProfile != (Identity{ID: "api-conformance", Version: "1"}) || job.Suite != nil || job.WarmupPasses != 0 {
+			return errors.New("M2.4 v1 Jobs retain api-conformance:1 semantics")
+		}
+		return nil
+	}
+	if job.Verification.Mode != "full-outcome" || job.WarmupPasses < 0 || job.WarmupPasses > 3 {
+		return errors.New("unsupported M2.5 measurement, verification, retention, or warmup profile")
+	}
+	if job.MeasurementProfile == (Identity{ID: "benchmark", Version: "1"}) {
+		if job.Suite == nil || !validIdentity(Identity{job.Suite.ID, job.Suite.Version}) || !validIdentity(Identity{job.Suite.WorkloadID, "1"}) || !validSHA256(job.Suite.SuiteSHA256) || job.RetentionProfile != (Identity{ID: "verified-digest", Version: "1"}) || job.WarmupPasses < 1 {
+			return errors.New("benchmark:1 requires an exact M1 suite, warmup and verified-digest:1 retention")
+		}
+	} else if job.MeasurementProfile == (Identity{ID: "conformance", Version: "1"}) {
+		if job.Suite != nil || job.RetentionProfile != (Identity{ID: "full-outcome", Version: "1"}) || job.WarmupPasses != 0 {
+			return errors.New("conformance:1 requires local fixture, no warmup and full-outcome:1 retention")
+		}
+	} else if job.MeasurementProfile == (Identity{ID: "diagnostics", Version: "1"}) {
+		if job.Suite != nil || job.RetentionProfile != (Identity{ID: "full-outcome", Version: "1"}) || job.WarmupPasses < 1 {
+			return errors.New("diagnostics:1 requires a local fixture, warmup and full-outcome:1 retention")
+		}
+	} else {
+		return errors.New("unsupported M2.5 measurement profile")
 	}
 	return nil
 }
@@ -94,8 +117,19 @@ func (c *JobCatalog) get(identity Identity) (loadedJob, bool) {
 }
 
 func loadFixture(root string, job Job) (Fixture, error) {
-	if filepath.Clean(job.Fixture.ID) != job.Fixture.ID || job.Fixture.ID == "." || strings.Contains(job.Fixture.ID, string(filepath.Separator)) || job.Fixture.ID == ".." {
+	return loadFixtureRoots(root, root, job)
+}
+
+func loadFixtureRoots(conformanceRoot, corpusRoot string, job Job) (Fixture, error) {
+	if filepath.Clean(job.Fixture.ID) != job.Fixture.ID || job.Fixture.ID == "." || job.Fixture.ID == ".." || filepath.IsAbs(job.Fixture.ID) || strings.HasPrefix(job.Fixture.ID, ".."+string(filepath.Separator)) {
 		return Fixture{}, errors.New("fixture identity is invalid")
+	}
+	root := conformanceRoot
+	if job.Suite != nil {
+		root = corpusRoot
+		if root == "" {
+			return Fixture{}, errors.New("M1 corpus is unavailable; materialize the published corpus under the configured corpus root")
+		}
 	}
 	directory := filepath.Join(root, job.Fixture.ID)
 	manifestBytes, err := readBounded(filepath.Join(directory, "manifest.json"), FixtureFileLimit)
@@ -136,9 +170,25 @@ func loadFixture(root string, job Job) (Fixture, error) {
 	if err != nil {
 		return Fixture{}, err
 	}
+	var policyPayload struct {
+		SchemaVersion string `json:"schemaVersion"`
+		Policies      []struct {
+			Identity Identity `json:"identity"`
+		} `json:"policies"`
+	}
+	if err := json.Unmarshal(fileBytes["policies.json"], &policyPayload); err != nil {
+		return Fixture{}, fmt.Errorf("decode fixture policies: %w", err)
+	}
+	if policyPayload.SchemaVersion != "screeninglab-fixture-policies-v1" {
+		return Fixture{}, errors.New("fixture policy schema is unsupported")
+	}
+	knownPolicies := make(map[Identity]bool, len(policyPayload.Policies))
+	for _, policy := range policyPayload.Policies {
+		knownPolicies[policy.Identity] = true
+	}
 	return Fixture{Manifest: manifest, ManifestSHA256: manifestDigest,
 		DatasetSHA256: fileDigests["datasets.json"], PolicySHA256: fileDigests["policies.json"],
-		CasesSHA256: fileDigests["cases.jsonl"], Cases: cases}, nil
+		CasesSHA256: fileDigests["cases.jsonl"], PolicyReferences: knownPolicies, Cases: cases}, nil
 }
 
 func decodeCases(data []byte, expected int) ([]FixtureCase, error) {

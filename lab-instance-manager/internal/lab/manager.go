@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -19,12 +20,13 @@ import (
 )
 
 type Manager struct {
-	config   Config
-	jobs     *JobCatalog
-	store    *runStore
-	services services
-	mu       sync.Mutex
-	active   bool
+	nativeSchemas func() (benchmarkSchemas, error)
+	config        Config
+	jobs          *JobCatalog
+	store         *runStore
+	services      services
+	mu            sync.Mutex
+	active        bool
 }
 
 type APIError struct {
@@ -49,6 +51,9 @@ func NewManager(config Config) (*Manager, error) {
 	}
 	return &Manager{
 		config: config, jobs: jobs, store: store,
+		nativeSchemas: sync.OnceValues(func() (benchmarkSchemas, error) {
+			return loadBenchmarkSchemas(filepath.Join(config.BenchmarkSuiteRoot, "..", "..", "specifications", "schemas"))
+		}),
 		services: services{repositoryBase: config.RepositoryURL, nodeBase: config.NodeURL,
 			client: &http.Client{Timeout: config.RequestTimeout}},
 	}, nil
@@ -57,14 +62,30 @@ func NewManager(config Config) (*Manager, error) {
 func (m *Manager) Jobs() []Job { return m.jobs.list() }
 
 func (m *Manager) GetRun(runID string) (Run, error) {
-	run, err := m.store.get(runID)
-	if errors.Is(err, os.ErrNotExist) {
-		return Run{}, &APIError{Code: "run_not_found", Message: "Run was not found", Status: http.StatusNotFound}
-	}
+	run, _, err := m.getRunWithNativeEvidence(runID)
 	return run, err
 }
 
+func (m *Manager) getRunWithNativeEvidence(runID string) (Run, *nativeEvidence, error) {
+	run, err := m.store.get(runID)
+	if errors.Is(err, os.ErrNotExist) {
+		return Run{}, nil, &APIError{Code: "run_not_found", Message: "Run was not found", Status: http.StatusNotFound}
+	}
+	if err != nil {
+		return Run{}, nil, err
+	}
+	evidence, err := m.retainedNativeEvidence(run)
+	return run, evidence, err
+}
+
 func (m *Manager) Submit(identity Identity) (Run, error) {
+	return m.SubmitRepetition(identity, "", 0)
+}
+
+func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal int) (Run, error) {
+	if (groupID == "" && ordinal != 0) || (groupID != "" && (!validRunID(groupID) || ordinal < 1 || ordinal > RepetitionLimit)) {
+		return Run{}, &APIError{Code: "invalid_repetition", Message: "repetition group identity or ordinal is invalid", Status: http.StatusBadRequest}
+	}
 	definition, ok := m.jobs.get(identity)
 	if !ok {
 		return Run{}, &APIError{Code: "job_not_found", Message: "configured Job identity was not found", Status: http.StatusNotFound}
@@ -88,6 +109,15 @@ func (m *Manager) Submit(identity Identity) (Run, error) {
 		BenchmarkResult: BenchmarkResult{MeasurementBoundary: "manager-http-round-trip", MeasurementProfile: definition.job.MeasurementProfile,
 			CollectionMethod: "monotonic manager timing around HTTP request and complete response-body read", Units: "nanoseconds", PerRequestRoundTrip: []int64{}},
 	}
+	if definition.job.SchemaVersion == JobSchemaVersionV2 {
+		run.SchemaVersion = RunSchemaVersionV2
+		run.BenchmarkResult.Warmup = &DurationMeasurement{Available: true, DurationNS: 0}
+	}
+	run.RepetitionGroupID, run.RepetitionOrdinal = groupID, ordinal
+	if run.SchemaVersion == RunSchemaVersionV2 {
+		run.BenchmarkResult.ExecutionModel = "closed-loop-sequential-v1"
+		run.BenchmarkResult.ProcessLifecycle = "process-reused"
+	}
 	run.TechnicalPerformanceMetrics.Status = "NOT_COLLECTED"
 	if err := m.store.save(run); err != nil {
 		m.mu.Unlock()
@@ -99,11 +129,45 @@ func (m *Manager) Submit(identity Identity) (Run, error) {
 	executionContext, cancel := context.WithTimeout(context.Background(), m.config.ExecutionTimeout)
 	defer cancel()
 	run = m.execute(executionContext, definition, run)
+	finalizationPersistenceStarted := time.Now()
+	if run.SchemaVersion == RunSchemaVersionV2 {
+		if err := m.store.finishLatency(&run); err != nil {
+			run.Status = "FAILED"
+			run.FailurePhase = "FINALISING_RESULTS"
+			run.Diagnostic = limitText("finalise latency artifact: "+err.Error(), 2048)
+		}
+	}
+	if run.SchemaVersion == RunSchemaVersionV2 && run.BenchmarkResult.Persistence == nil {
+		run.BenchmarkResult.Persistence = &DurationMeasurement{Available: true}
+	}
+	if run.SchemaVersion == RunSchemaVersionV2 {
+		// Raw latency observations live in latency-ns.jsonl; keep the terminal
+		// manifest compact instead of serializing their growing history.
+		run.BenchmarkResult.PerRequestRoundTrip = []int64{}
+	}
+	if run.Status == "SUCCEEDED" {
+		if err := m.store.validateSuccessfulRun(run); err != nil {
+			run.Status = "FAILED"
+			run.FailurePhase = "FINALISING_RESULTS"
+			run.Diagnostic = limitText("successful Run evidence validation failed: "+err.Error(), 2048)
+		}
+	}
 	if err := m.store.save(run); err != nil {
 		m.mu.Lock()
 		m.active = false
 		m.mu.Unlock()
 		return Run{}, &APIError{Code: "run_persistence_failed", Message: "could not persist terminal Run record", Status: http.StatusInternalServerError}
+	}
+	if run.SchemaVersion == RunSchemaVersionV2 {
+		// Includes artifact finalization and the first terminal manifest write.
+		// The second write, which persists this observation itself, is excluded.
+		run.BenchmarkResult.Persistence.DurationNS += time.Since(finalizationPersistenceStarted).Nanoseconds()
+		if err := m.store.save(run); err != nil {
+			m.mu.Lock()
+			m.active = false
+			m.mu.Unlock()
+			return Run{}, &APIError{Code: "run_persistence_failed", Message: "could not persist final persistence measurement", Status: http.StatusInternalServerError}
+		}
 	}
 	m.mu.Lock()
 	m.active = false
@@ -137,7 +201,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 	}
 
 	setPhase("RESOLVING_INPUTS")
-	fixture, err := loadFixture(m.config.FixtureRoot, definition.job)
+	fixture, err := loadFixtureRoots(m.config.FixtureRoot, m.config.CorpusRoot, definition.job)
 	if err != nil {
 		setFailure("RESOLVING_INPUTS", err)
 	} else {
@@ -176,7 +240,11 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 		setPhase("CHECKING_COMPATIBILITY")
 		descriptor, err = m.services.nodeDescriptor(ctx)
 		if err == nil {
-			err = verifyNodeCompatibility(descriptor, definition.job.NodeID, manifest)
+			version := "1"
+			if definition.job.SchemaVersion == JobSchemaVersionV2 {
+				version = "2"
+			}
+			err = verifyNodeCompatibilityVersion(descriptor, definition.job.NodeID, manifest, version)
 		}
 		if err != nil {
 			setFailure("CHECKING_COMPATIBILITY", err)
@@ -190,7 +258,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 		}
 	}
 	if failure == nil {
-		run.ResolvedInputs = makeResolvedInputs(definition.job, fixture, reference, descriptor)
+		run.ResolvedInputs = makeResolvedInputs(definition.job, fixture, reference, descriptor, manifest)
 		run.BenchmarkResult.ResolutionAndValidation = DurationMeasurement{Available: true, DurationNS: time.Since(resolutionStarted).Nanoseconds()}
 		exactReady, planErr := preparationPlan(prepared, descriptor, reference)
 		if planErr != nil {
@@ -215,6 +283,34 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 				}
 			}
 			run.BenchmarkResult.Preparation = DurationMeasurement{Available: true, DurationNS: time.Since(preparationStarted).Nanoseconds()}
+			if failure == nil {
+				if definition.job.SchemaVersion == JobSchemaVersionV2 && definition.job.WarmupPasses > 0 {
+					setPhase("WARMING_UP")
+					warmStarted := time.Now()
+					for pass := 0; pass < definition.job.WarmupPasses && failure == nil; pass++ {
+						for _, item := range fixture.Cases {
+							response, _, warmErr := m.services.screenV2(ctx, reference, item.Request)
+							if warmErr == nil && (response.ControlSet != reference || response.Implementation.NodeID != descriptor.NodeID || response.Implementation.Engine.Name != descriptor.Implementation.Name || response.Implementation.Engine.Version != descriptor.Implementation.Version) {
+								warmErr = errors.New("warmup response attribution does not match the prepared Control Set and inspected Screening Node")
+							}
+							if warmErr == nil {
+								actualEngine := response.Implementation.Engine.Name + ":" + response.Implementation.Engine.Version
+								comparison, compareErr := compareOutcomeStructured(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference, response.RejectionCategory, fixture.PolicyReferences, true)
+								if compareErr != nil {
+									warmErr = compareErr
+								} else if !comparison.equal {
+									warmErr = fmt.Errorf("warmup case %d differs from its independent expected outcome: %s", item.Ordinal, comparison.diagnostic)
+								}
+							}
+							if warmErr != nil {
+								setFailure("WARMING_UP", fmt.Errorf("case %d: %w", item.Ordinal, warmErr))
+								break
+							}
+						}
+					}
+					run.BenchmarkResult.Warmup = &DurationMeasurement{Available: true, DurationNS: time.Since(warmStarted).Nanoseconds()}
+				}
+			}
 			if failure == nil {
 				setPhase("SCREENING_AND_VERIFYING")
 				m.executeCases(ctx, fixture, reference, descriptor, &run, setFailure)
@@ -288,7 +384,31 @@ func validateFixtureOutcomes(fixture Fixture) error {
 func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference ControlSetReference, descriptor NodeDescriptor, run *Run,
 	setFailure func(string, error)) {
 	workloadStarted := time.Now()
+	var checksum *semanticDigest
+	if run.SchemaVersion == RunSchemaVersionV2 {
+		checksum = newSemanticDigest(len(fixture.Cases), reference.SemanticFingerprint)
+		run.BenchmarkResult.ExecutionModel = "closed-loop-sequential-v1"
+		run.BenchmarkResult.ProcessLifecycle = "process-reused"
+	}
+	retainedDiagnostics := 0
+	retainedMismatches := 0
+	if run.SchemaVersion == RunSchemaVersionV2 {
+		if telemetry, err := m.services.telemetry(ctx); err == nil {
+			run.TechnicalPerformanceMetrics.Baseline = telemetry
+			run.TechnicalPerformanceMetrics.Status = "BOUNDARY_OBSERVATIONS"
+			run.TechnicalPerformanceMetrics.CollectionFrequency = "workload boundaries"
+		} else {
+			run.TechnicalPerformanceMetrics.Status = "UNAVAILABLE"
+		}
+	}
 	recordCase := func(result CaseResult) bool {
+		if run.SchemaVersion == RunSchemaVersionV2 {
+			if err := m.store.appendOutcome(run.RunID, result); err != nil {
+				setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("persist bounded outcome artifact: %w", err))
+				return false
+			}
+			return true
+		}
 		if !appendCaseResult(run, result) {
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("case %d: aggregate Run Result evidence budget exhausted", result.Ordinal))
 			return false
@@ -296,6 +416,17 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		return true
 	}
 	persistCase := func() bool {
+		if run.SchemaVersion == RunSchemaVersionV2 {
+			observations := run.BenchmarkResult.PerRequestRoundTrip
+			run.BenchmarkResult.PerRequestRoundTrip = []int64{}
+			err := m.store.save(*run)
+			run.BenchmarkResult.PerRequestRoundTrip = observations
+			if err != nil {
+				setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("persist case result: %w", err))
+				return false
+			}
+			return true
+		}
 		if err := m.store.save(*run); err != nil {
 			setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("persist case result: %w", err))
 			return false
@@ -328,9 +459,21 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		}
 		run.FunctionalResult.AttemptedCases++
 		run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
-		response, duration, err := m.services.screen(ctx, reference, item.Request)
+		var response screeningResponse
+		var duration int64
+		if run.SchemaVersion == RunSchemaVersionV2 {
+			response, duration, err = m.services.screenV2(ctx, reference, item.Request)
+		} else {
+			response, duration, err = m.services.screen(ctx, reference, item.Request)
+		}
 		if duration >= 0 {
 			run.BenchmarkResult.PerRequestRoundTrip = append(run.BenchmarkResult.PerRequestRoundTrip, duration)
+			if run.SchemaVersion == RunSchemaVersionV2 {
+				if err := m.store.appendLatency(run.RunID, duration); err != nil {
+					setFailure("SCREENING_AND_VERIFYING", fmt.Errorf("persist latency sample: %w", err))
+					break
+				}
+			}
 		}
 		if err != nil {
 			caseResult.State = "TRANSPORT_OR_PROTOCOL_FAILURE"
@@ -341,6 +484,9 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 			break
 		}
 		caseResult.ActualOutcome = append(json.RawMessage(nil), response.Outcome...)
+		if run.SchemaVersion == RunSchemaVersionV2 {
+			caseResult.RejectionCategory = response.RejectionCategory
+		}
 		if response.ControlSet != reference || response.Implementation.NodeID != descriptor.NodeID || response.Implementation.Engine.Name != descriptor.Implementation.Name || response.Implementation.Engine.Version != descriptor.Implementation.Version {
 			caseResult.State = "INVALID_ATTRIBUTION"
 			caseResult.Diagnostic = "response Control Set or implementation attribution does not match the inspected descriptor"
@@ -351,7 +497,16 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		}
 		actualEngine := response.Implementation.Engine.Name + ":" + response.Implementation.Engine.Version
 		caseResult.ActualEngine = &actualEngine
-		comparison, compareErr := compareOutcome(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference)
+		verificationStarted := time.Now()
+		var comparison comparisonResult
+		var compareErr error
+		comparison, compareErr = compareOutcomeStructured(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference, response.RejectionCategory, fixture.PolicyReferences, run.SchemaVersion == RunSchemaVersionV2)
+		if run.SchemaVersion == RunSchemaVersionV2 {
+			if run.BenchmarkResult.Verification == nil {
+				run.BenchmarkResult.Verification = &DurationMeasurement{Available: true}
+			}
+			run.BenchmarkResult.Verification.DurationNS += time.Since(verificationStarted).Nanoseconds()
+		}
 		if compareErr != nil {
 			caseResult.State = "INVALID_OUTCOME"
 			caseResult.Diagnostic = limitText(compareErr.Error(), 2048)
@@ -368,20 +523,70 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		run.FunctionalResult.VerifiedCases++
 		run.FunctionalResult.OutcomeStatusCounts[comparison.status]++
 		run.FunctionalResult.OutcomeDecisionCounts[comparison.decision]++
+		isDiagnostic := run.SchemaVersion == RunSchemaVersionV2
+		if isDiagnostic && retainedDiagnostics < DiagnosticEvidenceLimit {
+			caseResult.DiagnosticSample = true
+			retainedDiagnostics++
+			run.FunctionalResult.DiagnosticSampleCount = retainedDiagnostics
+		}
 		if comparison.equal {
 			caseResult.State = "MATCHED"
 			run.FunctionalResult.MatchingCases++
+			if run.SchemaVersion == RunSchemaVersionV2 && run.JobDefinition != nil && retentionProfile(run.JobDefinition) == "verified-digest:1" && !caseResult.DiagnosticSample {
+				caseResult.ExpectedOutcome = nil
+				caseResult.ActualOutcome = nil
+			}
 		} else {
 			caseResult.State = "MISMATCHED"
 			caseResult.Diagnostic = limitText(comparison.diagnostic, 2048)
 			run.FunctionalResult.MismatchingCases++
+			if run.SchemaVersion == RunSchemaVersionV2 && run.JobDefinition != nil && retentionProfile(run.JobDefinition) == "verified-digest:1" {
+				if retainedMismatches < DiagnosticEvidenceLimit {
+					caseResult.MismatchEvidence = true
+					retainedMismatches++
+					run.FunctionalResult.MismatchEvidenceCount = retainedMismatches
+				} else {
+					caseResult.ExpectedOutcome = nil
+					caseResult.ActualOutcome = nil
+					caseResult.Diagnostic = "mismatch evidence limit reached; semantic discrepancy retained"
+				}
+			}
 		}
+		if checksum != nil {
+			if err := checksum.accept(item.Ordinal, response.Outcome, response.RejectionCategory); err != nil {
+				setFailure("SCREENING_AND_VERIFYING", err)
+				break
+			}
+		}
+		persistStarted := time.Now()
 		evidenceRetained := recordCase(caseResult)
 		if !persistCase() {
 			break
 		}
+		if run.SchemaVersion == RunSchemaVersionV2 {
+			if run.BenchmarkResult.Persistence == nil {
+				run.BenchmarkResult.Persistence = &DurationMeasurement{Available: true}
+			}
+			run.BenchmarkResult.Persistence.DurationNS += time.Since(persistStarted).Nanoseconds()
+		}
 		if !evidenceRetained {
 			break
+		}
+	}
+	if checksum != nil && run.FunctionalResult.VerifiedCases == run.FunctionalResult.PlannedCases {
+		if value, err := checksum.finish(); err == nil {
+			run.FunctionalDigest = value
+			run.FunctionalDigestAlgorithm = SemanticDigestAlgorithm
+		} else {
+			setFailure("SCREENING_AND_VERIFYING", err)
+		}
+	}
+	if run.SchemaVersion == RunSchemaVersionV2 {
+		if telemetry, err := m.services.telemetry(ctx); err == nil {
+			run.TechnicalPerformanceMetrics.Final = telemetry
+			run.TechnicalPerformanceMetrics.IntervalDeltas = telemetryDeltas(run.TechnicalPerformanceMetrics.Baseline, telemetry)
+		} else if run.TechnicalPerformanceMetrics.Baseline == nil {
+			run.TechnicalPerformanceMetrics.Status = "UNAVAILABLE"
 		}
 	}
 	run.BenchmarkResult.WorkloadElapsed = DurationMeasurement{Available: true, DurationNS: time.Since(workloadStarted).Nanoseconds()}
@@ -389,6 +594,42 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		rate := float64(run.FunctionalResult.ReceivedValidOutcomes) / (float64(run.BenchmarkResult.WorkloadElapsed.DurationNS) / 1e9)
 		run.BenchmarkResult.ResponseRatePerSecond = &rate
 	}
+	if run.SchemaVersion == RunSchemaVersionV2 {
+		attempted := float64(run.FunctionalResult.AttemptedCases) / (float64(run.BenchmarkResult.WorkloadElapsed.DurationNS) / 1e9)
+		verified := float64(run.FunctionalResult.VerifiedCases) / (float64(run.BenchmarkResult.WorkloadElapsed.DurationNS) / 1e9)
+		if run.BenchmarkResult.WorkloadElapsed.DurationNS > 0 {
+			run.BenchmarkResult.AttemptedPerSecond = &attempted
+			run.BenchmarkResult.VerifiedPerSecond = &verified
+		}
+		finishExtendedLatency(&run.BenchmarkResult)
+	}
+}
+
+func telemetryDeltas(baseline, final json.RawMessage) map[string]any {
+	result := map[string]any{}
+	if len(baseline) == 0 || len(final) == 0 {
+		return result
+	}
+	var before, after map[string]any
+	if json.Unmarshal(baseline, &before) != nil || json.Unmarshal(final, &after) != nil {
+		return result
+	}
+	for _, name := range []string{"processCpuTimeNs", "garbageCollectionCount", "garbageCollectionDurationMs"} {
+		b, _ := before[name].(map[string]any)
+		a, _ := after[name].(map[string]any)
+		if b["available"] != true || a["available"] != true {
+			result[name] = map[string]any{"available": false, "reason": "boundary observation unavailable"}
+			continue
+		}
+		bv, bok := b["value"].(float64)
+		av, aok := a["value"].(float64)
+		if !bok || !aok || av < bv {
+			result[name] = map[string]any{"available": false, "reason": "counter decreased or was malformed"}
+			continue
+		}
+		result[name] = map[string]any{"available": true, "value": av - bv, "unit": a["unit"], "scope": "workload-interval-delta"}
+	}
+	return result
 }
 
 type comparisonResult struct {
@@ -400,7 +641,26 @@ type comparisonResult struct {
 	actualEngine   *string
 }
 
+// compareOutcome retains the v1 wire contract, where rejectionCategory is not
+// present. The category is independently derived from the submitted request
+// and the fixture's known policy references before comparing outcomes.
 func compareOutcome(requestBytes, expectedBytes, actualBytes json.RawMessage, responseEngine string, reference ControlSetReference) (comparisonResult, error) {
+	known := map[Identity]bool{}
+	var expected map[string]any
+	if json.Unmarshal(expectedBytes, &expected) == nil {
+		if attribution, ok := expected["attribution"].(map[string]any); ok && reasonCategory(attribution["reason"]) == "duplicate_subject_identifiers" {
+			var request struct {
+				Policy Identity `json:"policy"`
+			}
+			if json.Unmarshal(requestBytes, &request) == nil {
+				known[request.Policy] = true
+			}
+		}
+	}
+	return compareOutcomeStructured(requestBytes, expectedBytes, actualBytes, responseEngine, reference, "", known, false)
+}
+
+func compareOutcomeStructured(requestBytes, expectedBytes, actualBytes json.RawMessage, responseEngine string, reference ControlSetReference, responseCategory string, knownPolicies map[Identity]bool, requireCategory ...bool) (comparisonResult, error) {
 	if err := validateOutcomeContract(expectedBytes); err != nil {
 		return comparisonResult{}, fmt.Errorf("invalid expected outcome: %w", err)
 	}
@@ -425,16 +685,73 @@ func compareOutcome(requestBytes, expectedBytes, actualBytes json.RawMessage, re
 	}
 	expectedAttribution, _ := expected["attribution"].(map[string]any)
 	actualAttribution, _ := actual["attribution"].(map[string]any)
+	requireResponseCategory := len(requireCategory) != 0 && requireCategory[0]
+	if actual["status"] == "REJECTED" && !requireResponseCategory && responseCategory == "" {
+		responseCategory = requestRejectionCategory(requestBytes, knownPolicies)
+	}
+	if actual["status"] == "REJECTED" && responseCategory != "UNKNOWN_POLICY" && responseCategory != "DUPLICATE_SUBJECT_ID" {
+		return comparisonResult{}, errors.New("REJECTED response is missing a supported structured rejection category")
+	}
+	if actual["status"] != "REJECTED" && responseCategory != "" {
+		return comparisonResult{}, errors.New("non-REJECTED response contains a rejection category")
+	}
 	if expectedAttribution["kind"] == "evaluation" {
 		delete(expectedAttribution, "engine")
 		delete(actualAttribution, "engine")
 	}
-	if expectedAttribution["kind"] == "unavailable" && actualAttribution["kind"] == "unavailable" {
-		expectedAttribution["reason"] = reasonCategory(expectedAttribution["reason"])
-		actualAttribution["reason"] = reasonCategory(actualAttribution["reason"])
+	if expectedAttribution["kind"] == "unavailable" || actualAttribution["kind"] == "unavailable" {
+		category := requestRejectionCategory(requestBytes, knownPolicies)
+		if category == "" {
+			return comparisonResult{}, errors.New("fixture rejection is not explained by an M1 admission rule")
+		}
+		if stringField(expected, "status") == "REJECTED" {
+			if legacy := reasonCategory(expectedAttribution["reason"]); legacy != strings.ToLower(strings.ReplaceAll(category, "_", " ")) && !(category == "DUPLICATE_SUBJECT_ID" && legacy == "duplicate_subject_identifiers") && !(category == "UNKNOWN_POLICY" && legacy == "unknown_policy") {
+				return comparisonResult{}, errors.New("expected rejection reason does not match the M1 admission rule")
+			}
+			expectedAttribution["reason"] = category
+		}
+		if stringField(actual, "status") == "REJECTED" {
+			actualCategory := responseCategory
+			if !requireResponseCategory {
+				actualCategory = strings.ToUpper(strings.ReplaceAll(reasonCategory(actualAttribution["reason"]), "_", " "))
+				if actualCategory == "DUPLICATE SUBJECT IDENTIFIERS" {
+					actualCategory = "DUPLICATE_SUBJECT_ID"
+				}
+				if actualCategory == "UNKNOWN POLICY" {
+					actualCategory = "UNKNOWN_POLICY"
+				}
+			}
+			if actualCategory != category {
+				return comparisonResult{}, errors.New("returned rejection reason/category does not match the M1 admission rule")
+			}
+			actualAttribution["reason"] = category
+		}
 	}
 	path, want, got, same := firstDifference(expected, actual, "$")
 	return comparisonResult{equal: same, diagnostic: fmt.Sprintf("%s expected %s, received %s", path, want, got), status: actual["status"].(string), decision: actual["decision"].(string), expectedEngine: expectedEngine, actualEngine: actualEngine}, nil
+}
+
+func requestRejectionCategory(requestBytes json.RawMessage, knownPolicies map[Identity]bool) string {
+	var request struct {
+		Policy   Identity `json:"policy"`
+		Subjects []struct {
+			ID string `json:"id"`
+		} `json:"subjects"`
+	}
+	if json.Unmarshal(requestBytes, &request) != nil {
+		return ""
+	}
+	seen := make(map[string]bool, len(request.Subjects))
+	for _, subject := range request.Subjects {
+		if seen[subject.ID] {
+			return "DUPLICATE_SUBJECT_ID"
+		}
+		seen[subject.ID] = true
+	}
+	if knownPolicies != nil && !knownPolicies[request.Policy] {
+		return "UNKNOWN_POLICY"
+	}
+	return ""
 }
 
 func firstDifference(expected, actual any, path string) (string, string, string, bool) {
@@ -507,14 +824,18 @@ func verifyControlSetManifest(manifest controlSetManifest, fixture Fixture) erro
 }
 
 func verifyNodeCompatibility(node NodeDescriptor, expectedNodeID string, manifest controlSetManifest) error {
+	return verifyNodeCompatibilityVersion(node, expectedNodeID, manifest, "1")
+}
+
+func verifyNodeCompatibilityVersion(node NodeDescriptor, expectedNodeID string, manifest controlSetManifest, screeningVersion string) error {
 	if node.NodeID != expectedNodeID {
 		return errors.New("configured Screening Node identity does not match its descriptor")
 	}
 	if node.Health != "HEALTHY" {
 		return fmt.Errorf("Screening Node health is %s", node.Health)
 	}
-	if !contains(node.SupportedAPIVersions.Screening, "1") || !contains(node.SupportedAPIVersions.NodeManagement, "1") || !contains(node.SupportedArtifactVersions, "1") {
-		return errors.New("Screening Node does not support required API or artifact version 1")
+	if !contains(node.SupportedAPIVersions.Screening, screeningVersion) || !contains(node.SupportedAPIVersions.NodeManagement, "1") || !contains(node.SupportedArtifactVersions, "1") {
+		return fmt.Errorf("Screening Node does not support required Screening API version %s or management/artifact version 1", screeningVersion)
 	}
 	for _, required := range manifest.RequiredSemanticCapabilities {
 		found := false
@@ -559,8 +880,14 @@ func preparationPlan(items []preparedItem, node NodeDescriptor, reference Contro
 	return false, nil
 }
 
-func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference, node NodeDescriptor) *ResolvedInputs {
+func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference, node NodeDescriptor, manifest controlSetManifest) *ResolvedInputs {
 	result := &ResolvedInputs{ControlSet: reference, Node: node, Workload: job.Workload, MeasurementProfile: job.MeasurementProfile}
+	if job.SchemaVersion == JobSchemaVersionV2 {
+		result.Suite = job.Suite
+		result.VerificationProfile = Identity{ID: job.Verification.Mode, Version: "1"}
+		result.RetentionProfile = job.RetentionProfile
+		result.WarmupPasses = job.WarmupPasses
+	}
 	result.Fixture = struct {
 		ID             string `json:"id"`
 		ManifestSHA256 string `json:"manifestSha256"`
@@ -569,7 +896,26 @@ func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference,
 		CasesSHA256    string `json:"casesSha256"`
 		CaseCount      int    `json:"caseCount"`
 	}{job.Fixture.ID, fixture.ManifestSHA256, fixture.DatasetSHA256, fixture.PolicySHA256, fixture.CasesSHA256, len(fixture.Cases)}
+	result.DatasetCount = manifest.Counts.Datasets
+	result.PolicyCount = manifest.Counts.Policies
+	result.SourceRecordCount = manifest.Counts.SourceRecords
+	result.NameOccurrenceCount = manifest.Counts.NameOccurrences
+	result.RequestCount = len(fixture.Cases)
+	result.SubjectsPerRequest = fixtureSubjectsPerRequest(fixture)
 	return result
+}
+
+func fixtureSubjectsPerRequest(fixture Fixture) *int {
+	if len(fixture.Cases) == 0 {
+		return nil
+	}
+	count := requestSubjectCount(fixture.Cases[0].Request)
+	for _, item := range fixture.Cases[1:] {
+		if requestSubjectCount(item.Request) != count {
+			return nil
+		}
+	}
+	return &count
 }
 
 func finishLatencyStatistics(result *BenchmarkResult) {
@@ -587,6 +933,30 @@ func finishLatencyStatistics(result *BenchmarkResult) {
 	result.MeanRoundTrip = DurationMeasurement{Available: true, DurationNS: total / int64(len(values))}
 }
 
+func finishExtendedLatency(result *BenchmarkResult) {
+	values := append([]int64(nil), result.PerRequestRoundTrip...)
+	if len(values) == 0 {
+		return
+	}
+	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+	var sum int64
+	for _, v := range values {
+		sum += v
+	}
+	nearest := func(p float64) int64 {
+		rank := int(float64(len(values)) * p)
+		if float64(rank) < float64(len(values))*p {
+			rank++
+		}
+		if rank < 1 {
+			rank = 1
+		}
+		return values[rank-1]
+	}
+	stats := LatencyStatistics{Count: len(values), MinimumNS: values[0], MeanNS: sum / int64(len(values)), MedianNS: nearest(.50), P95NS: nearest(.95), P99NS: nearest(.99), P999NS: nearest(.999), MaximumNS: values[len(values)-1], Method: "nearest-rank-ceil(p*N); low-sample tail percentiles are descriptive only"}
+	result.Latency = &stats
+}
+
 func requestID(request json.RawMessage) string {
 	var value struct {
 		ID string `json:"id"`
@@ -601,6 +971,14 @@ func requestSubjectCount(request json.RawMessage) int {
 	}
 	_ = json.Unmarshal(request, &value)
 	return len(value.Subjects)
+}
+
+func retentionProfile(raw json.RawMessage) string {
+	var job Job
+	if json.Unmarshal(raw, &job) != nil {
+		return ""
+	}
+	return job.RetentionProfile.ID + ":" + job.RetentionProfile.Version
 }
 
 func newRunID() (string, error) {

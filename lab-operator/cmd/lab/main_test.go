@@ -80,3 +80,33 @@ func TestRunSubmissionSucceedsOnlyForSucceededStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestComparisonAndKernelReportAssociationArePresentedThroughManagerAPI(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/comparisons":
+			_, _ = fmt.Fprint(w, `{"baselineRunId":"a","comparisonRunId":"b","functional":{"classification":"COMPARABLE","reasons":[]},"apiPerformance":{"classification":"COMPARABLE","reasons":[]},"kernelBenchmark":{"classification":"INSUFFICIENT_EVIDENCE","reasons":["KERNEL_REPORT_NOT_ASSOCIATED"]},"technicalMetrics":{"classification":"UNAVAILABLE","reasons":[]},"metrics":[],"limitations":["process-reused"]}`)
+		case "POST /v1/runs/12345678-1234-4234-8234-123456789abc/kernel-report":
+			_, _ = fmt.Fprint(w, `{"runId":"12345678-1234-4234-8234-123456789abc","status":"SUCCEEDED"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	var output strings.Builder
+	if err := run([]string{"compare", "a", "b", "--manager-url", server.URL}, &output, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "kernelBenchmark") || !strings.Contains(output.String(), "KERNEL_REPORT_NOT_ASSOCIATED") || !strings.Contains(output.String(), "Limitations") {
+		t.Fatalf("comparison output=%q", output.String())
+	}
+	output.Reset()
+	if err := run([]string{"compare", "a", "b", "--json", "--manager-url", server.URL}, &output, &strings.Builder{}); err != nil || !strings.Contains(output.String(), `"kernelBenchmark"`) {
+		t.Fatalf("comparison JSON output=%q err=%v", output.String(), err)
+	}
+	output.Reset()
+	if err := run([]string{"associate-kernel-report", "12345678-1234-4234-8234-123456789abc", "benchmark/report.json", strings.Repeat("a", 64), "--manager-url", server.URL}, &output, &strings.Builder{}); err != nil || !strings.Contains(output.String(), "Associated M1 native benchmark report") {
+		t.Fatalf("association output=%q err=%v", output.String(), err)
+	}
+}

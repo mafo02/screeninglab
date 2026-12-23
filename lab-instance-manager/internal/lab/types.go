@@ -15,14 +15,44 @@ type ControlSetReference struct {
 }
 
 type Job struct {
-	SchemaVersion      string        `json:"schemaVersion"`
-	Identity           Identity      `json:"identity"`
-	NodeID             string        `json:"nodeId"`
-	ControlSet         JobControlSet `json:"controlSet"`
-	Fixture            JobFixture    `json:"fixture"`
-	Workload           Workload      `json:"workload"`
-	MeasurementProfile Identity      `json:"measurementProfile"`
-	Verification       Verification  `json:"verification"`
+	SchemaVersion      string          `json:"schemaVersion"`
+	Identity           Identity        `json:"identity"`
+	NodeID             string          `json:"nodeId"`
+	ControlSet         JobControlSet   `json:"controlSet"`
+	Fixture            JobFixture      `json:"fixture"`
+	Workload           Workload        `json:"workload"`
+	MeasurementProfile Identity        `json:"measurementProfile"`
+	Verification       Verification    `json:"verification"`
+	Suite              *SuiteReference `json:"suite,omitempty"`
+	WarmupPasses       int             `json:"warmupPasses,omitempty"`
+	RetentionProfile   Identity        `json:"retentionProfile,omitempty"`
+}
+
+func (job Job) MarshalJSON() ([]byte, error) {
+	type plain Job
+	data, err := json.Marshal(plain(job))
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	if job.SchemaVersion == JobSchemaVersion {
+		delete(fields, "suite")
+		delete(fields, "warmupPasses")
+		delete(fields, "retentionProfile")
+	} else if job.SchemaVersion == JobSchemaVersionV2 {
+		fields["warmupPasses"], _ = json.Marshal(job.WarmupPasses)
+	}
+	return json.Marshal(fields)
+}
+
+type SuiteReference struct {
+	ID          string `json:"id"`
+	Version     string `json:"version"`
+	WorkloadID  string `json:"workloadId"`
+	SuiteSHA256 string `json:"suiteSha256"`
 }
 
 type JobControlSet struct {
@@ -64,7 +94,8 @@ type FixtureManifest struct {
 		Version             string `json:"version"`
 		SemanticFingerprint string `json:"semanticFingerprint"`
 	} `json:"snapshot"`
-	PayloadSHA256 map[string]string `json:"payloadSha256"`
+	PayloadSHA256                    map[string]string `json:"payloadSha256"`
+	WorkloadConfigurationFingerprint string            `json:"workloadConfigurationFingerprint,omitempty"`
 }
 
 type FixtureCase struct {
@@ -73,15 +104,17 @@ type FixtureCase struct {
 	ExpectedOutcomeOrigin string          `json:"expectedOutcomeOrigin"`
 	Request               json.RawMessage `json:"request"`
 	ExpectedOutcome       json.RawMessage `json:"expectedOutcome"`
+	IdentityTruth         json.RawMessage `json:"identityTruth,omitempty"`
 }
 
 type Fixture struct {
-	Manifest       FixtureManifest
-	ManifestSHA256 string
-	DatasetSHA256  string
-	PolicySHA256   string
-	CasesSHA256    string
-	Cases          []FixtureCase
+	Manifest         FixtureManifest
+	ManifestSHA256   string
+	DatasetSHA256    string
+	PolicySHA256     string
+	CasesSHA256      string
+	PolicyReferences map[Identity]bool
+	Cases            []FixtureCase
 }
 
 type NodeDescriptor struct {
@@ -117,25 +150,62 @@ type Capability struct {
 }
 
 type Run struct {
-	SchemaVersion               string           `json:"schemaVersion"`
-	RunID                       string           `json:"runId"`
-	Status                      string           `json:"status"`
-	Phase                       string           `json:"phase"`
-	Job                         Identity         `json:"job"`
-	JobDigest                   string           `json:"jobDefinitionSha256"`
-	JobDefinition               json.RawMessage  `json:"jobDefinition"`
-	StartedAt                   string           `json:"startedAt"`
-	CompletedAt                 *string          `json:"completedAt,omitempty"`
-	ResolvedInputs              *ResolvedInputs  `json:"resolvedInputs,omitempty"`
-	FunctionalResult            FunctionalResult `json:"functionalResult"`
-	BenchmarkResult             BenchmarkResult  `json:"benchmarkResult"`
-	TechnicalPerformanceMetrics struct {
-		Status string `json:"status"`
-	} `json:"technicalPerformanceMetrics"`
-	PreparationDisposition string `json:"preparationDisposition,omitempty"`
-	CleanupDisposition     string `json:"cleanupDisposition,omitempty"`
-	FailurePhase           string `json:"failurePhase,omitempty"`
-	Diagnostic             string `json:"diagnostic,omitempty"`
+	SchemaVersion               string                   `json:"schemaVersion"`
+	RunID                       string                   `json:"runId"`
+	Status                      string                   `json:"status"`
+	Phase                       string                   `json:"phase"`
+	Job                         Identity                 `json:"job"`
+	JobDigest                   string                   `json:"jobDefinitionSha256"`
+	JobDefinition               json.RawMessage          `json:"jobDefinition"`
+	StartedAt                   string                   `json:"startedAt"`
+	CompletedAt                 *string                  `json:"completedAt,omitempty"`
+	ResolvedInputs              *ResolvedInputs          `json:"resolvedInputs,omitempty"`
+	FunctionalResult            FunctionalResult         `json:"functionalResult"`
+	BenchmarkResult             BenchmarkResult          `json:"benchmarkResult"`
+	TechnicalPerformanceMetrics TechnicalMetrics         `json:"technicalPerformanceMetrics"`
+	PreparationDisposition      string                   `json:"preparationDisposition,omitempty"`
+	CleanupDisposition          string                   `json:"cleanupDisposition,omitempty"`
+	FailurePhase                string                   `json:"failurePhase,omitempty"`
+	Diagnostic                  string                   `json:"diagnostic,omitempty"`
+	RepetitionGroupID           string                   `json:"repetitionGroupId,omitempty"`
+	RepetitionOrdinal           int                      `json:"repetitionOrdinal,omitempty"`
+	Artifacts                   []ArtifactReference      `json:"artifacts,omitempty"`
+	FunctionalDigest            string                   `json:"functionalDigest,omitempty"`
+	FunctionalDigestAlgorithm   string                   `json:"functionalDigestAlgorithm,omitempty"`
+	IncompleteArtifacts         []string                 `json:"incompleteArtifacts,omitempty"`
+	KernelBenchmarkReport       *KernelReportAttribution `json:"kernelBenchmarkReport,omitempty"`
+}
+
+type KernelReportAttribution struct {
+	RunID                 string   `json:"runId"`
+	Path                  string   `json:"path"`
+	SourcePath            string   `json:"sourcePath"`
+	SHA256                string   `json:"sha256"`
+	Suite                 Identity `json:"suite"`
+	WorkloadID            string   `json:"workloadId"`
+	ControlSetFingerprint string   `json:"controlSetFingerprint"`
+	SourceRecordCount     int      `json:"sourceRecordCount"`
+	NameOccurrenceCount   int      `json:"nameOccurrenceCount"`
+	RequestCount          int      `json:"requestCount"`
+	SubjectsPerRequest    int      `json:"subjectsPerRequest"`
+	Provenance            string   `json:"provenance"`
+}
+
+type TechnicalMetrics struct {
+	Status              string          `json:"status"`
+	Baseline            json.RawMessage `json:"baseline,omitempty"`
+	Final               json.RawMessage `json:"final,omitempty"`
+	CollectionFrequency string          `json:"collectionFrequency,omitempty"`
+	IntervalDeltas      map[string]any  `json:"intervalDeltas,omitempty"`
+}
+
+type ArtifactReference struct {
+	Path          string `json:"path"`
+	Type          string `json:"type"`
+	FormatVersion string `json:"formatVersion"`
+	SHA256        string `json:"sha256"`
+	Bytes         int64  `json:"bytes"`
+	Records       int64  `json:"records"`
 }
 
 type ResolvedInputs struct {
@@ -148,9 +218,39 @@ type ResolvedInputs struct {
 		CasesSHA256    string `json:"casesSha256"`
 		CaseCount      int    `json:"caseCount"`
 	} `json:"fixture"`
-	Node               NodeDescriptor `json:"node"`
-	Workload           Workload       `json:"workload"`
-	MeasurementProfile Identity       `json:"measurementProfile"`
+	Node                NodeDescriptor  `json:"node"`
+	Workload            Workload        `json:"workload"`
+	MeasurementProfile  Identity        `json:"measurementProfile"`
+	Suite               *SuiteReference `json:"suite,omitempty"`
+	VerificationProfile Identity        `json:"verificationProfile,omitempty"`
+	RetentionProfile    Identity        `json:"retentionProfile,omitempty"`
+	WarmupPasses        int             `json:"warmupPasses,omitempty"`
+	DatasetCount        int             `json:"datasetCount,omitempty"`
+	PolicyCount         int             `json:"policyCount,omitempty"`
+	SourceRecordCount   int             `json:"sourceRecordCount,omitempty"`
+	NameOccurrenceCount int             `json:"nameOccurrenceCount,omitempty"`
+	RequestCount        int             `json:"requestCount,omitempty"`
+	SubjectsPerRequest  *int            `json:"subjectsPerRequest"`
+}
+
+func (inputs ResolvedInputs) MarshalJSON() ([]byte, error) {
+	type plain ResolvedInputs
+	data, err := json.Marshal(plain(inputs))
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	if inputs.VerificationProfile.ID == "" {
+		for _, key := range []string{"suite", "verificationProfile", "retentionProfile", "warmupPasses", "datasetCount", "policyCount", "sourceRecordCount", "nameOccurrenceCount", "requestCount", "subjectsPerRequest"} {
+			delete(fields, key)
+		}
+	} else {
+		fields["warmupPasses"], _ = json.Marshal(inputs.WarmupPasses)
+	}
+	return json.Marshal(fields)
 }
 
 type FunctionalResult struct {
@@ -163,18 +263,23 @@ type FunctionalResult struct {
 	UnexecutedCases       int            `json:"unexecutedCases"`
 	OutcomeStatusCounts   map[string]int `json:"outcomeStatusCounts"`
 	OutcomeDecisionCounts map[string]int `json:"outcomeDecisionCounts"`
+	DiagnosticSampleCount int            `json:"diagnosticSampleCount,omitempty"`
+	MismatchEvidenceCount int            `json:"mismatchEvidenceCount,omitempty"`
 	Cases                 []CaseResult   `json:"cases"`
 }
 
 type CaseResult struct {
-	Ordinal         int             `json:"ordinal"`
-	RequestID       string          `json:"requestId"`
-	State           string          `json:"state"`
-	ExpectedOutcome json.RawMessage `json:"expectedOutcome,omitempty"`
-	ActualOutcome   json.RawMessage `json:"actualOutcome,omitempty"`
-	ExpectedEngine  *string         `json:"expectedEngine,omitempty"`
-	ActualEngine    *string         `json:"actualEngine,omitempty"`
-	Diagnostic      string          `json:"diagnostic,omitempty"`
+	Ordinal           int             `json:"ordinal"`
+	RequestID         string          `json:"requestId"`
+	State             string          `json:"state"`
+	ExpectedOutcome   json.RawMessage `json:"expectedOutcome,omitempty"`
+	ActualOutcome     json.RawMessage `json:"actualOutcome,omitempty"`
+	ExpectedEngine    *string         `json:"expectedEngine,omitempty"`
+	ActualEngine      *string         `json:"actualEngine,omitempty"`
+	RejectionCategory string          `json:"rejectionCategory,omitempty"`
+	DiagnosticSample  bool            `json:"diagnosticSample,omitempty"`
+	MismatchEvidence  bool            `json:"mismatchEvidence,omitempty"`
+	Diagnostic        string          `json:"diagnostic,omitempty"`
 }
 
 type DurationMeasurement struct {
@@ -182,19 +287,51 @@ type DurationMeasurement struct {
 	DurationNS int64 `json:"durationNs,omitempty"`
 }
 
+func (measurement DurationMeasurement) MarshalJSON() ([]byte, error) {
+	if measurement.Available {
+		return json.Marshal(struct {
+			Available  bool  `json:"available"`
+			DurationNS int64 `json:"durationNs"`
+		}{true, measurement.DurationNS})
+	}
+	return json.Marshal(struct {
+		Available bool `json:"available"`
+	}{false})
+}
+
 type BenchmarkResult struct {
-	MeasurementBoundary     string              `json:"measurementBoundary"`
-	MeasurementProfile      Identity            `json:"measurementProfile"`
-	CollectionMethod        string              `json:"collectionMethod"`
-	Units                   string              `json:"units"`
-	ResolutionAndValidation DurationMeasurement `json:"resolutionAndValidation"`
-	Preparation             DurationMeasurement `json:"preparation"`
-	WorkloadElapsed         DurationMeasurement `json:"workloadElapsed"`
-	PerRequestRoundTrip     []int64             `json:"perRequestRoundTripNs"`
-	MinimumRoundTrip        DurationMeasurement `json:"minimumRoundTrip"`
-	MaximumRoundTrip        DurationMeasurement `json:"maximumRoundTrip"`
-	MeanRoundTrip           DurationMeasurement `json:"meanRoundTrip"`
-	ResponseRatePerSecond   *float64            `json:"observedResponseRatePerSecond,omitempty"`
-	Release                 DurationMeasurement `json:"release"`
-	TotalRun                DurationMeasurement `json:"totalRun"`
+	MeasurementBoundary     string               `json:"measurementBoundary"`
+	MeasurementProfile      Identity             `json:"measurementProfile"`
+	CollectionMethod        string               `json:"collectionMethod"`
+	Units                   string               `json:"units"`
+	ResolutionAndValidation DurationMeasurement  `json:"resolutionAndValidation"`
+	Preparation             DurationMeasurement  `json:"preparation"`
+	WorkloadElapsed         DurationMeasurement  `json:"workloadElapsed"`
+	PerRequestRoundTrip     []int64              `json:"perRequestRoundTripNs"`
+	MinimumRoundTrip        DurationMeasurement  `json:"minimumRoundTrip"`
+	MaximumRoundTrip        DurationMeasurement  `json:"maximumRoundTrip"`
+	MeanRoundTrip           DurationMeasurement  `json:"meanRoundTrip"`
+	ResponseRatePerSecond   *float64             `json:"observedResponseRatePerSecond,omitempty"`
+	Release                 DurationMeasurement  `json:"release"`
+	TotalRun                DurationMeasurement  `json:"totalRun"`
+	Warmup                  *DurationMeasurement `json:"warmup,omitempty"`
+	Verification            *DurationMeasurement `json:"verification,omitempty"`
+	Persistence             *DurationMeasurement `json:"persistence,omitempty"`
+	Latency                 *LatencyStatistics   `json:"latencyStatistics,omitempty"`
+	AttemptedPerSecond      *float64             `json:"attemptedRequestsPerSecond,omitempty"`
+	VerifiedPerSecond       *float64             `json:"verifiedOutcomesPerSecond,omitempty"`
+	ExecutionModel          string               `json:"executionModel,omitempty"`
+	ProcessLifecycle        string               `json:"processLifecycle,omitempty"`
+}
+
+type LatencyStatistics struct {
+	Count     int    `json:"count"`
+	MinimumNS int64  `json:"minimumNs"`
+	MeanNS    int64  `json:"meanNs"`
+	MedianNS  int64  `json:"medianNs"`
+	P95NS     int64  `json:"p95Ns"`
+	P99NS     int64  `json:"p99Ns"`
+	P999NS    int64  `json:"p999Ns"`
+	MaximumNS int64  `json:"maximumNs"`
+	Method    string `json:"method"`
 }

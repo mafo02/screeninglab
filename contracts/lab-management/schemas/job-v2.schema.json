@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "job-v2.schema.json",
+  "title": "Lab Job v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "identity",
+    "nodeId",
+    "controlSet",
+    "fixture",
+    "workload",
+    "measurementProfile",
+    "verification",
+    "warmupPasses",
+    "retentionProfile"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "screeninglab-lab-job-v2"
+    },
+    "identity": {
+      "$ref": "run-result-v2.schema.json#/$defs/identity"
+    },
+    "nodeId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "controlSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "semanticFingerprint"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "semanticFingerprint": {
+          "$ref": "run-result-v2.schema.json#/$defs/sha256"
+        }
+      }
+    },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "manifestSha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "manifestSha256": {
+          "$ref": "run-result-v2.schema.json#/$defs/sha256"
+        }
+      }
+    },
+    "workload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "passes"
+      ],
+      "properties": {
+        "type": {
+          "const": "sequential"
+        },
+        "passes": {
+          "const": 1
+        }
+      }
+    },
+    "measurementProfile": {
+      "$ref": "run-result-v2.schema.json#/$defs/identity"
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "const": "full-outcome"
+        }
+      }
+    },
+    "suite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "workloadId",
+        "suiteSha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workloadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "suiteSha256": {
+          "$ref": "run-result-v2.schema.json#/$defs/sha256"
+        }
+      }
+    },
+    "warmupPasses": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "retentionProfile": {
+      "$ref": "run-result-v2.schema.json#/$defs/identity"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "measurementProfile": {
+            "properties": {
+              "id": {
+                "const": "benchmark"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        "required": [
+          "measurementProfile"
+        ]
+      },
+      "then": {
+        "required": [
+          "suite"
+        ]
+      }
+    }
+  ]
+}

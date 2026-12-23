@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -24,6 +25,8 @@ func main() {
 	nodeID := flag.String("node-id", "java-reference-01", "configured Screening Node identity")
 	jobs := flag.String("jobs", "jobs", "immutable Job definition directory")
 	fixtures := flag.String("fixtures", "../docs/conformance", "configured fixture root")
+	corpus := flag.String("corpus", "../benchmarks/fixtures/m1-baseline", "immutable M1 corpus root")
+	reports := flag.String("benchmark-reports", "../benchmarks/results", "existing M1 native benchmark report root")
 	results := flag.String("results", "data", "local Run result directory")
 	operationTimeout := flag.Duration("operation-timeout", 5*time.Second, "bounded management operation timeout")
 	executionTimeout := flag.Duration("execution-timeout", 2*time.Minute, "manager-owned Run execution timeout")
@@ -41,7 +44,7 @@ func main() {
 		log.Fatalf("invalid node URL: %v", err)
 	}
 	manager, err := lab.NewManager(lab.Config{ListenAddress: *listen, RepositoryURL: repositoryURL, NodeURL: nodeURL,
-		NodeID: *nodeID, JobDirectory: *jobs, FixtureRoot: *fixtures, ResultDirectory: *results,
+		NodeID: *nodeID, JobDirectory: *jobs, FixtureRoot: *fixtures, CorpusRoot: *corpus, BenchmarkReportRoot: *reports, BenchmarkSuiteRoot: filepath.Join(filepath.Dir(*reports), "suites"), ResultDirectory: *results,
 		OperationTimeout: *operationTimeout, ExecutionTimeout: *executionTimeout, RequestTimeout: *requestTimeout})
 	if err != nil {
 		log.Fatalf("manager configuration failed: %v", err)

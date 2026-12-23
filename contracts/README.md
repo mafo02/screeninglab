@@ -4,10 +4,10 @@ These contracts are language-independent descriptions of logical HTTP/JSON opera
 
 | Directory | Provider/consumer | Authority |
 |---|---|---|
-| `screening/` | Screening Node / Lab Instance Manager | Screening API v1 and M1-compatible request/outcome values |
-| `node-management/` | Screening Node / Lab Instance Manager | Node Management API v1 |
+| `screening/` | Screening Node / Lab Instance Manager | Screening API v1 (M1 outcomes) and v2 (structured rejection categories) |
+| `node-management/` | Screening Node / Lab Instance Manager | Node Management API v1, including boundary telemetry |
 | `control-set/` | Control-set Repository / Screening Node | Immutable Control Set v1, management lifecycle and exact-byte retrieval |
-| `lab-management/` | Lab Instance Manager / Lab Operator CLI | Declarative Job listing, Run submission and retained Lab Run Results |
+| `lab-management/` | Lab Instance Manager / Lab Operator CLI | Job/Run v1 and v2, bounded result artifacts and Run comparison |
 | `benchmark/` | Benchmark implementations | Existing M1 benchmark protocol under `specifications/`; no duplicate is defined here |
 
 Wire schemas validate shape, types and local field constraints. They cannot establish all domain semantics. Each contract README records cross-field rules such as identity uniqueness, reference resolution, counts, capability compatibility and immutable artifact hashes. Consumers must apply those checks before use.

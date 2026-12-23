@@ -37,7 +37,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: schemas/run-result.schema.json
+                oneOf:
+                  - { $ref: schemas/run-result.schema.json }
+                  - { $ref: schemas/run-result-v2.schema.json }
         '400':
           $ref: '#/components/responses/Error'
         '409':
@@ -64,13 +66,72 @@ paths:
           content:
             application/json:
               schema:
-                $ref: schemas/run-result.schema.json
+                oneOf:
+                  - { $ref: schemas/run-result.schema.json }
+                  - { $ref: schemas/run-result-v2.schema.json }
         '400':
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
+  /v1/comparisons:
+    post:
+      operationId: compareRuns
+      summary: Compare retained Run Results without executing screening
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baselineRunId, comparisonRunId]
+              properties:
+                baselineRunId: { type: string, format: uuid }
+                comparisonRunId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Functional and measurement comparability assessment.
+          content:
+            application/json:
+              schema: { $ref: schemas/comparison.schema.json }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /v1/runs/{runId}/kernel-report:
+    post:
+      operationId: associateNativeKernelReport
+      summary: Import an exact M1 native report into a successful Run
+      parameters:
+        - in: path
+          name: runId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reportPath, sha256]
+              properties:
+                reportPath: { type: string, minLength: 1 }
+                sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+      responses:
+        '200':
+          description: The immutable M1 report is retained with the Run.
+          content:
+            application/json:
+              schema: { $ref: schemas/run-result-v2.schema.json }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
 components:
   schemas:
     Error:

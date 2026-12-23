@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -69,34 +72,41 @@ func run(arguments []string, output, errorOutput io.Writer) error {
 		}
 		return nil
 	case "run":
-		if len(args) != 4 || args[2] != "--version" {
-			return errors.New("usage: lab run <job-id> --version <version>")
+		if len(args) != 4 && len(args) != 6 || args[2] != "--version" || len(args) == 6 && args[4] != "--repeat" {
+			return errors.New("usage: lab run <job-id> --version <version> [--repeat 1..10]")
 		}
-		requestBody := map[string]any{"job": map[string]string{"id": args[1], "version": args[3]}}
-		var result map[string]any
-		if err := requestJSON(client, http.MethodPost, base, "/v1/runs", requestBody, &result); err != nil {
-			return err
-		}
-		printRun(output, errorOutput, result)
-		status, ok := result["status"].(string)
-		if !ok {
-			return errors.New("manager returned a Run Result with missing or malformed status")
-		}
-		runID, idOK := result["runId"].(string)
-		switch status {
-		case "SUCCEEDED":
-			if !idOK || runID == "" {
-				return errors.New("manager returned a SUCCEEDED Run Result without a Run ID")
+		repeat := 1
+		if len(args) == 6 {
+			var err error
+			repeat, err = strconv.Atoi(args[5])
+			if err != nil || repeat < 1 || repeat > 10 {
+				return errors.New("--repeat must be from 1 through 10")
 			}
-			return nil
-		case "FAILED":
-			if !idOK || runID == "" {
-				return errors.New("manager returned a FAILED Run Result without a Run ID")
-			}
-			return fmt.Errorf("Run %s failed; retained Run record is available with `lab show %s`", runID, runID)
-		default:
-			return fmt.Errorf("manager returned unexpected Run status %q", status)
 		}
+		groupID := ""
+		if repeat > 1 {
+			var err error
+			groupID, err = newGroupID()
+			if err != nil {
+				return err
+			}
+		}
+		for ordinal := 1; ordinal <= repeat; ordinal++ {
+			requestBody := map[string]any{"job": map[string]string{"id": args[1], "version": args[3]}}
+			if repeat > 1 {
+				requestBody["repetitionGroupId"] = groupID
+				requestBody["repetitionOrdinal"] = ordinal
+			}
+			var result map[string]any
+			if err := requestJSON(client, http.MethodPost, base, "/v1/runs", requestBody, &result); err != nil {
+				return err
+			}
+			printRun(output, errorOutput, result)
+			if err := requireSuccessfulRun(result); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "show":
 		if len(args) < 2 || len(args) > 3 {
 			return errors.New("usage: lab show <run-id> [--json]")
@@ -113,9 +123,88 @@ func run(arguments []string, output, errorOutput io.Writer) error {
 			return fmt.Errorf("Run %s failed", args[1])
 		}
 		return nil
+	case "compare":
+		if len(args) != 3 && (len(args) != 4 || args[3] != "--json") {
+			return errors.New("usage: lab compare <baseline-run-id> <comparison-run-id> [--json]")
+		}
+		path := "/v1/comparisons"
+		var result map[string]any
+		if err := requestJSON(client, http.MethodPost, base, path, map[string]string{"baselineRunId": args[1], "comparisonRunId": args[2]}, &result); err != nil {
+			return err
+		}
+		if len(args) == 4 {
+			return writePretty(output, result)
+		}
+		printComparison(output, result)
+		return nil
+	case "associate-kernel-report":
+		if len(args) != 4 {
+			return errors.New("usage: lab associate-kernel-report <run-id> <report-path-under-benchmark-reports> <sha256>")
+		}
+		var result map[string]any
+		path := "/v1/runs/" + url.PathEscape(args[1]) + "/kernel-report"
+		if err := requestJSON(client, http.MethodPost, base, path, map[string]string{"reportPath": args[2], "sha256": args[3]}, &result); err != nil {
+			return err
+		}
+		fmt.Fprintf(output, "Associated M1 native benchmark report %s with Run %s\n", args[2], args[1])
+		return nil
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+func printComparison(output io.Writer, result map[string]any) {
+	fmt.Fprintf(output, "Run comparison\n\nBaseline     %v\nComparison   %v\n", result["baselineRunId"], result["comparisonRunId"])
+	for _, key := range []string{"functional", "apiPerformance", "kernelBenchmark", "technicalMetrics"} {
+		assessment, _ := result[key].(map[string]any)
+		fmt.Fprintf(output, "\n%-18s %v\n", key, assessment["classification"])
+		if reasons, ok := assessment["reasons"].([]any); ok {
+			for _, reason := range reasons {
+				fmt.Fprintf(output, "  %v\n", reason)
+			}
+		}
+	}
+	if metrics, ok := result["metrics"].([]any); ok {
+		fmt.Fprintln(output, "\nComparable metrics")
+		for _, raw := range metrics {
+			metric, _ := raw.(map[string]any)
+			fmt.Fprintf(output, "  %s: %v → %v %v (Δ %v; scope %s)\n", metric["name"], metric["baseline"], metric["comparison"], metric["unit"], metric["absoluteDifference"], metric["scope"])
+		}
+	}
+	if limitations, ok := result["limitations"].([]any); ok && len(limitations) > 0 {
+		fmt.Fprintln(output, "\nLimitations")
+		for _, limitation := range limitations {
+			fmt.Fprintf(output, "  %v\n", limitation)
+		}
+	}
+}
+
+func requireSuccessfulRun(result map[string]any) error {
+	status, ok := result["status"].(string)
+	if !ok {
+		return errors.New("manager returned a Run Result with missing or malformed status")
+	}
+	runID, idOK := result["runId"].(string)
+	if !idOK || runID == "" {
+		return errors.New("manager returned a Run Result without a Run ID")
+	}
+	if status == "SUCCEEDED" {
+		return nil
+	}
+	if status == "FAILED" {
+		return fmt.Errorf("Run %s failed; retained Run record is available with `lab show %s`", runID, runID)
+	}
+	return fmt.Errorf("manager returned unexpected Run status %q", status)
+}
+func newGroupID() (string, error) {
+	var bytes [16]byte
+	if _, err := rand.Read(bytes[:]); err != nil {
+		return "", err
+	}
+	bytes[6] = (bytes[6] & 15) | 64
+	bytes[8] = (bytes[8] & 63) | 128
+	s := hex.EncodeToString(bytes[:])
+	return s[:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:], nil
 }
 
 func requestJSON(client *http.Client, method string, base *url.URL, path string, body any, target any) error {

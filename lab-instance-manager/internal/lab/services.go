@@ -204,8 +204,14 @@ func (s services) release(ctx context.Context, reference ControlSetReference) er
 }
 
 func (s services) screen(ctx context.Context, reference ControlSetReference, request json.RawMessage) (screeningResponse, int64, error) {
+	return s.screenAt(ctx, "/v1/screen", reference, request)
+}
+func (s services) screenV2(ctx context.Context, reference ControlSetReference, request json.RawMessage) (screeningResponse, int64, error) {
+	return s.screenAt(ctx, "/v2/screen", reference, request)
+}
+func (s services) screenAt(ctx context.Context, path string, reference ControlSetReference, request json.RawMessage) (screeningResponse, int64, error) {
 	endpoint := copyURL(s.nodeBase)
-	endpoint.Path = "/v1/screen"
+	endpoint.Path = path
 	started := time.Now()
 	status, data, err := s.request(ctx, http.MethodPost, endpoint, struct {
 		ControlSet ControlSetReference `json:"controlSet"`
@@ -237,7 +243,28 @@ type screeningResponse struct {
 			Version string `json:"version"`
 		} `json:"engine"`
 	} `json:"implementation"`
-	Outcome json.RawMessage `json:"outcome"`
+	Outcome           json.RawMessage `json:"outcome"`
+	RejectionCategory string          `json:"rejectionCategory,omitempty"`
+}
+
+func (s services) telemetry(ctx context.Context) (json.RawMessage, error) {
+	endpoint := copyURL(s.nodeBase)
+	endpoint.Path = "/v1/telemetry"
+	status, data, err := s.request(ctx, http.MethodGet, endpoint, nil, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, serviceError("node telemetry", status, data)
+	}
+	var value map[string]any
+	if err := decodeStrict(data, &value); err != nil {
+		return nil, err
+	}
+	if value["schemaVersion"] != "screeninglab-node-telemetry-v1" {
+		return nil, errors.New("unsupported node telemetry schema")
+	}
+	return append(json.RawMessage(nil), data...), nil
 }
 
 func (s services) getJSON(ctx context.Context, base *url.URL, path string, target any) error {

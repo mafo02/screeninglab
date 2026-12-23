@@ -1,6 +1,6 @@
 # Lab Operator CLI
 
-`lab` is a thin command-line client of the Lab Management API. It displays configured Jobs, submits a Job identity and formats the returned Run Result; it does not resolve fixtures, coordinate preparation, execute screening or compare outcomes.
+`lab` is a thin command-line client of the Lab Management API. It displays configured Jobs, submits Runs, presents retained results and comparisons, and requests native M1 report association; it does not resolve fixtures, coordinate preparation, execute screening, verify outcomes or compare Runs.
 
 Commands:
 
@@ -9,7 +9,12 @@ lab jobs
 lab run handcrafted --version 1
 lab show <run-id>
 lab show <run-id> --json
+lab compare <baseline-run-id> <comparison-run-id>
+lab compare <baseline-run-id> <comparison-run-id> --json
+lab associate-kernel-report <run-id> <path-under-report-root> <sha256>
 ```
+
+Native report association accepts only a complete M1 report whose exact suite, workload, fixture hashes and Control Set fingerprint match the Run. The manager retains a copy and its digest. Kernel measurements are attributed to the separate native process execution, never to the associated HTTP Run.
 
 Set `SCREENINGLAB_MANAGER_URL` or pass `--manager-url` to select the manager. A failed experiment is printed with its retained diagnostic and returns a nonzero exit status.
 

@@ -26,6 +26,9 @@ Usage:
   ./lab.sh up
   ./lab.sh status
   ./lab.sh run handcrafted
+  ./lab.sh run reference-compatible --repeat 3
+  ./lab.sh compare <baseline-run-id> <comparison-run-id>
+  ./lab.sh associate-kernel-report <run-id> <report-path> <sha256>
   ./lab.sh down
   ./lab.sh logs [repository|node|manager] [--follow]
   ./lab.sh help
@@ -242,6 +245,7 @@ build_components() {
   echo "Building native Go services and operator CLI"
   (cd "$REPOSITORY_ROOT/control-set-repository" && go build -o "$LAB_DIR/bin/control-set-repository" ./cmd/control-set-repository)
   (cd "$REPOSITORY_ROOT/control-set-repository" && go build -o "$LAB_DIR/bin/publish-handcrafted" ./cmd/publish-handcrafted)
+  (cd "$REPOSITORY_ROOT/control-set-repository" && go build -o "$LAB_DIR/bin/publish-m1-fixture" ./cmd/publish-m1-fixture)
   (cd "$REPOSITORY_ROOT/lab-instance-manager" && go build -o "$LAB_DIR/bin/lab-instance-manager" ./cmd/lab-instance-manager)
   (cd "$REPOSITORY_ROOT/lab-operator" && go build -o "$LAB_DIR/bin/lab" ./cmd/lab)
   echo "Packaging Java 27 Screening Node"
@@ -288,7 +292,8 @@ up() {
   nohup "$LAB_DIR/bin/lab-instance-manager" --listen "127.0.0.1:$MANAGER_PORT" \
     --repository-url "http://127.0.0.1:$REPOSITORY_PORT" --node-url "http://127.0.0.1:$NODE_PORT" \
     --node-id java-reference-01 --jobs "$REPOSITORY_ROOT/lab-instance-manager/jobs" \
-    --fixtures "$REPOSITORY_ROOT/docs/conformance" --results "$RESULT_DIR" >>"$LAB_DIR/logs/manager.log" 2>&1 </dev/null &
+    --fixtures "$REPOSITORY_ROOT/docs/conformance" --corpus "$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline" \
+    --benchmark-reports "$REPOSITORY_ROOT/benchmarks/results" --results "$RESULT_DIR" >>"$LAB_DIR/logs/manager.log" 2>&1 </dev/null &
   MANAGER_PID=$!
   MANAGER_START=$(capture_start "$MANAGER_PID") || die "could not identify started Instance Manager process"
   wait_ready "http://127.0.0.1:$MANAGER_PORT/health" "$MANAGER_PID" "$MANAGER_MARKER" "$MANAGER_START" "Instance Manager" || die "Instance Manager startup failed"
@@ -396,6 +401,8 @@ logs() {
 }
 
 run_isolated() {
+  selected_job=$1
+  selected_repeat=${2:-1}
   need go; need java; need curl
   temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/screeninglab-m241.XXXXXX")
   mkdir -p "$RESULT_DIR"
@@ -411,6 +418,7 @@ run_isolated() {
   echo "Building Go services and thin operator CLI"
   (cd "$REPOSITORY_ROOT/control-set-repository" && go build -o "$temp_dir/control-set-repository" ./cmd/control-set-repository)
   (cd "$REPOSITORY_ROOT/control-set-repository" && go build -o "$temp_dir/publish-handcrafted" ./cmd/publish-handcrafted)
+  (cd "$REPOSITORY_ROOT/control-set-repository" && go build -o "$temp_dir/publish-m1-fixture" ./cmd/publish-m1-fixture)
   (cd "$REPOSITORY_ROOT/lab-instance-manager" && go build -o "$temp_dir/lab-instance-manager" ./cmd/lab-instance-manager)
   (cd "$REPOSITORY_ROOT/lab-operator" && go build -o "$temp_dir/lab" ./cmd/lab)
   echo "Packaging Java 27 Screening Node"
@@ -444,8 +452,8 @@ run_isolated() {
   node_address="http://127.0.0.1:$node_port"
   wait_ready "$node_address/v1/node" "$isolated_node_pid" "$java_jar" "$isolated_node_start" "Screening Node" || die "Screening Node startup failed"
   "$temp_dir/lab-instance-manager" --listen 127.0.0.1:0 --repository-url "$repository_address" --node-url "$node_address" \
-    --node-id java-reference-01 --jobs "$REPOSITORY_ROOT/lab-instance-manager/jobs" --fixtures "$REPOSITORY_ROOT/docs/conformance" \
-    --results "$RESULT_DIR" >"$temp_dir/manager.log" 2>&1 &
+    --node-id java-reference-01 --jobs "$REPOSITORY_ROOT/lab-instance-manager/jobs" --fixtures "$REPOSITORY_ROOT/docs/conformance" --corpus "$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline" \
+    --benchmark-reports "$REPOSITORY_ROOT/benchmarks/results" --results "$RESULT_DIR" >"$temp_dir/manager.log" 2>&1 &
   isolated_manager_pid=$!
   isolated_manager_start=$(capture_start "$isolated_manager_pid") || die "could not identify isolated Instance Manager process"
   attempts=0; manager_port=
@@ -459,20 +467,36 @@ run_isolated() {
   manager_address="http://127.0.0.1:$manager_port"
   wait_ready "$manager_address/health" "$isolated_manager_pid" lab-instance-manager "$isolated_manager_start" "Instance Manager" || die "Instance Manager startup failed"
   echo "Running handcrafted Job through isolated local services"
-  SCREENINGLAB_MANAGER_URL="$manager_address" "$temp_dir/lab" run handcrafted --version 1
+  SCREENINGLAB_MANAGER_URL="$manager_address" "$temp_dir/lab" run "$selected_job" --version 1 --repeat "$selected_repeat"
   echo "Run records retained under $RESULT_DIR/runs"
   isolated_cleanup
   trap - EXIT INT TERM
 }
 
-run_handcrafted() {
+run_job() {
+  selected_job=$1
+  selected_repeat=${2:-1}
   if [ -e "$SESSION_FILE" ]; then
     load_session || die "persistent session metadata is malformed; refusing isolated fallback"
     session_healthy || die "persistent session $SESSION_ID is unhealthy; inspect ./lab.sh status and logs, then run ./lab.sh down"
-    SCREENINGLAB_MANAGER_URL="$(manager_url)" "$LAB_DIR/bin/lab" run handcrafted --version 1
+    SCREENINGLAB_MANAGER_URL="$(manager_url)" "$LAB_DIR/bin/lab" run "$selected_job" --version 1 --repeat "$selected_repeat"
   else
-    run_isolated
+    run_isolated "$selected_job" "$selected_repeat"
   fi
+}
+
+compare_runs() {
+  [ -e "$SESSION_FILE" ] || die "comparison requires the persistent laboratory; start it with ./lab.sh up"
+  load_session || die "session metadata is malformed; inspect ./lab.sh status"
+  session_healthy || die "persistent session is unhealthy; inspect ./lab.sh status and logs"
+  SCREENINGLAB_MANAGER_URL="$(manager_url)" "$LAB_DIR/bin/lab" compare "$1" "$2"
+}
+
+associate_kernel_report() {
+  [ -e "$SESSION_FILE" ] || die "report association requires the persistent laboratory; start it with ./lab.sh up"
+  load_session || die "session metadata is malformed; inspect ./lab.sh status"
+  session_healthy || die "persistent session is unhealthy; inspect ./lab.sh status and logs"
+  SCREENINGLAB_MANAGER_URL="$(manager_url)" "$LAB_DIR/bin/lab" associate-kernel-report "$1" "$2" "$3"
 }
 
 if [ "$#" -eq 0 ]; then usage; exit 2; fi
@@ -480,7 +504,9 @@ case "$1" in
   up) [ "$#" -eq 1 ] || die "usage: ./lab.sh up"; up ;;
   status) [ "$#" -eq 1 ] || die "usage: ./lab.sh status"; status ;;
   down) [ "$#" -eq 1 ] || die "usage: ./lab.sh down"; down ;;
-  run) [ "$#" -eq 2 ] && [ "$2" = handcrafted ] || die "usage: ./lab.sh run handcrafted"; run_handcrafted ;;
+  run) [ "$#" -ge 2 ] && [ "$#" -le 4 ] || die "usage: ./lab.sh run <job-id> [--repeat 1..10]"; selected_repeat=1; if [ "$#" -eq 4 ]; then [ "$3" = --repeat ] || die "usage: ./lab.sh run <job-id> [--repeat 1..10]"; selected_repeat=$4; fi; run_job "$2" "$selected_repeat" ;;
+  compare) [ "$#" -eq 3 ] || die "usage: ./lab.sh compare <baseline-run-id> <comparison-run-id>"; compare_runs "$2" "$3" ;;
+  associate-kernel-report) [ "$#" -eq 4 ] || die "usage: ./lab.sh associate-kernel-report <run-id> <report-path> <sha256>"; associate_kernel_report "$2" "$3" "$4" ;;
   logs) [ "$#" -le 3 ] || die "usage: ./lab.sh logs [repository|node|manager] [--follow]"; logs "${2:-all}" "${3:-}" ;;
   help|-h|--help) usage ;;
   *) die "unknown command '$1'; use ./lab.sh help" ;;

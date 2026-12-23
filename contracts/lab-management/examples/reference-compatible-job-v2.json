@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "screeninglab-lab-job-v2",
+  "identity": {
+    "id": "reference-compatible",
+    "version": "1"
+  },
+  "nodeId": "java-reference-01",
+  "controlSet": {
+    "id": "reference-v1-REF-06",
+    "version": "1",
+    "semanticFingerprint": "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d"
+  },
+  "fixture": {
+    "id": "reference-v1/REF-06",
+    "manifestSha256": "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7"
+  },
+  "workload": {
+    "type": "sequential",
+    "passes": 1
+  },
+  "measurementProfile": {
+    "id": "benchmark",
+    "version": "1"
+  },
+  "verification": {
+    "mode": "full-outcome"
+  },
+  "suite": {
+    "id": "reference-v1",
+    "version": "2",
+    "workloadId": "REF-06",
+    "suiteSha256": "2c2bd614d7a972193bd0c9d8e60289e829bd94ea0b62f258a6d1cafcad80180c"
+  },
+  "warmupPasses": 1,
+  "retentionProfile": {
+    "id": "verified-digest",
+    "version": "1"
+  }
+}

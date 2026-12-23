@@ -26,6 +26,18 @@ paths:
           $ref: '#/components/responses/InternalFailure'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /v1/telemetry:
+    get:
+      operationId: getNodeTelemetry
+      summary: Read-only runtime observations at an experiment boundary
+      description: Point-in-time observations and cumulative process counters; the Lab Instance Manager owns interval deltas.
+      responses:
+        '200':
+          description: Explicitly available or unavailable runtime and environment measurements.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/node-telemetry.schema.json }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /v1/prepared-control-sets:
     get:
       operationId: listPreparedControlSets

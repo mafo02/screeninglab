@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.lang.management.ManagementFactory;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -44,10 +45,12 @@ public final class ScreeningNodeServer implements AutoCloseable {
             String method = exchange.getRequestMethod();
             Object response;
             if (method.equals("GET") && path.equals("/v1/node")) response = descriptor();
+            else if (method.equals("GET") && path.equals("/v1/telemetry")) response = telemetry();
             else if (method.equals("GET") && path.equals("/v1/prepared-control-sets")) response = listPrepared();
             else if (method.equals("POST") && path.equals("/v1/prepared-control-sets/prepare")) response = prepare(readJson(exchange));
             else if (method.equals("POST") && path.equals("/v1/prepared-control-sets/release")) response = release(readJson(exchange));
             else if (method.equals("POST") && path.equals("/v1/screen")) response = screen(readJson(exchange));
+            else if (method.equals("POST") && path.equals("/v2/screen")) response = screenV2(readJson(exchange));
             else { send(exchange, 404, Map.of("code", "control_set_not_found", "message", "requested endpoint or Control Set was not found")); return; }
             send(exchange, 200, response);
         } catch (NodeFailure failure) {
@@ -64,7 +67,7 @@ public final class ScreeningNodeServer implements AutoCloseable {
         boolean ready = runtime.selected() != null;
         return Map.of("nodeId", configuration.nodeId(),
                 "implementation", Map.of("name", ReferenceScreeningEngine.IDENTITY.name(), "version", ReferenceScreeningEngine.IDENTITY.version()),
-                "supportedApiVersions", Map.of("screening", List.of("1"), "nodeManagement", List.of("1")),
+                "supportedApiVersions", Map.of("screening", List.of("1", "2"), "nodeManagement", List.of("1")),
                 "supportedArtifactVersions", List.of("1"),
                 "capabilities", Map.of("semantic", List.of(cap("EXACT_NAME"), cap("IDENTITY"), cap("NFC_LOWER_ROOT")), "operational", List.of()),
                 "implementationCharacteristics", List.of(Map.of("id", "exhaustive-reference", "version", "1")),
@@ -100,6 +103,62 @@ public final class ScreeningNodeServer implements AutoCloseable {
                 "engine", Map.of("name", ReferenceScreeningEngine.IDENTITY.name(), "version", ReferenceScreeningEngine.IDENTITY.version())),
                 "outcome", PortableFixtureCodec.outcomeValue(outcome));
     }
+
+    private Object screenV2(Object body) {
+        Map<String, Object> obj = object(body); exactKeys(obj, "controlSet", "request");
+        ControlSetReference reference = reference(obj.get("controlSet"));
+        ScreeningRequest request;
+        try { request = PortableFixtureCodec.readRequestValue(obj.get("request")); }
+        catch (RuntimeException failure) { throw new NodeFailure(400, "invalid_wire_representation", "request is not a valid canonical Screening Request"); }
+        var outcome = runtime.screen(reference, request);
+        String category = null;
+        if (outcome.status() == screeninglab.domain.outcome.ExecutionStatus.REJECTED) {
+            boolean duplicate = request.subjects().stream().map(subject -> subject.id().value()).distinct().count() != request.subjects().size();
+            category = duplicate ? "DUPLICATE_SUBJECT_ID" : "UNKNOWN_POLICY";
+        }
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("controlSet", reference.toJson());
+        result.put("implementation", Map.of("nodeId", configuration.nodeId(),
+                "engine", Map.of("name", ReferenceScreeningEngine.IDENTITY.name(), "version", ReferenceScreeningEngine.IDENTITY.version())));
+        result.put("outcome", PortableFixtureCodec.outcomeValue(outcome));
+        if (category != null) result.put("rejectionCategory", category);
+        return result;
+    }
+
+    private Object telemetry() {
+        var memory = ManagementFactory.getMemoryMXBean();
+        var threads = ManagementFactory.getThreadMXBean();
+        long gcCount = 0, gcMillis = 0;
+        for (var collector : ManagementFactory.getGarbageCollectorMXBeans()) {
+            if (collector.getCollectionCount() >= 0) gcCount += collector.getCollectionCount();
+            if (collector.getCollectionTime() >= 0) gcMillis += collector.getCollectionTime();
+        }
+        long cpuNanos = -1, physicalMemory = -1;
+        var os = ManagementFactory.getOperatingSystemMXBean();
+        if (os instanceof com.sun.management.OperatingSystemMXBean extended) {
+            cpuNanos = extended.getProcessCpuTime();
+            physicalMemory = extended.getTotalMemorySize();
+        }
+        Runtime runtime = Runtime.getRuntime();
+        return Map.of("schemaVersion", "screeninglab-node-telemetry-v1",
+                "observedAt", java.time.Instant.now().toString(),
+                "processCpuTimeNs", metric(cpuNanos, "nanoseconds", "process-cumulative"),
+                "residentMemoryBytes", unavailable("JDK does not expose process RSS through the selected portable management interface"),
+                "peakResidentMemoryBytes", unavailable("JDK does not expose process peak RSS through the selected portable management interface"),
+                "runtimeHeapUsedBytes", metric(memory.getHeapMemoryUsage().getUsed(), "bytes", "point-in-time"),
+                "garbageCollectionCount", metric(gcCount, "collections", "process-cumulative"),
+                "garbageCollectionDurationMs", metric(gcMillis, "milliseconds", "process-cumulative"),
+                "runtimeThreadCount", metric(threads.getThreadCount(), "threads", "point-in-time"),
+                "environment", Map.of("os", System.getProperty("os.name", "unavailable"),
+                        "architecture", System.getProperty("os.arch", "unavailable"),
+                        "cpuModel", System.getenv().getOrDefault("PROCESSOR_IDENTIFIER", "unavailable"),
+                        "logicalCpuCount", runtime.availableProcessors(),
+                        "physicalMemoryBytes", physicalMemory < 0 ? Map.of("available", false, "reason", "operating system value unavailable") : metric(physicalMemory, "bytes", "host-constant"),
+                        "runtimeVersion", Runtime.version().toString(),
+                        "implementation", ReferenceScreeningEngine.IDENTITY.name() + ":" + ReferenceScreeningEngine.IDENTITY.version()));
+    }
+    private static Map<String, Object> metric(long value, String unit, String scope) { return value < 0 ? unavailable("runtime metric unsupported") : Map.of("available", true, "value", value, "unit", unit, "scope", scope); }
+    private static Map<String, Object> unavailable(String reason) { return Map.of("available", false, "reason", reason); }
 
     private Object readJson(HttpExchange exchange) throws IOException {
         String contentType = exchange.getRequestHeaders().getFirst("Content-Type");

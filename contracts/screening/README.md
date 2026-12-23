@@ -15,3 +15,5 @@ Schema checks do not enforce equality between the envelope Control Set and `outc
 Examples in `examples/` derive request/outcome semantics from `docs/conformance/handcrafted/cases.jsonl`; only node/engine attribution is mapped to the example node. Positive, negative, incomplete (including positive partial findings), empty-subject and domain-rejection exchanges are included. `malformed-request.json` demonstrates a wire error; unprepared-reference error is separate from the domain outcome.
 
 The standalone Java node implements the operation using its immutable locally prepared Control Set. Repository access is required only by explicit preparation; screening requests do not synchronously call the repository or another external service.
+
+Screening API v2 (`POST /v2/screen`) preserves the v1 outcome value and adds a stable top-level `rejectionCategory` for `REJECTED` responses: `UNKNOWN_POLICY` or `DUPLICATE_SUBJECT_ID`. Diagnostic reason text remains separate and is not used for semantic comparison. v1 remains available for M1 fixtures and historical clients.
