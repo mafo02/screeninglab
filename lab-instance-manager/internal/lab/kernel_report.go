@@ -83,7 +83,7 @@ func (m *Manager) AssociateKernelReport(runID, reportPath, expectedSHA256 string
 	if err := decoder.Decode(&report); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return Run{}, &APIError{Code: "invalid_kernel_report", Message: "native benchmark report is malformed or contains trailing data", Status: http.StatusBadRequest}
 	}
-	if report.SchemaVersion != "screeninglab-benchmark-report-v1" || report.ProtocolVersion != "screeninglab-benchmark-protocol-v1" || report.ReportKind != "measured" || report.State != "complete" || strings.TrimSpace(report.ReportID) == "" || report.Environment == nil || report.Suite.ID != job.Suite.ID || report.Suite.Version != job.Suite.Version || report.Suite.SHA256 != job.Suite.SuiteSHA256 {
+	if report.SchemaVersion != "screeninglab-benchmark-report-v1" || report.ProtocolVersion != "screeninglab-benchmark-protocol-v1" || report.ReportKind != "measured" || report.State != "complete" || strings.TrimSpace(report.ReportID) == "" || report.Environment == nil || report.Implementation.Language != "java" || report.Implementation.EngineID != "reference-screening-engine" || report.Implementation.EngineVersion != "1" || report.Suite.ID != job.Suite.ID || report.Suite.Version != job.Suite.Version || report.Suite.SHA256 != job.Suite.SuiteSHA256 {
 		return Run{}, &APIError{Code: "kernel_report_incompatible", Message: "native report is incomplete or its exact M1 suite differs from the Run", Status: http.StatusConflict}
 	}
 	var workload *nativeBenchmarkWorkload
@@ -102,7 +102,7 @@ func (m *Manager) AssociateKernelReport(runID, reportPath, expectedSHA256 string
 	}
 	seenRepetitions := map[string]bool{}
 	for _, repetition := range workload.Repetitions {
-		if strings.TrimSpace(repetition.ID) == "" || seenRepetitions[repetition.ID] || repetition.State != "complete" || repetition.LoopElapsedNS <= 0 || repetition.Throughput <= 0 || repetition.Latency.SampleCount != int64(workload.RequestCount) || repetition.Latency.P50NS < 0 || repetition.Latency.P95NS < repetition.Latency.P50NS || repetition.Latency.P99NS < repetition.Latency.P95NS || repetition.Latency.P999NS < repetition.Latency.P99NS {
+		if strings.TrimSpace(repetition.ID) == "" || seenRepetitions[repetition.ID] || repetition.State != "complete" || repetition.AttemptedEvaluations != workload.RequestCount || repetition.ReturnedEvaluations != workload.RequestCount || repetition.LoopElapsedNS <= 0 || repetition.Throughput <= 0 || repetition.Latency.SampleCount != int64(workload.RequestCount) || repetition.Latency.P50NS < 0 || repetition.Latency.P95NS < repetition.Latency.P50NS || repetition.Latency.P99NS < repetition.Latency.P95NS || repetition.Latency.P999NS < repetition.Latency.P99NS || repetition.DigestValidation.Algorithm != SemanticDigestAlgorithm || !validSHA256(repetition.DigestValidation.MeasuredSHA256) || repetition.DigestValidation.MeasuredSHA256 != repetition.DigestValidation.UntimedSHA256 || !repetition.DigestValidation.MatchesUntimed {
 			return Run{}, &APIError{Code: "kernel_report_incompatible", Message: "native report has missing, duplicate or invalid repetition measurements", Status: http.StatusConflict}
 		}
 		seenRepetitions[repetition.ID] = true

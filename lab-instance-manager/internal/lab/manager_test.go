@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -36,6 +37,7 @@ type fakeServices struct {
 	malformedOutcome    bool
 	largeOutcomeBytes   int
 	miscompareOrdinal   int
+	miscompareAfter     int
 	blockScreen         chan struct{}
 	screenStarted       chan struct{}
 	blockOnce           sync.Once
@@ -191,6 +193,7 @@ func newTestManager(t *testing.T, options func(*fakeServices)) (*Manager, *fakeS
 			}
 			fake.mu.Lock()
 			fake.requests = append(fake.requests, request.ID)
+			screenCount := len(fake.requests)
 			fake.mu.Unlock()
 			fake.blockOnce.Do(func() {
 				if fake.screenStarted != nil {
@@ -209,7 +212,7 @@ func newTestManager(t *testing.T, options func(*fakeServices)) (*Manager, *fakeS
 			}
 			var outcome map[string]any
 			_ = json.Unmarshal(fixtureCase.ExpectedOutcome, &outcome)
-			if fake.miscompareOrdinal >= 0 && request.ID == requestID(fixtureCases[fake.miscompareOrdinal].Request) {
+			if fake.miscompareOrdinal >= 0 && request.ID == requestID(fixtureCases[fake.miscompareOrdinal].Request) && (fake.miscompareAfter == 0 || screenCount == fake.miscompareAfter) {
 				outcome["decision"] = "POTENTIAL_MATCH"
 			}
 			if fake.malformedOutcome {
@@ -372,6 +375,84 @@ func TestM25V2ConformanceUsesTypedRejectionsDigestAndBoundedArtifacts(t *testing
 	}
 	if fake.releaseCount != 1 {
 		t.Fatalf("owned preparation release count=%d", fake.releaseCount)
+	}
+}
+
+func TestV2MismatchEvidenceHasItsOwnBoundedRetentionCount(t *testing.T) {
+	manager, _, root := newTestManager(t, func(fake *fakeServices) {
+		fake.miscompareOrdinal = 2
+		fake.miscompareAfter = DiagnosticEvidenceLimit + 1
+	})
+	jobBytes, err := os.ReadFile(filepath.Join(root, "lab-instance-manager", "jobs", "handcrafted-v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var job Job
+	if err := json.Unmarshal(jobBytes, &job); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := loadFixture(manager.config.FixtureRoot, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		duplicate := fixture.Cases[2]
+		duplicate.Ordinal = len(fixture.Cases)
+		fixture.Cases = append(fixture.Cases, duplicate)
+	}
+	if len(fixture.Cases) != DiagnosticEvidenceLimit+2 {
+		t.Fatalf("expanded fixture cases=%d", len(fixture.Cases))
+	}
+	referenceBytes, err := os.ReadFile(filepath.Join(root, "contracts", "control-set", "examples", "control-set-reference.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reference ControlSetReference
+	if err := json.Unmarshal(referenceBytes, &reference); err != nil {
+		t.Fatal(err)
+	}
+	var descriptor NodeDescriptor
+	descriptor.NodeID = "java-reference-01"
+	descriptor.Implementation.Name = "reference-screening-engine"
+	descriptor.Implementation.Version = "1"
+	descriptor.Limits.MaxRequestBytes = RequestBodyLimit
+	descriptor.Limits.MaxSubjectsPerRequest = 256
+	definition, err := json.Marshal(struct {
+		RetentionProfile Identity `json:"retentionProfile"`
+	}{Identity{ID: "verified-digest", Version: "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := Run{SchemaVersion: RunSchemaVersionV2, RunID: "52345678-1234-4234-8234-123456789abc", Status: "RUNNING", Phase: "SCREENING_AND_VERIFYING", Job: job.Identity, JobDefinition: definition,
+		FunctionalResult:            FunctionalResult{PlannedCases: len(fixture.Cases), OutcomeStatusCounts: map[string]int{}, OutcomeDecisionCounts: map[string]int{}},
+		BenchmarkResult:             BenchmarkResult{MeasurementBoundary: "manager-http-round-trip", MeasurementProfile: job.MeasurementProfile, PerRequestRoundTrip: []int64{}},
+		TechnicalPerformanceMetrics: TechnicalMetrics{Status: "NOT_COLLECTED"}}
+	if err := manager.store.save(run); err != nil {
+		t.Fatal(err)
+	}
+	manager.executeCases(context.Background(), fixture, reference, descriptor, &run, func(phase string, failure error) { t.Fatalf("unexpected execution failure at %s: %v", phase, failure) })
+	if run.FunctionalResult.MismatchingCases != 1 || run.FunctionalResult.DiagnosticSampleCount != DiagnosticEvidenceLimit || run.FunctionalResult.MismatchEvidenceCount != 1 {
+		t.Fatalf("mismatch and ordinary sample counts were not retained independently: status=%s functional=%+v", run.Status, run.FunctionalResult)
+	}
+	data, err := os.ReadFile(filepath.Join(manager.store.root, "runs", run.RunID, "outcomes.jsonl.partial"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var result CaseResult
+		if err := json.Unmarshal([]byte(line), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.State == "MISMATCHED" {
+			found = true
+			if result.DiagnosticSample || !result.MismatchEvidence || len(result.ExpectedOutcome) == 0 || len(result.ActualOutcome) == 0 {
+				t.Fatalf("mismatch evidence was omitted or conflated with ordinary samples: %+v", result)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("mismatching case was not retained in the outcome artifact")
 	}
 }
 

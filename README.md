@@ -130,11 +130,11 @@ The `reference-compatible` Job requires the materialized REF-06 bundle and its e
 ```sh
 ./tools/materialize-benchmark-corpus.sh --suite reference-v1
 ./lab.sh up
-go run ./control-set-repository/cmd/publish-m1-fixture \
-  --fixture-dir benchmarks/fixtures/m1-baseline/reference-v1/REF-06 \
+(cd control-set-repository && go run ./cmd/publish-m1-fixture \
+  --fixture-dir ../benchmarks/fixtures/m1-baseline/reference-v1/REF-06 \
   --repository-url http://127.0.0.1:8081 \
   --id reference-v1-REF-06 --version 1 \
-  --fingerprint 6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d
+  --fingerprint 6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d)
 ./lab.sh run reference-compatible --repeat 3
 ```
 

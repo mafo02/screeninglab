@@ -77,7 +77,8 @@
         "status": {
           "enum": [
             "BOUNDARY_OBSERVATIONS",
-            "UNAVAILABLE"
+            "UNAVAILABLE",
+            "NOT_COLLECTED"
           ]
         },
         "baseline": {
@@ -364,7 +365,13 @@
         "measurementProfile",
         "verificationProfile",
         "retentionProfile",
-        "warmupPasses"
+        "warmupPasses",
+        "datasetCount",
+        "policyCount",
+        "sourceRecordCount",
+        "nameOccurrenceCount",
+        "requestCount",
+        "subjectsPerRequest"
       ],
       "properties": {
         "controlSet": {
@@ -439,7 +446,13 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 3
-        }
+        },
+        "datasetCount": {"type": "integer", "minimum": 1},
+        "policyCount": {"type": "integer", "minimum": 1},
+        "sourceRecordCount": {"type": "integer", "minimum": 1},
+        "nameOccurrenceCount": {"type": "integer", "minimum": 1},
+        "requestCount": {"type": "integer", "minimum": 1},
+        "subjectsPerRequest": {"type": "integer", "minimum": 1}
       }
     },
     "measurement": {
@@ -550,6 +563,7 @@
         "diagnosticSample": {
           "type": "boolean"
         },
+        "mismatchEvidence": {"type": "boolean"},
         "diagnostic": {
           "type": "string"
         }
@@ -618,6 +632,7 @@
           "minimum": 0,
           "maximum": 10
         },
+        "mismatchEvidenceCount": {"type": "integer", "minimum": 0, "maximum": 10},
         "cases": {
           "type": "array",
           "items": {

@@ -229,7 +229,7 @@ func (s *runStore) validateSuccessfulRun(run Run) error {
 	if result.PlannedCases < 1 || result.AttemptedCases != result.PlannedCases || result.ReceivedValidOutcomes != result.PlannedCases || result.VerifiedCases != result.PlannedCases || result.MatchingCases != result.PlannedCases || result.MismatchingCases != 0 || result.UnexecutedCases != 0 {
 		return errors.New("functional counters do not reconcile to a complete successful workload")
 	}
-	if sumCounts(result.OutcomeStatusCounts) != result.ReceivedValidOutcomes || sumCounts(result.OutcomeDecisionCounts) != result.ReceivedValidOutcomes || result.DiagnosticSampleCount < 0 || result.DiagnosticSampleCount > DiagnosticEvidenceLimit {
+	if sumCounts(result.OutcomeStatusCounts) != result.ReceivedValidOutcomes || sumCounts(result.OutcomeDecisionCounts) != result.ReceivedValidOutcomes || result.DiagnosticSampleCount < 0 || result.DiagnosticSampleCount > DiagnosticEvidenceLimit || result.MismatchEvidenceCount < 0 || result.MismatchEvidenceCount > DiagnosticEvidenceLimit {
 		return errors.New("outcome distributions or diagnostic sample count do not reconcile")
 	}
 	if run.FunctionalDigest == "" || run.FunctionalDigestAlgorithm != SemanticDigestAlgorithm || len(run.IncompleteArtifacts) != 0 {
@@ -264,19 +264,30 @@ func (s *runStore) validateSuccessfulRun(run Run) error {
 		return errors.New("outcome artifact record count differs from the planned workload")
 	}
 	sampleCount := 0
+	mismatchCount := 0
+	retention := retentionProfile(run.JobDefinition)
 	for ordinal, line := range lines {
 		var item CaseResult
 		if err := decodeStrict([]byte(line), &item); err != nil || item.Ordinal != ordinal || item.RequestID == "" || item.State != "MATCHED" {
 			return errors.New("outcome artifact contains missing or non-matching successful evidence")
 		}
-		if item.DiagnosticSample && (len(item.ExpectedOutcome) == 0 || len(item.ActualOutcome) == 0) {
-			return errors.New("diagnostic sample does not retain both expected and actual outcomes")
+		if retention == "full-outcome:1" && (len(item.ExpectedOutcome) == 0 || len(item.ActualOutcome) == 0) {
+			return errors.New("full-outcome retention omitted a required outcome")
 		}
 		if item.DiagnosticSample {
+			if len(item.ExpectedOutcome) == 0 || len(item.ActualOutcome) == 0 {
+				return errors.New("ordinary diagnostic sample does not retain both outcomes")
+			}
 			sampleCount++
 		}
+		if item.MismatchEvidence {
+			if len(item.ExpectedOutcome) == 0 || len(item.ActualOutcome) == 0 {
+				return errors.New("mismatch evidence sample omits an outcome")
+			}
+			mismatchCount++
+		}
 	}
-	if sampleCount != result.DiagnosticSampleCount {
+	if sampleCount != result.DiagnosticSampleCount || mismatchCount != result.MismatchEvidenceCount || retention == "verified-digest:1" && sampleCount != min(result.PlannedCases, DiagnosticEvidenceLimit) {
 		return errors.New("diagnostic sample count does not match retained artifact records")
 	}
 	return nil
@@ -362,7 +373,7 @@ func (s *runStore) get(runID string) (Run, error) {
 			if artifact.Type == "m1-native-benchmark-report" && artifact.Path == run.KernelBenchmarkReport.Path && artifact.SHA256 == run.KernelBenchmarkReport.SHA256 {
 				data, err := readBounded(filepath.Join(s.root, "runs", runID, artifact.Path), ArtifactByteLimit)
 				var report nativeBenchmarkReport
-				if err == nil && json.Unmarshal(data, &report) == nil && report.ReportID == run.KernelBenchmarkReport.RunID && report.Suite.ID == run.KernelBenchmarkReport.Suite.ID && report.Suite.Version == run.KernelBenchmarkReport.Suite.Version && run.ResolvedInputs != nil && run.ResolvedInputs.ControlSet.SemanticFingerprint == run.KernelBenchmarkReport.ControlSetFingerprint {
+				if err == nil && json.Unmarshal(data, &report) == nil && report.ReportID == run.KernelBenchmarkReport.RunID && report.Implementation.Language == "java" && report.Implementation.EngineID == "reference-screening-engine" && report.Implementation.EngineVersion == "1" && report.Suite.ID == run.KernelBenchmarkReport.Suite.ID && report.Suite.Version == run.KernelBenchmarkReport.Suite.Version && run.ResolvedInputs != nil && run.ResolvedInputs.ControlSet.SemanticFingerprint == run.KernelBenchmarkReport.ControlSetFingerprint {
 					for _, workload := range report.Workloads {
 						attribution := run.KernelBenchmarkReport
 						if workload.ID == attribution.WorkloadID && workload.State == "complete" && workload.Conformance.Status == "passed" && workload.Conformance.MismatchCount == 0 && workload.FixtureHashes["manifest.json"] == run.ResolvedInputs.Fixture.ManifestSHA256 && workload.FixtureHashes["datasets.json"] == run.ResolvedInputs.Fixture.DatasetSHA256 && workload.FixtureHashes["policies.json"] == run.ResolvedInputs.Fixture.PolicySHA256 && workload.FixtureHashes["cases.jsonl"] == run.ResolvedInputs.Fixture.CasesSHA256 && workload.SnapshotFingerprint == attribution.ControlSetFingerprint && workload.SourceRecordCount == attribution.SourceRecordCount && workload.NameOccurrenceCount == attribution.NameOccurrenceCount && workload.RequestCount == attribution.RequestCount && workload.SubjectsPerRequest == attribution.SubjectsPerRequest && validNativeRepetitions(workload) {
@@ -387,7 +398,7 @@ func validNativeRepetitions(workload nativeBenchmarkWorkload) bool {
 	}
 	seen := map[string]bool{}
 	for _, repetition := range workload.Repetitions {
-		if repetition.ID == "" || seen[repetition.ID] || repetition.State != "complete" || repetition.LoopElapsedNS <= 0 || repetition.Throughput <= 0 || repetition.Latency.SampleCount != int64(workload.RequestCount) || repetition.Latency.MinimumNS < 0 || repetition.Latency.MaximumNS < repetition.Latency.MinimumNS || repetition.Latency.P50NS < repetition.Latency.MinimumNS || repetition.Latency.P95NS < repetition.Latency.P50NS || repetition.Latency.P99NS < repetition.Latency.P95NS || repetition.Latency.P999NS < repetition.Latency.P99NS || repetition.Latency.MaximumNS < repetition.Latency.P999NS {
+		if repetition.ID == "" || seen[repetition.ID] || repetition.State != "complete" || repetition.AttemptedEvaluations != workload.RequestCount || repetition.ReturnedEvaluations != workload.RequestCount || repetition.LoopElapsedNS <= 0 || repetition.Throughput <= 0 || repetition.Latency.SampleCount != int64(workload.RequestCount) || repetition.Latency.MinimumNS < 0 || repetition.Latency.MaximumNS < repetition.Latency.MinimumNS || repetition.Latency.P50NS < repetition.Latency.MinimumNS || repetition.Latency.P95NS < repetition.Latency.P50NS || repetition.Latency.P99NS < repetition.Latency.P95NS || repetition.Latency.P999NS < repetition.Latency.P99NS || repetition.Latency.MaximumNS < repetition.Latency.P999NS || repetition.DigestValidation.Algorithm != SemanticDigestAlgorithm || !validSHA256(repetition.DigestValidation.MeasuredSHA256) || repetition.DigestValidation.MeasuredSHA256 != repetition.DigestValidation.UntimedSHA256 || !repetition.DigestValidation.MatchesUntimed {
 			return false
 		}
 		seen[repetition.ID] = true

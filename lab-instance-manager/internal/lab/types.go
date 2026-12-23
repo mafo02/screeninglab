@@ -28,6 +28,26 @@ type Job struct {
 	RetentionProfile   Identity        `json:"retentionProfile,omitempty"`
 }
 
+func (job Job) MarshalJSON() ([]byte, error) {
+	type plain Job
+	data, err := json.Marshal(plain(job))
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	if job.SchemaVersion == JobSchemaVersion {
+		delete(fields, "suite")
+		delete(fields, "warmupPasses")
+		delete(fields, "retentionProfile")
+	} else if job.SchemaVersion == JobSchemaVersionV2 {
+		fields["warmupPasses"], _ = json.Marshal(job.WarmupPasses)
+	}
+	return json.Marshal(fields)
+}
+
 type SuiteReference struct {
 	ID          string `json:"id"`
 	Version     string `json:"version"`
@@ -178,7 +198,12 @@ type nativeBenchmarkReport struct {
 	ReportID        string         `json:"run_id"`
 	State           string         `json:"state"`
 	Environment     map[string]any `json:"environment"`
-	Suite           struct {
+	Implementation  struct {
+		Language      string `json:"language"`
+		EngineID      string `json:"engine_id"`
+		EngineVersion string `json:"engine_version"`
+	} `json:"implementation"`
+	Suite struct {
 		ID      string `json:"suite_id"`
 		Version string `json:"suite_version"`
 		SHA256  string `json:"suite_sha256"`
@@ -205,11 +230,19 @@ type nativeBenchmarkWorkload struct {
 }
 
 type nativeBenchmarkRepetition struct {
-	ID            string                 `json:"repetition_id"`
-	State         string                 `json:"state"`
-	LoopElapsedNS int64                  `json:"loop_elapsed_ns"`
-	Throughput    float64                `json:"throughput_evaluations_per_second"`
-	Latency       nativeBenchmarkLatency `json:"latency"`
+	ID                   string                 `json:"repetition_id"`
+	State                string                 `json:"state"`
+	AttemptedEvaluations int                    `json:"attempted_evaluations"`
+	ReturnedEvaluations  int                    `json:"returned_evaluations"`
+	LoopElapsedNS        int64                  `json:"loop_elapsed_ns"`
+	Throughput           float64                `json:"throughput_evaluations_per_second"`
+	Latency              nativeBenchmarkLatency `json:"latency"`
+	DigestValidation     struct {
+		Algorithm      string `json:"algorithm"`
+		MeasuredSHA256 string `json:"measured_sha256"`
+		UntimedSHA256  string `json:"untimed_sha256"`
+		MatchesUntimed bool   `json:"matches_untimed"`
+	} `json:"digest_validation"`
 }
 
 type nativeBenchmarkLatency struct {
@@ -257,6 +290,32 @@ type ResolvedInputs struct {
 	VerificationProfile Identity        `json:"verificationProfile,omitempty"`
 	RetentionProfile    Identity        `json:"retentionProfile,omitempty"`
 	WarmupPasses        int             `json:"warmupPasses,omitempty"`
+	DatasetCount        int             `json:"datasetCount,omitempty"`
+	PolicyCount         int             `json:"policyCount,omitempty"`
+	SourceRecordCount   int             `json:"sourceRecordCount,omitempty"`
+	NameOccurrenceCount int             `json:"nameOccurrenceCount,omitempty"`
+	RequestCount        int             `json:"requestCount,omitempty"`
+	SubjectsPerRequest  int             `json:"subjectsPerRequest,omitempty"`
+}
+
+func (inputs ResolvedInputs) MarshalJSON() ([]byte, error) {
+	type plain ResolvedInputs
+	data, err := json.Marshal(plain(inputs))
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	if inputs.VerificationProfile.ID == "" {
+		for _, key := range []string{"suite", "verificationProfile", "retentionProfile", "warmupPasses", "datasetCount", "policyCount", "sourceRecordCount", "nameOccurrenceCount", "requestCount", "subjectsPerRequest"} {
+			delete(fields, key)
+		}
+	} else {
+		fields["warmupPasses"], _ = json.Marshal(inputs.WarmupPasses)
+	}
+	return json.Marshal(fields)
 }
 
 type FunctionalResult struct {
@@ -270,6 +329,7 @@ type FunctionalResult struct {
 	OutcomeStatusCounts   map[string]int `json:"outcomeStatusCounts"`
 	OutcomeDecisionCounts map[string]int `json:"outcomeDecisionCounts"`
 	DiagnosticSampleCount int            `json:"diagnosticSampleCount,omitempty"`
+	MismatchEvidenceCount int            `json:"mismatchEvidenceCount,omitempty"`
 	Cases                 []CaseResult   `json:"cases"`
 }
 
@@ -283,12 +343,25 @@ type CaseResult struct {
 	ActualEngine      *string         `json:"actualEngine,omitempty"`
 	RejectionCategory string          `json:"rejectionCategory,omitempty"`
 	DiagnosticSample  bool            `json:"diagnosticSample,omitempty"`
+	MismatchEvidence  bool            `json:"mismatchEvidence,omitempty"`
 	Diagnostic        string          `json:"diagnostic,omitempty"`
 }
 
 type DurationMeasurement struct {
 	Available  bool  `json:"available"`
 	DurationNS int64 `json:"durationNs,omitempty"`
+}
+
+func (measurement DurationMeasurement) MarshalJSON() ([]byte, error) {
+	if measurement.Available {
+		return json.Marshal(struct {
+			Available  bool  `json:"available"`
+			DurationNS int64 `json:"durationNs"`
+		}{true, measurement.DurationNS})
+	}
+	return json.Marshal(struct {
+		Available bool `json:"available"`
+	}{false})
 }
 
 type BenchmarkResult struct {

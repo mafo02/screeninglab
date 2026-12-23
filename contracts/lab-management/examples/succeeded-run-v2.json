@@ -118,7 +118,13 @@
       "id": "verified-digest",
       "version": "1"
     },
-    "warmupPasses": 1
+    "warmupPasses": 1,
+    "datasetCount": 2,
+    "policyCount": 1,
+    "sourceRecordCount": 2,
+    "nameOccurrenceCount": 6,
+    "requestCount": 10,
+    "subjectsPerRequest": 1
   },
   "functionalResult": {
     "plannedCases": 10,

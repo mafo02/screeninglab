@@ -244,7 +244,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 		}
 	}
 	if failure == nil {
-		run.ResolvedInputs = makeResolvedInputs(definition.job, fixture, reference, descriptor)
+		run.ResolvedInputs = makeResolvedInputs(definition.job, fixture, reference, descriptor, manifest)
 		run.BenchmarkResult.ResolutionAndValidation = DurationMeasurement{Available: true, DurationNS: time.Since(resolutionStarted).Nanoseconds()}
 		exactReady, planErr := preparationPlan(prepared, descriptor, reference)
 		if planErr != nil {
@@ -377,6 +377,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		run.BenchmarkResult.ProcessLifecycle = "process-reused"
 	}
 	retainedDiagnostics := 0
+	retainedMismatches := 0
 	if run.SchemaVersion == RunSchemaVersionV2 {
 		if telemetry, err := m.services.telemetry(ctx); err == nil {
 			run.TechnicalPerformanceMetrics.Baseline = telemetry
@@ -508,7 +509,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		run.FunctionalResult.VerifiedCases++
 		run.FunctionalResult.OutcomeStatusCounts[comparison.status]++
 		run.FunctionalResult.OutcomeDecisionCounts[comparison.decision]++
-		isDiagnostic := run.SchemaVersion == RunSchemaVersionV2 && (!comparison.equal || comparison.status == "REJECTED")
+		isDiagnostic := run.SchemaVersion == RunSchemaVersionV2
 		if isDiagnostic && retainedDiagnostics < DiagnosticEvidenceLimit {
 			caseResult.DiagnosticSample = true
 			retainedDiagnostics++
@@ -526,7 +527,11 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 			caseResult.Diagnostic = limitText(comparison.diagnostic, 2048)
 			run.FunctionalResult.MismatchingCases++
 			if run.SchemaVersion == RunSchemaVersionV2 && run.JobDefinition != nil && retentionProfile(run.JobDefinition) == "verified-digest:1" {
-				if !caseResult.DiagnosticSample {
+				if retainedMismatches < DiagnosticEvidenceLimit {
+					caseResult.MismatchEvidence = true
+					retainedMismatches++
+					run.FunctionalResult.MismatchEvidenceCount = retainedMismatches
+				} else {
 					caseResult.ExpectedOutcome = nil
 					caseResult.ActualOutcome = nil
 					caseResult.Diagnostic = "mismatch evidence limit reached; semantic discrepancy retained"
@@ -686,14 +691,26 @@ func compareOutcomeStructured(requestBytes, expectedBytes, actualBytes json.RawM
 			return comparisonResult{}, errors.New("fixture rejection is not explained by an M1 admission rule")
 		}
 		if stringField(expected, "status") == "REJECTED" {
+			if legacy := reasonCategory(expectedAttribution["reason"]); legacy != strings.ToLower(strings.ReplaceAll(category, "_", " ")) && !(category == "DUPLICATE_SUBJECT_ID" && legacy == "duplicate_subject_identifiers") && !(category == "UNKNOWN_POLICY" && legacy == "unknown_policy") {
+				return comparisonResult{}, errors.New("expected rejection reason does not match the M1 admission rule")
+			}
 			expectedAttribution["reason"] = category
 		}
 		if stringField(actual, "status") == "REJECTED" {
-			if responseCategory != category {
-				actualAttribution["reason"] = "invalid-rejection-category:" + responseCategory
-			} else {
-				actualAttribution["reason"] = category
+			actualCategory := responseCategory
+			if !requireResponseCategory {
+				actualCategory = strings.ToUpper(strings.ReplaceAll(reasonCategory(actualAttribution["reason"]), "_", " "))
+				if actualCategory == "DUPLICATE SUBJECT IDENTIFIERS" {
+					actualCategory = "DUPLICATE_SUBJECT_ID"
+				}
+				if actualCategory == "UNKNOWN POLICY" {
+					actualCategory = "UNKNOWN_POLICY"
+				}
 			}
+			if actualCategory != category {
+				return comparisonResult{}, errors.New("returned rejection reason/category does not match the M1 admission rule")
+			}
+			actualAttribution["reason"] = category
 		}
 	}
 	path, want, got, same := firstDifference(expected, actual, "$")
@@ -849,7 +866,7 @@ func preparationPlan(items []preparedItem, node NodeDescriptor, reference Contro
 	return false, nil
 }
 
-func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference, node NodeDescriptor) *ResolvedInputs {
+func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference, node NodeDescriptor, manifest controlSetManifest) *ResolvedInputs {
 	result := &ResolvedInputs{ControlSet: reference, Node: node, Workload: job.Workload, MeasurementProfile: job.MeasurementProfile}
 	if job.SchemaVersion == JobSchemaVersionV2 {
 		result.Suite = job.Suite
@@ -865,7 +882,26 @@ func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference,
 		CasesSHA256    string `json:"casesSha256"`
 		CaseCount      int    `json:"caseCount"`
 	}{job.Fixture.ID, fixture.ManifestSHA256, fixture.DatasetSHA256, fixture.PolicySHA256, fixture.CasesSHA256, len(fixture.Cases)}
+	result.DatasetCount = manifest.Counts.Datasets
+	result.PolicyCount = manifest.Counts.Policies
+	result.SourceRecordCount = manifest.Counts.SourceRecords
+	result.NameOccurrenceCount = manifest.Counts.NameOccurrences
+	result.RequestCount = len(fixture.Cases)
+	result.SubjectsPerRequest = fixtureSubjectsPerRequest(fixture)
 	return result
+}
+
+func fixtureSubjectsPerRequest(fixture Fixture) int {
+	if len(fixture.Cases) == 0 {
+		return 0
+	}
+	var request struct {
+		Subjects []json.RawMessage `json:"subjects"`
+	}
+	if json.Unmarshal(fixture.Cases[0].Request, &request) != nil {
+		return 0
+	}
+	return len(request.Subjects)
 }
 
 func finishLatencyStatistics(result *BenchmarkResult) {

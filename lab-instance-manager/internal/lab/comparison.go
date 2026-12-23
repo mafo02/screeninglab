@@ -69,8 +69,11 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 		result.FunctionalDetails["baselineDecisionDistribution"] = baseline.FunctionalResult.OutcomeDecisionCounts
 		result.FunctionalDetails["comparisonDecisionDistribution"] = comparison.FunctionalResult.OutcomeDecisionCounts
 	}
-	compatible := true
-	apiInsufficient := false
+	compatible := baseline.Status == "SUCCEEDED" && comparison.Status == "SUCCEEDED"
+	apiInsufficient := !compatible
+	if !compatible {
+		result.APIPerformance = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"RUN_NOT_SUCCESSFUL"}}
+	}
 	if baseline.ResolvedInputs == nil || comparison.ResolvedInputs == nil {
 		compatible = false
 		apiInsufficient = true
@@ -131,11 +134,35 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 			}
 			result.Metrics = append(result.Metrics, metric)
 		}
+		for _, item := range []struct {
+			name, unit string
+			a, b       *float64
+		}{
+			{"attempted-throughput", "requests/second", baseline.BenchmarkResult.AttemptedPerSecond, comparison.BenchmarkResult.AttemptedPerSecond},
+			{"verified-throughput", "outcomes/second", baseline.BenchmarkResult.VerifiedPerSecond, comparison.BenchmarkResult.VerifiedPerSecond},
+			{"response-throughput", "responses/second", baseline.BenchmarkResult.ResponseRatePerSecond, comparison.BenchmarkResult.ResponseRatePerSecond},
+		} {
+			if item.a == nil || item.b == nil {
+				continue
+			}
+			metric := MetricDifference{Name: item.name, Scope: "manager-observed sequential workload", Unit: item.unit, Baseline: item.a, Comparison: item.b, SamplesBaseline: baseline.FunctionalResult.AttemptedCases, SamplesComparison: comparison.FunctionalResult.AttemptedCases}
+			delta := *item.b - *item.a
+			metric.AbsoluteDifference = &delta
+			if *item.a != 0 {
+				relative := delta / *item.a
+				metric.RelativeDifference = &relative
+			}
+			result.Metrics = append(result.Metrics, metric)
+		}
 	} else if compatible {
 		result.APIPerformance = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"LATENCY_SUMMARY_UNAVAILABLE"}}
 	}
 	if baseline.TechnicalPerformanceMetrics.Baseline != nil && baseline.TechnicalPerformanceMetrics.Final != nil && comparison.TechnicalPerformanceMetrics.Baseline != nil && comparison.TechnicalPerformanceMetrics.Final != nil {
-		if comparableTelemetryDefinitions(baseline.TechnicalPerformanceMetrics.Baseline, comparison.TechnicalPerformanceMetrics.Baseline) {
+		if same, available := sameExecutionEnvironment(baseline.TechnicalPerformanceMetrics.Baseline, comparison.TechnicalPerformanceMetrics.Baseline); !available {
+			result.TechnicalMetrics = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"TECHNICAL_ENVIRONMENT_UNAVAILABLE"}}
+		} else if !same {
+			result.TechnicalMetrics = Assessment{Classification: "NOT_COMPARABLE", Reasons: []string{"TECHNICAL_ENVIRONMENT_DIFFERENT"}}
+		} else if comparableTelemetryDefinitions(baseline.TechnicalPerformanceMetrics.Baseline, comparison.TechnicalPerformanceMetrics.Baseline) {
 			result.TechnicalMetrics = Assessment{Classification: "COMPARABLE_WITH_LIMITATIONS", Reasons: []string{"PROCESS_RUNTIME_METRICS_HAVE_IMPLEMENTATION_SPECIFIC_DEFINITIONS"}}
 			result.Metrics = append(result.Metrics, telemetryMetricDifferences(baseline.TechnicalPerformanceMetrics.IntervalDeltas, comparison.TechnicalPerformanceMetrics.IntervalDeltas)...)
 		} else {
@@ -184,6 +211,10 @@ func telemetryMetricDifferences(baseline, comparison map[string]any) []MetricDif
 func compareKernelReports(manager *Manager, baseline, comparison Run, result *Comparison) {
 	left, right := baseline.KernelBenchmarkReport, comparison.KernelBenchmarkReport
 	if left == nil || right == nil {
+		return
+	}
+	if baseline.Status != "SUCCEEDED" || comparison.Status != "SUCCEEDED" {
+		result.KernelBenchmark = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"RUN_NOT_SUCCESSFUL"}}
 		return
 	}
 	if left.Suite != right.Suite || left.WorkloadID != right.WorkloadID || left.ControlSetFingerprint != right.ControlSetFingerprint || left.SourceRecordCount != right.SourceRecordCount || left.NameOccurrenceCount != right.NameOccurrenceCount || left.RequestCount != right.RequestCount || left.SubjectsPerRequest != right.SubjectsPerRequest {
