@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +22,15 @@ func reportRepetition(doc reportObject) reportObject {
 
 func nativeTestBundle(t *testing.T, manager *Manager, name, fixture string, edit func(reportObject)) (string, string) {
 	t.Helper()
-	source := os.DirFS(filepath.Join("testdata", "native-smoke", fixture))
+	var source fs.FS = os.DirFS(filepath.Join("testdata", "native-smoke", fixture))
+	if fixture == "reference" {
+		bundle, err := zip.OpenReader(filepath.Join("testdata", "native-reference.zip"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer bundle.Close()
+		source = &bundle.Reader
+	}
 	dest := filepath.Join(manager.config.BenchmarkReportRoot, name)
 	if err := os.CopyFS(dest, source); err != nil {
 		t.Fatal(err)
@@ -89,6 +98,23 @@ func smokeRun(t *testing.T, manager *Manager, id string) Run {
 	return run
 }
 
+func referenceRun(t *testing.T, manager *Manager, id string) Run {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "ref06-http-evidence.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run Run
+	if err := decodeStrict(data, &run); err != nil {
+		t.Fatal(err)
+	}
+	run.RunID = id
+	if err := manager.store.save(run); err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
 func TestAssociateKernelReportValidatesM1ContractAndSuite(t *testing.T) {
 	manager, _, _ := newTestManager(t, nil)
 	manager.config.BenchmarkReportRoot = t.TempDir()
@@ -111,7 +137,7 @@ func TestAssociateKernelReportValidatesM1ContractAndSuite(t *testing.T) {
 		{"workload count", "counts differ from the suite", func(d reportObject) { reportWorkload(d)["name_occurrence_count"] = 1 }},
 		{"warmup", "execution settings", func(d reportObject) { reportWorkload(d)["warmup_full_passes"] = 1 }},
 		{"missing repetition", "repetition completeness", func(d reportObject) { reportWorkload(d)["configured_repetitions"] = 2 }},
-		{"repetition ID", "repetition identity", func(d reportObject) { reportRepetition(d)["repetition_id"] = "rep-02" }},
+		{"blank repetition ID", "repetition ID is blank", func(d reportObject) { reportRepetition(d)["repetition_id"] = "  " }},
 		{"conformance scope", "conformance does not reconcile", func(d reportObject) { reportWorkload(d)["conformance"].(reportObject)["cases_checked"] = 100 }},
 		{"returned count", "evaluation or subject counts", func(d reportObject) { reportRepetition(d)["returned_evaluations"] = 99 }},
 		{"throughput", "throughput do not reconcile", func(d reportObject) { reportRepetition(d)["throughput_evaluations_per_second"] = 1 }},
@@ -153,7 +179,7 @@ func TestAssociateKernelReportValidatesM1ContractAndSuite(t *testing.T) {
 func TestAssociateKernelReportReconcilesIndependentlyResolvedInputs(t *testing.T) {
 	manager, _, _ := newTestManager(t, nil)
 	manager.config.BenchmarkReportRoot = t.TempDir()
-	path, sha := nativeTestBundle(t, manager, "valid", "first", nil)
+	path, sha := nativeTestBundle(t, manager, "valid", "reference", nil)
 	tests := []struct {
 		name, diagnostic string
 		edit             func(*ResolvedInputs)
@@ -168,7 +194,7 @@ func TestAssociateKernelReportReconcilesIndependentlyResolvedInputs(t *testing.T
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			run := smokeRun(t, manager, "42345678-1234-4234-8234-123456789abc")
+			run := referenceRun(t, manager, "42345678-1234-4234-8234-123456789abc")
 			tt.edit(run.ResolvedInputs)
 			if err := manager.store.save(run); err != nil {
 				t.Fatal(err)
@@ -267,94 +293,114 @@ func TestCompareCompliantNativeReports(t *testing.T) {
 	}
 }
 
-func TestCompleteReportCannotSelectJustOneReferenceWorkload(t *testing.T) {
+func TestCompleteReferenceReportRequiresEveryWorkloadAndRepetition(t *testing.T) {
 	manager, _, _ := newTestManager(t, nil)
 	manager.config.BenchmarkReportRoot = t.TempDir()
-	run := smokeRun(t, manager, "42345678-1234-4234-8234-123456789abc")
-	suiteBytes, err := os.ReadFile(filepath.Join(manager.config.BenchmarkSuiteRoot, "reference-v1.json"))
-	if err != nil {
-		t.Fatal(err)
+	run := referenceRun(t, manager, "42345678-1234-4234-8234-123456789abc")
+	last := func(d reportObject) reportObject {
+		workloads := d["workloads"].([]any)
+		return workloads[len(workloads)-1].(reportObject)
 	}
-	ref := &SuiteReference{ID: "reference-v1", Version: "2", SuiteSHA256: digest(suiteBytes), WorkloadID: "REF-06"}
-	run.ResolvedInputs.Suite = ref
-	run.JobDefinition, err = json.Marshal(Job{SchemaVersion: JobSchemaVersionV2, Suite: ref})
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name, diagnostic string
+		edit             func(reportObject)
+	}{
+		{"only REF-06", "every published suite workload", func(d reportObject) {
+			d["workloads"] = d["workloads"].([]any)[5:6]
+		}},
+		{"missing unrelated workload", "every published suite workload", func(d reportObject) {
+			d["workloads"] = d["workloads"].([]any)[:7]
+		}},
+		{"out of order", "workload order", func(d reportObject) {
+			w := d["workloads"].([]any)
+			w[6], w[7] = w[7], w[6]
+		}},
+		{"self declared short repetition policy", "repetition completeness", func(d reportObject) {
+			w := last(d)
+			w["configured_repetitions"] = 2
+			w["repetitions"] = w["repetitions"].([]any)[:2]
+		}},
+		{"duplicated repetition label", "repetition ID is blank or duplicated", func(d reportObject) {
+			r := last(d)["repetitions"].([]any)
+			r[2].(reportObject)["repetition_id"] = r[1].(reportObject)["repetition_id"]
+		}},
+		{"invalid last repetition digest", "does not match untimed", func(d reportObject) {
+			r := last(d)["repetitions"].([]any)[2].(reportObject)
+			r["digest_validation"].(reportObject)["untimed_sha256"] = strings.Repeat("a", 64)
+		}},
+		{"inline reference samples", "reference workloads require latency sidecars", func(d reportObject) {
+			r := last(d)["repetitions"].([]any)[2].(reportObject)
+			r["latency"].(reportObject)["samples"] = reportObject{"kind": "inline", "unit": "ns", "values": []int{1}}
+		}},
 	}
-	if err := manager.store.save(run); err != nil {
-		t.Fatal(err)
-	}
-	path, sha := nativeTestBundle(t, manager, "partial", "first", func(d reportObject) {
-		s := d["suite"].(reportObject)
-		s["suite_id"], s["suite_version"], s["suite_sha256"] = ref.ID, ref.Version, ref.SuiteSHA256
-		reportWorkload(d)["workload_id"] = ref.WorkloadID
-	})
-	_, err = manager.AssociateKernelReport(run.RunID, path, sha)
-	var api *APIError
-	if !errors.As(err, &api) || api.Code != "kernel_report_incompatible" || !strings.Contains(api.Message, "every published suite workload") {
-		t.Fatalf("partial reference report was not rejected by the suite completeness check: %v", err)
-	}
-}
-
-func TestNoKernelDifferencesWhenLaterRepetitionIsIncompatible(t *testing.T) {
-	// The association validator rejects malformed repetitions before comparison.
-	// Exercise the comparison guard independently to verify it emits atomically.
-	manager, _, _ := newTestManager(t, nil)
-	manager.config.BenchmarkReportRoot = t.TempDir()
-	load := func(id int, fixture string) (Run, *nativeEvidence) {
-		run := smokeRun(t, manager, fmt.Sprintf("%d2345678-1234-4234-8234-123456789abc", id))
-		path, sha := nativeTestBundle(t, manager, fixture, fixture, func(d reportObject) {
-			e := d["environment"].(reportObject)
-			e["power_mode"], e["affinity_or_limits"] = "test-power-mode", "test-limits"
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path, sha := nativeTestBundle(t, manager, fmt.Sprintf("partial-%d", i), "reference", tt.edit)
+			_, err := manager.AssociateKernelReport(run.RunID, path, sha)
+			var api *APIError
+			if !errors.As(err, &api) || api.Code != "kernel_report_incompatible" || !strings.Contains(api.Message, tt.diagnostic) {
+				t.Fatalf("want %q, got %v", tt.diagnostic, err)
+			}
 		})
-		if _, err := manager.AssociateKernelReport(run.RunID, path, sha); err != nil {
-			t.Fatal(err)
-		}
-		run, evidence, err := manager.getRunWithNativeEvidence(run.RunID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return run, evidence
 	}
-	left, a := load(1, "first")
-	right, b := load(2, "second")
-	x, y := a.workload.Repetitions[0], b.workload.Repetitions[0]
-	x.ID, y.ID = "rep-02", "rep-03"
-	a.workload.Repetitions = append(a.workload.Repetitions, x)
-	b.workload.Repetitions = append(b.workload.Repetitions, y)
-	var result Comparison
-	compareKernelReports(left, right, a, b, &result)
-	if result.KernelBenchmark.Classification != "NOT_COMPARABLE" || len(result.Metrics) != 0 {
-		t.Fatalf("comparison emitted differences before checking every repetition: %+v", result)
+	path, sha := nativeTestBundle(t, manager, "complete", "reference", nil)
+	if _, err := manager.AssociateKernelReport(run.RunID, path, sha); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.GetRun(run.RunID); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestReferenceWorkloadRequiresLatencySidecar(t *testing.T) {
-	// Use a complete workload from the measured smoke bundle to exercise the
-	// reference retention requirement without a second copy of the large corpus.
-	data, err := os.ReadFile("testdata/native-smoke/first/report.json")
-	if err != nil {
+func TestCompareReferenceRepetitionsBySuiteOrderAcrossImplementations(t *testing.T) {
+	manager, _, _ := newTestManager(t, nil)
+	manager.config.BenchmarkReportRoot = t.TempDir()
+	first := referenceRun(t, manager, "12345678-1234-4234-8234-123456789abc")
+	second := referenceRun(t, manager, "22345678-1234-4234-8234-123456789abc")
+	settings := func(d reportObject) {
+		e := d["environment"].(reportObject)
+		e["power_mode"], e["affinity_or_limits"] = "test-power-mode", "test-limits"
+	}
+	path, sha := nativeTestBundle(t, manager, "first-reference", "reference", settings)
+	if _, err := manager.AssociateKernelReport(first.RunID, path, sha); err != nil {
 		t.Fatal(err)
 	}
-	var report nativeBenchmarkReport
-	if err := json.Unmarshal(data, &report); err != nil {
-		t.Fatal(err)
-	}
-	suiteBytes, err := os.ReadFile("../../../benchmarks/suites/smoke-v1.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var suite nativeSuite
-	if err := json.Unmarshal(suiteBytes, &suite); err != nil {
-		t.Fatal(err)
-	}
-	workload := report.Workloads[0]
-	workload.Repetitions[0].Latency.Samples.Kind = "inline"
-	err = workload.validate(suite.Workloads[0], true, func(string) ([]byte, error) {
-		t.Fatal("inline samples should be rejected before attempting to open a sidecar")
-		return nil, nil
+	path, sha = nativeTestBundle(t, manager, "other-labels", "reference", func(d reportObject) {
+		settings(d)
+		d["run_id"] = "reference-with-other-implementation-labels"
+		i := d["implementation"].(reportObject)
+		i["language"], i["engine_id"] = "go", "test-engine"
+		for _, raw := range d["workloads"].([]any) {
+			for j, repetition := range raw.(reportObject)["repetitions"].([]any) {
+				repetition.(reportObject)["repetition_id"] = fmt.Sprintf("trial/%d", j+1)
+			}
+		}
 	})
-	if err == nil || !strings.Contains(err.Error(), "reference workloads require latency sidecars") {
-		t.Fatalf("want reference retention error, got %v", err)
+	if _, err := manager.AssociateKernelReport(second.RunID, path, sha); err != nil {
+		t.Fatal(err)
 	}
+	got, err := manager.Compare(first.RunID, second.RunID)
+	if err != nil || got.KernelBenchmark.Classification != "COMPARABLE" || len(got.Metrics) != 15 ||
+		got.Metrics[0].Name != "native-repetition-1-p50" || got.Metrics[10].Name != "native-repetition-3-p50" {
+		t.Fatalf("reference comparisons should pair every repetition in suite order: %+v err=%v", got, err)
+	}
+	// Both earlier repetitions can produce differences. Inject a late
+	// incompatibility after validation to exercise the comparison guard.
+	left, a, err := manager.getRunWithNativeEvidence(first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, b, err := manager.getRunWithNativeEvidence(second.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.workload.Repetitions[2].Latency.SampleCount--
+	var rejected Comparison
+	compareKernelReports(left, right, a, b, &rejected)
+	if rejected.KernelBenchmark.Classification != "NOT_COMPARABLE" ||
+		len(rejected.KernelBenchmark.Reasons) != 1 || rejected.KernelBenchmark.Reasons[0] != "NATIVE_REPETITION_CONDITIONS_DIFFER" ||
+		len(rejected.Metrics) != 0 {
+		t.Fatalf("comparison emitted differences before checking every repetition: %+v", rejected)
+	}
+
 }

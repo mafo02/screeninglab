@@ -1,0 +1,165 @@
+{
+  "schemaVersion": "screeninglab-lab-run-result-v2",
+  "runId": "ee355b13-4289-46e2-96cf-7e4a9e77bdae",
+  "status": "SUCCEEDED",
+  "phase": "FINALISING_RESULTS",
+  "job": {
+    "id": "reference-compatible",
+    "version": "1"
+  },
+  "jobDefinition": {
+    "schemaVersion": "screeninglab-lab-job-v2",
+    "identity": {
+      "id": "reference-compatible",
+      "version": "1"
+    },
+    "nodeId": "java-reference-01",
+    "controlSet": {
+      "id": "reference-v1-REF-06",
+      "version": "1",
+      "semanticFingerprint": "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d"
+    },
+    "fixture": {
+      "id": "reference-v1/REF-06",
+      "manifestSha256": "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7"
+    },
+    "workload": {
+      "type": "sequential",
+      "passes": 1
+    },
+    "measurementProfile": {
+      "id": "benchmark",
+      "version": "1"
+    },
+    "verification": {
+      "mode": "full-outcome"
+    },
+    "suite": {
+      "id": "reference-v1",
+      "version": "2",
+      "workloadId": "REF-06",
+      "suiteSha256": "2c2bd614d7a972193bd0c9d8e60289e829bd94ea0b62f258a6d1cafcad80180c"
+    },
+    "warmupPasses": 1,
+    "retentionProfile": {
+      "id": "verified-digest",
+      "version": "1"
+    }
+  },
+  "startedAt": "2026-12-23T19:29:35.028548Z",
+  "completedAt": "2026-12-23T19:29:57.690916Z",
+  "resolvedInputs": {
+    "controlSet": {
+      "id": "reference-v1-REF-06",
+      "version": "1",
+      "semanticFingerprint": "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d",
+      "manifestSha256": "93b377ead140f51cc62826367c189555cecd47f1529271c0c8469cb9be313e5d"
+    },
+    "datasetCount": 1,
+    "fixture": {
+      "id": "reference-v1/REF-06",
+      "manifestSha256": "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7",
+      "datasetSha256": "700834ee420c2e6683ce9fb0254909c9eb70669d8f6d7dbba9132e618c20bb96",
+      "policySha256": "8c8727e98a9680e5b50312b8cc26ffacca15468dfd90031120d9fa95e02a98ba",
+      "casesSha256": "5636fe5957f15554d45c520f496f3db0c091077e34541288a117aeb26a2a6c0d",
+      "caseCount": 1000
+    },
+    "measurementProfile": {
+      "id": "benchmark",
+      "version": "1"
+    },
+    "nameOccurrenceCount": 3000,
+    "node": {
+      "nodeId": "java-reference-01",
+      "implementation": {
+        "name": "reference-screening-engine",
+        "version": "1"
+      },
+      "supportedApiVersions": {
+        "screening": [
+          "1",
+          "2"
+        ],
+        "nodeManagement": [
+          "1"
+        ]
+      },
+      "supportedArtifactVersions": [
+        "1"
+      ],
+      "capabilities": {
+        "semantic": [
+          {
+            "id": "EXACT_NAME",
+            "version": "1"
+          },
+          {
+            "id": "IDENTITY",
+            "version": "1"
+          },
+          {
+            "id": "NFC_LOWER_ROOT",
+            "version": "1"
+          }
+        ],
+        "operational": []
+      },
+      "implementationCharacteristics": [
+        {
+          "id": "exhaustive-reference",
+          "version": "1"
+        }
+      ],
+      "health": "HEALTHY",
+      "ready": false,
+      "preparedControlSetCount": 0,
+      "limits": {
+        "maxPreparedControlSets": 1,
+        "maxRequestBytes": 1048576,
+        "maxSubjectsPerRequest": 256
+      }
+    },
+    "policyCount": 1,
+    "requestCount": 1000,
+    "retentionProfile": {
+      "id": "verified-digest",
+      "version": "1"
+    },
+    "sourceRecordCount": 1000,
+    "subjectsPerRequest": 4,
+    "suite": {
+      "id": "reference-v1",
+      "version": "2",
+      "workloadId": "REF-06",
+      "suiteSha256": "2c2bd614d7a972193bd0c9d8e60289e829bd94ea0b62f258a6d1cafcad80180c"
+    },
+    "verificationProfile": {
+      "id": "full-outcome",
+      "version": "1"
+    },
+    "warmupPasses": 1,
+    "workload": {
+      "type": "sequential",
+      "passes": 1
+    }
+  },
+  "functionalResult": {
+    "plannedCases": 1000,
+    "attemptedCases": 1000,
+    "receivedValidDomainOutcomes": 1000,
+    "verifiedCases": 1000,
+    "matchingCases": 1000,
+    "mismatchingCases": 0,
+    "unexecutedCases": 0,
+    "outcomeStatusCounts": {
+      "COMPLETED": 1000
+    },
+    "outcomeDecisionCounts": {
+      "MATCH": 1000
+    },
+    "diagnosticSampleCount": 10,
+    "cases": []
+  },
+  "functionalDigest": "de3c9dd32a157b90723bc7ea7e0e5bb4d771a38b2a8118aa3ccb916a5d98d8c9",
+  "functionalDigestAlgorithm": "screeninglab-semantic-outcome-checksum-v1"
+}

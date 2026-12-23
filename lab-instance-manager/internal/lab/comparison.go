@@ -273,7 +273,7 @@ func compareKernelReports(baseline, comparison Run, left, right *nativeEvidence,
 	}
 	for i, x := range w.Repetitions {
 		y := v.Repetitions[i]
-		if x.ID != y.ID || x.Latency.SampleCount != y.Latency.SampleCount {
+		if x.Latency.SampleCount != y.Latency.SampleCount {
 			result.KernelBenchmark = Assessment{Classification: "NOT_COMPARABLE", Reasons: []string{"NATIVE_REPETITION_CONDITIONS_DIFFER"}}
 			return
 		}
@@ -292,7 +292,7 @@ func compareKernelReports(baseline, comparison Run, left, right *nativeEvidence,
 			{"throughput", x.Throughput, y.Throughput, "evaluations/second"},
 		} {
 			delta := observation.b - observation.a
-			metric := MetricDifference{Name: "native-" + x.ID + "-" + observation.name, Scope: "M1 native fresh-process measured loop", Unit: observation.unit,
+			metric := MetricDifference{Name: fmt.Sprintf("native-repetition-%d-%s", i+1, observation.name), Scope: "M1 native fresh-process measured loop", Unit: observation.unit,
 				Baseline: &observation.a, Comparison: &observation.b, AbsoluteDifference: &delta, SamplesBaseline: int(x.Latency.SampleCount), SamplesComparison: int(y.Latency.SampleCount)}
 			if observation.a != 0 {
 				relative := delta / observation.a

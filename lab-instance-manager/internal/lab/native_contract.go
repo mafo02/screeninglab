@@ -285,11 +285,16 @@ func (w nativeBenchmarkWorkload) validate(s nativeSuiteWorkload, requireSidecars
 		c.OriginCounts["handcrafted"] != handcrafted || c.OriginCounts["reference-generated"] != generated {
 		return errors.New("conformance does not reconcile to the complete suite workload and its conformance fixtures")
 	}
+	seen := make(map[string]bool, len(w.Repetitions))
 	for i, r := range w.Repetitions {
+		if strings.TrimSpace(r.ID) == "" || seen[r.ID] {
+			return fmt.Errorf("repetition %d: repetition ID is blank or duplicated", i+1)
+		}
+		seen[r.ID] = true
 		if requireSidecars && r.Latency.Samples.Kind != "sidecar" {
 			return fmt.Errorf("repetition %d: reference workloads require latency sidecars", i+1)
 		}
-		if err := r.validate(i, w, readSamples); err != nil {
+		if err := r.validate(w, readSamples); err != nil {
 			return fmt.Errorf("repetition %d: %w", i+1, err)
 		}
 		if r.Digest.MeasuredSHA256 != w.Repetitions[0].Digest.MeasuredSHA256 {
@@ -299,9 +304,9 @@ func (w nativeBenchmarkWorkload) validate(s nativeSuiteWorkload, requireSidecars
 	return nil
 }
 
-func (r nativeBenchmarkRepetition) validate(i int, w nativeBenchmarkWorkload, readSamples func(string) ([]byte, error)) error {
-	if r.ID != fmt.Sprintf("rep-%02d", i+1) || r.State != "complete" {
-		return errors.New("repetition identity or completion disagrees with suite order")
+func (r nativeBenchmarkRepetition) validate(w nativeBenchmarkWorkload, readSamples func(string) ([]byte, error)) error {
+	if r.State != "complete" {
+		return errors.New("repetition is not complete")
 	}
 	if r.Attempted != w.RequestCount || r.Returned != w.RequestCount || r.Submitted != w.RequestCount*nativeInteger(w.SubjectsPerRequest) ||
 		r.Selected > r.Submitted || !nativeCountsReconcile(r.StatusCounts, r.Returned) || !nativeCountsReconcile(r.DecisionCounts, r.Returned) {
