@@ -196,6 +196,11 @@ func (s *runStore) save(run Run) error {
 	if !validRunID(run.RunID) {
 		return errors.New("invalid Run ID")
 	}
+	if run.Status == "SUCCEEDED" && run.JobDigest != "" {
+		if err := s.validateSuccessfulRun(run); err != nil {
+			return fmt.Errorf("successful Run is incomplete: %w", err)
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(s.root, "runs", run.RunID), 0o700); err != nil {
 		return err
 	}
@@ -211,6 +216,81 @@ func (s *runStore) save(run Run) error {
 		return fmt.Errorf("Run record exceeds the %d-byte persistence budget", limit)
 	}
 	return atomicWrite(filepath.Join(s.root, "runs", run.RunID, "run.json"), data)
+}
+
+func (s *runStore) validateSuccessfulRun(run Run) error {
+	if run.SchemaVersion != RunSchemaVersionV2 {
+		return nil // historical v1 publication retains its established contract
+	}
+	result := run.FunctionalResult
+	if run.CompletedAt == nil || run.ResolvedInputs == nil || run.CleanupDisposition != "RELEASED" && run.CleanupDisposition != "NOT_RELEASED_REUSED_PREPARATION" {
+		return errors.New("terminal attribution or cleanup disposition is missing")
+	}
+	if result.PlannedCases < 1 || result.AttemptedCases != result.PlannedCases || result.ReceivedValidOutcomes != result.PlannedCases || result.VerifiedCases != result.PlannedCases || result.MatchingCases != result.PlannedCases || result.MismatchingCases != 0 || result.UnexecutedCases != 0 {
+		return errors.New("functional counters do not reconcile to a complete successful workload")
+	}
+	if sumCounts(result.OutcomeStatusCounts) != result.ReceivedValidOutcomes || sumCounts(result.OutcomeDecisionCounts) != result.ReceivedValidOutcomes || result.DiagnosticSampleCount < 0 || result.DiagnosticSampleCount > DiagnosticEvidenceLimit {
+		return errors.New("outcome distributions or diagnostic sample count do not reconcile")
+	}
+	if run.FunctionalDigest == "" || run.FunctionalDigestAlgorithm != SemanticDigestAlgorithm || len(run.IncompleteArtifacts) != 0 {
+		return errors.New("semantic digest is missing or artifacts are incomplete")
+	}
+	var outcomes, latency *ArtifactReference
+	for i := range run.Artifacts {
+		artifact := &run.Artifacts[i]
+		if artifact.Type == "outcome-summaries" {
+			outcomes = artifact
+		} else if artifact.Type == "latency-samples" {
+			latency = artifact
+		}
+	}
+	if outcomes == nil || latency == nil || outcomes.Records != int64(result.PlannedCases) || latency.Records != int64(result.AttemptedCases) {
+		return errors.New("required outcome and latency artifacts are missing or incomplete")
+	}
+	for _, artifact := range []*ArtifactReference{outcomes, latency} {
+		if err := s.verifyArtifact(run.RunID, *artifact); err != nil {
+			return err
+		}
+	}
+	if run.BenchmarkResult.Latency == nil || run.BenchmarkResult.Latency.Count != result.AttemptedCases || run.BenchmarkResult.Latency.MinimumNS < 0 || run.BenchmarkResult.Latency.MaximumNS < run.BenchmarkResult.Latency.MinimumNS {
+		return errors.New("latency summary does not reconcile to the measured request count")
+	}
+	outcomeData, err := readBounded(filepath.Join(s.root, "runs", run.RunID, outcomes.Path), ArtifactByteLimit)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(outcomeData), "\n"), "\n")
+	if len(lines) != result.PlannedCases {
+		return errors.New("outcome artifact record count differs from the planned workload")
+	}
+	sampleCount := 0
+	for ordinal, line := range lines {
+		var item CaseResult
+		if err := decodeStrict([]byte(line), &item); err != nil || item.Ordinal != ordinal || item.RequestID == "" || item.State != "MATCHED" {
+			return errors.New("outcome artifact contains missing or non-matching successful evidence")
+		}
+		if item.DiagnosticSample && (len(item.ExpectedOutcome) == 0 || len(item.ActualOutcome) == 0) {
+			return errors.New("diagnostic sample does not retain both expected and actual outcomes")
+		}
+		if item.DiagnosticSample {
+			sampleCount++
+		}
+	}
+	if sampleCount != result.DiagnosticSampleCount {
+		return errors.New("diagnostic sample count does not match retained artifact records")
+	}
+	return nil
+}
+
+func sumCounts(values map[string]int) int {
+	total := 0
+	for _, value := range values {
+		if value < 0 {
+			return -1
+		}
+		total += value
+	}
+	return total
 }
 
 func appendCaseResult(run *Run, result CaseResult) bool {
@@ -271,6 +351,11 @@ func (s *runStore) get(runID string) (Run, error) {
 			return Run{}, err
 		}
 	}
+	if run.Status == "SUCCEEDED" && run.JobDigest != "" {
+		if err := s.validateSuccessfulRun(run); err != nil {
+			return Run{}, err
+		}
+	}
 	if run.KernelBenchmarkReport != nil {
 		found := false
 		for _, artifact := range run.Artifacts {
@@ -279,7 +364,8 @@ func (s *runStore) get(runID string) (Run, error) {
 				var report nativeBenchmarkReport
 				if err == nil && json.Unmarshal(data, &report) == nil && report.ReportID == run.KernelBenchmarkReport.RunID && report.Suite.ID == run.KernelBenchmarkReport.Suite.ID && report.Suite.Version == run.KernelBenchmarkReport.Suite.Version && run.ResolvedInputs != nil && run.ResolvedInputs.ControlSet.SemanticFingerprint == run.KernelBenchmarkReport.ControlSetFingerprint {
 					for _, workload := range report.Workloads {
-						if workload.ID == run.KernelBenchmarkReport.WorkloadID && workload.SnapshotFingerprint == run.KernelBenchmarkReport.ControlSetFingerprint {
+						attribution := run.KernelBenchmarkReport
+						if workload.ID == attribution.WorkloadID && workload.State == "complete" && workload.Conformance.Status == "passed" && workload.Conformance.MismatchCount == 0 && workload.FixtureHashes["manifest.json"] == run.ResolvedInputs.Fixture.ManifestSHA256 && workload.FixtureHashes["datasets.json"] == run.ResolvedInputs.Fixture.DatasetSHA256 && workload.FixtureHashes["policies.json"] == run.ResolvedInputs.Fixture.PolicySHA256 && workload.FixtureHashes["cases.jsonl"] == run.ResolvedInputs.Fixture.CasesSHA256 && workload.SnapshotFingerprint == attribution.ControlSetFingerprint && workload.SourceRecordCount == attribution.SourceRecordCount && workload.NameOccurrenceCount == attribution.NameOccurrenceCount && workload.RequestCount == attribution.RequestCount && workload.SubjectsPerRequest == attribution.SubjectsPerRequest && validNativeRepetitions(workload) {
 							found = true
 							break
 						}
@@ -293,6 +379,20 @@ func (s *runStore) get(runID string) (Run, error) {
 		}
 	}
 	return run, nil
+}
+
+func validNativeRepetitions(workload nativeBenchmarkWorkload) bool {
+	if workload.ConfiguredRepetitions < 1 || workload.ConfiguredRepetitions != len(workload.Repetitions) || workload.RequestCount < 1 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, repetition := range workload.Repetitions {
+		if repetition.ID == "" || seen[repetition.ID] || repetition.State != "complete" || repetition.LoopElapsedNS <= 0 || repetition.Throughput <= 0 || repetition.Latency.SampleCount != int64(workload.RequestCount) || repetition.Latency.MinimumNS < 0 || repetition.Latency.MaximumNS < repetition.Latency.MinimumNS || repetition.Latency.P50NS < repetition.Latency.MinimumNS || repetition.Latency.P95NS < repetition.Latency.P50NS || repetition.Latency.P99NS < repetition.Latency.P95NS || repetition.Latency.P999NS < repetition.Latency.P99NS || repetition.Latency.MaximumNS < repetition.Latency.P999NS {
+			return false
+		}
+		seen[repetition.ID] = true
+	}
+	return true
 }
 
 func (s *runStore) verifyArtifact(runID string, ref ArtifactReference) error {

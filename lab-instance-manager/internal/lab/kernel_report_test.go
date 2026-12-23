@@ -23,15 +23,26 @@ func TestAssociateKernelReportRequiresExactM1InputsAndRetainsCopy(t *testing.T) 
 		t.Fatal(err)
 	}
 	manager.config.BenchmarkReportRoot = t.TempDir()
-	workload := nativeBenchmarkWorkload{ID: job.Suite.WorkloadID, State: "complete", SnapshotFingerprint: fixture.Manifest.Snapshot.SemanticFingerprint, FixtureHashes: map[string]string{
+	workload := nativeBenchmarkWorkload{ID: job.Suite.WorkloadID, State: "complete", SnapshotFingerprint: fixture.Manifest.Snapshot.SemanticFingerprint, SourceRecordCount: 1000, NameOccurrenceCount: 3000, RequestCount: 1000, SubjectsPerRequest: 4, ConfiguredRepetitions: 1, Repetitions: []nativeBenchmarkRepetition{{ID: "rep-01", State: "complete", LoopElapsedNS: 1000, Throughput: 1000000, Latency: nativeBenchmarkLatency{SampleCount: 1000, MinimumNS: 50, MaximumNS: 500, P50NS: 100, P95NS: 200, P99NS: 300, P999NS: 400}}}, FixtureHashes: map[string]string{
 		"manifest.json": fixture.ManifestSHA256, "datasets.json": fixture.DatasetSHA256, "policies.json": fixture.PolicySHA256, "cases.jsonl": fixture.CasesSHA256,
 	}}
 	workload.Conformance.Status = "passed"
+	workload.Conformance.CasesChecked = 1010
 	report := nativeBenchmarkReport{SchemaVersion: "screeninglab-benchmark-report-v1", ProtocolVersion: "screeninglab-benchmark-protocol-v1", ReportKind: "measured", ReportID: "benchmark-test", State: "complete", Environment: map[string]any{"os_name": "macOS", "architecture": "aarch64"}, Workloads: []nativeBenchmarkWorkload{workload}}
 	report.Suite.ID, report.Suite.Version, report.Suite.SHA256 = job.Suite.ID, job.Suite.Version, job.Suite.SuiteSHA256
 	data, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
+	}
+	invalid := report
+	invalid.Workloads = append([]nativeBenchmarkWorkload(nil), report.Workloads...)
+	invalid.Workloads[0].Repetitions = nil
+	invalidData, _ := json.Marshal(invalid)
+	if err := os.WriteFile(filepath.Join(manager.config.BenchmarkReportRoot, "report.json"), invalidData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AssociateKernelReport("42345678-1234-4234-8234-123456789abc", "report.json", digest(invalidData)); err == nil {
+		t.Fatal("native report without complete repetition evidence was accepted")
 	}
 	if err := os.WriteFile(filepath.Join(manager.config.BenchmarkReportRoot, "report.json"), data, 0o600); err != nil {
 		t.Fatal(err)

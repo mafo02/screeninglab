@@ -12,9 +12,10 @@ func TestCompareRunsUsesComparableBoundariesAndRelativeDifference(t *testing.T) 
 	manager, _, _ := newTestManager(t, nil)
 	makeRun := func(id string, median int64, fingerprint string) Run {
 		now := time.Now().UTC().Format(time.RFC3339Nano)
-		r := Run{SchemaVersion: RunSchemaVersionV2, RunID: id, Status: "SUCCEEDED", Phase: "FINALISING_RESULTS", Job: Identity{ID: "reference-compatible", Version: "1"}, StartedAt: now, CompletedAt: &now, FunctionalDigest: "a" + fingerprint[1:], FunctionalDigestAlgorithm: SemanticDigestAlgorithm, FunctionalResult: FunctionalResult{PlannedCases: 1000, AttemptedCases: 1000, VerifiedCases: 1000, MatchingCases: 1000}, ResolvedInputs: &ResolvedInputs{ControlSet: ControlSetReference{ID: "snapshot", Version: "1", SemanticFingerprint: fingerprint}, MeasurementProfile: Identity{ID: "benchmark", Version: "1"}}, BenchmarkResult: BenchmarkResult{MeasurementProfile: Identity{ID: "benchmark", Version: "1"}, ExecutionModel: "closed-loop-sequential-v1", ProcessLifecycle: "process-reused", Latency: &LatencyStatistics{Count: 1000, MedianNS: median, P95NS: median + 100, P99NS: median + 200}}, TechnicalPerformanceMetrics: TechnicalMetrics{Status: "UNAVAILABLE", Baseline: json.RawMessage(`{"environment":{"os":"macOS","architecture":"aarch64","cpuModel":"Apple M1","logicalCpuCount":8,"physicalMemoryBytes":{"available":true,"value":17179869184}}}`)}}
+		r := Run{SchemaVersion: RunSchemaVersionV2, RunID: id, Status: "SUCCEEDED", Phase: "FINALISING_RESULTS", Job: Identity{ID: "reference-compatible", Version: "1"}, StartedAt: now, CompletedAt: &now, FunctionalDigest: "a" + fingerprint[1:], FunctionalDigestAlgorithm: SemanticDigestAlgorithm, FunctionalResult: FunctionalResult{PlannedCases: 1000, AttemptedCases: 1000, ReceivedValidOutcomes: 1000, VerifiedCases: 1000, MatchingCases: 1000}, ResolvedInputs: &ResolvedInputs{ControlSet: ControlSetReference{ID: "snapshot", Version: "1", SemanticFingerprint: fingerprint}, MeasurementProfile: Identity{ID: "benchmark", Version: "1"}}, BenchmarkResult: BenchmarkResult{MeasurementProfile: Identity{ID: "benchmark", Version: "1"}, ExecutionModel: "closed-loop-sequential-v1", ProcessLifecycle: "process-reused", Latency: &LatencyStatistics{Count: 1000, MedianNS: median, P95NS: median + 100, P99NS: median + 200}}, TechnicalPerformanceMetrics: TechnicalMetrics{Status: "UNAVAILABLE", Baseline: json.RawMessage(`{"environment":{"os":"macOS","architecture":"aarch64","cpuModel":"Apple M1","logicalCpuCount":8,"physicalMemoryBytes":{"available":true,"value":17179869184}}}`)}}
 		r.ResolvedInputs.Fixture.CasesSHA256 = string(make([]byte, 0))
 		r.ResolvedInputs.Fixture.CasesSHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		r.ResolvedInputs.Fixture.CaseCount = 1000
 		return r
 	}
 	base := makeRun("12345678-1234-4234-8234-123456789abc", 1000, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
@@ -49,6 +50,18 @@ func TestCompareRunsUsesComparableBoundariesAndRelativeDifference(t *testing.T) 
 	if err != nil || result.APIPerformance.Classification != "NOT_COMPARABLE" {
 		t.Fatalf("different Control Set comparison=%+v err=%v", result, err)
 	}
+	if result.Functional.Classification != "NOT_COMPARABLE" {
+		t.Fatalf("different functional inputs were reported comparable: %+v", result.Functional)
+	}
+}
+
+func TestTelemetryMetricDeltasRetainUnitsAndAbsoluteRelativeDifferences(t *testing.T) {
+	left := map[string]any{"processCpuTimeNs": map[string]any{"available": true, "value": float64(100), "unit": "nanoseconds"}}
+	right := map[string]any{"processCpuTimeNs": map[string]any{"available": true, "value": float64(150), "unit": "nanoseconds"}}
+	metrics := telemetryMetricDifferences(left, right)
+	if len(metrics) != 1 || metrics[0].Unit != "nanoseconds" || metrics[0].AbsoluteDifference == nil || *metrics[0].AbsoluteDifference != 50 || metrics[0].RelativeDifference == nil || *metrics[0].RelativeDifference != .5 {
+		t.Fatalf("technical metric difference=%+v", metrics)
+	}
 }
 
 func TestCompareHistoricalM24ResultReportsMissingEvidenceWithoutInventingValues(t *testing.T) {
@@ -72,9 +85,10 @@ func TestCompareRunsUsesAssociatedM1KernelObservationsWithoutPooling(t *testing.
 	manager, _, _ := newTestManager(t, nil)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	create := func(id string, p50 int64, reportID string) {
-		workload := nativeBenchmarkWorkload{ID: "SMK-01", State: "complete", SnapshotFingerprint: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
+		workload := nativeBenchmarkWorkload{ID: "SMK-01", State: "complete", SnapshotFingerprint: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", SourceRecordCount: 100, NameOccurrenceCount: 300, RequestCount: 100, SubjectsPerRequest: 4, ConfiguredRepetitions: 1}
 		workload.Conformance.Status = "passed"
-		workload.Repetitions = []nativeBenchmarkRepetition{{ID: "rep-01", State: "complete", Throughput: 100, Latency: nativeBenchmarkLatency{SampleCount: 100, P50NS: p50, P95NS: p50 + 10, P99NS: p50 + 20}}}
+		workload.Conformance.CasesChecked = 100
+		workload.Repetitions = []nativeBenchmarkRepetition{{ID: "rep-01", State: "complete", LoopElapsedNS: 1000, Throughput: 100, Latency: nativeBenchmarkLatency{SampleCount: 100, MinimumNS: p50 - 5, MaximumNS: p50 + 30, P50NS: p50, P95NS: p50 + 10, P99NS: p50 + 20, P999NS: p50 + 25}}}
 		report := nativeBenchmarkReport{SchemaVersion: "screeninglab-benchmark-report-v1", ProtocolVersion: "screeninglab-benchmark-protocol-v1", ReportKind: "measured", ReportID: reportID, State: "complete", Environment: map[string]any{"os_name": "macOS", "architecture": "aarch64"}, Workloads: []nativeBenchmarkWorkload{workload}}
 		report.Suite.ID, report.Suite.Version, report.Suite.SHA256 = "smoke-v1", "2", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 		data, _ := json.Marshal(report)
@@ -85,7 +99,7 @@ func TestCompareRunsUsesAssociatedM1KernelObservationsWithoutPooling(t *testing.
 		run := Run{SchemaVersion: RunSchemaVersionV2, RunID: id, Status: "SUCCEEDED", Phase: "FINALISING_RESULTS", Job: Identity{ID: "reference-compatible", Version: "1"}, StartedAt: now, CompletedAt: &now,
 			FunctionalDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", FunctionalDigestAlgorithm: SemanticDigestAlgorithm,
 			ResolvedInputs:        &ResolvedInputs{ControlSet: ControlSetReference{SemanticFingerprint: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}},
-			KernelBenchmarkReport: &KernelReportAttribution{RunID: reportID, Path: artifact.Path, SHA256: artifact.SHA256, Suite: Identity{ID: "smoke-v1", Version: "2"}, WorkloadID: "SMK-01", ControlSetFingerprint: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+			KernelBenchmarkReport: &KernelReportAttribution{RunID: reportID, Path: artifact.Path, SHA256: artifact.SHA256, Suite: Identity{ID: "smoke-v1", Version: "2"}, WorkloadID: "SMK-01", ControlSetFingerprint: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", SourceRecordCount: 100, NameOccurrenceCount: 300, RequestCount: 100, SubjectsPerRequest: 4},
 			Artifacts:             []ArtifactReference{artifact}}
 		if err := manager.store.save(run); err != nil {
 			t.Fatal(err)
@@ -142,6 +156,25 @@ func TestFinalizedArtifactsAreIncrementalAndIntegrityChecked(t *testing.T) {
 	}
 }
 
+func TestSuccessfulV2PublicationRejectsMissingOrUnreconciledEvidence(t *testing.T) {
+	store, err := openRunStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	run := Run{SchemaVersion: RunSchemaVersionV2, RunID: "42345678-1234-4234-8234-123456789abc", Status: "SUCCEEDED", Phase: "FINALISING_RESULTS", JobDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", StartedAt: now, CompletedAt: &now,
+		ResolvedInputs: &ResolvedInputs{}, FunctionalDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", FunctionalDigestAlgorithm: SemanticDigestAlgorithm,
+		FunctionalResult:   FunctionalResult{PlannedCases: 1, AttemptedCases: 1, ReceivedValidOutcomes: 1, VerifiedCases: 1, MatchingCases: 1, OutcomeStatusCounts: map[string]int{"COMPLETED": 1}, OutcomeDecisionCounts: map[string]int{"NO_FINDING": 1}},
+		CleanupDisposition: "RELEASED"}
+	if err := store.save(run); err == nil {
+		t.Fatal("successful Run without mandatory artifacts was published")
+	}
+	run.FunctionalResult.UnexecutedCases = 1
+	if err := store.save(run); err == nil {
+		t.Fatal("successful Run with unreconciled counters was published")
+	}
+}
+
 func TestStructuredRejectionCategoriesIgnoreDiagnosticText(t *testing.T) {
 	manager, _, _ := newTestManager(t, nil)
 	job, _ := manager.jobs.get(Identity{ID: "handcrafted", Version: "1"})
@@ -163,7 +196,7 @@ func TestStructuredRejectionCategoriesIgnoreDiagnosticText(t *testing.T) {
 		if err != nil || !comparison.equal {
 			t.Fatalf("typed %s rejection changed with message text: result=%+v err=%v", category, comparison, err)
 		}
-		if _, err := compareOutcomeStructured(item.Request, item.ExpectedOutcome, encoded, "reference-screening-engine:1", ControlSetReference{ID: fixture.Manifest.Snapshot.ID, Version: fixture.Manifest.Snapshot.Version}, "", fixture.PolicyReferences); err == nil {
+		if _, err := compareOutcomeStructured(item.Request, item.ExpectedOutcome, encoded, "reference-screening-engine:1", ControlSetReference{ID: fixture.Manifest.Snapshot.ID, Version: fixture.Manifest.Snapshot.Version}, "", fixture.PolicyReferences, true); err == nil {
 			t.Fatal("rejected outcome without category was accepted")
 		}
 	}

@@ -544,6 +544,12 @@
           "type": "string",
           "minLength": 1
         },
+        "rejectionCategory": {
+          "enum": ["UNKNOWN_POLICY", "DUPLICATE_SUBJECT_ID"]
+        },
+        "diagnosticSample": {
+          "type": "boolean"
+        },
         "diagnostic": {
           "type": "string"
         }
@@ -606,6 +612,11 @@
             "type": "integer",
             "minimum": 0
           }
+        },
+        "diagnosticSampleCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
         },
         "cases": {
           "type": "array",
@@ -819,6 +830,10 @@
         "suite",
         "workloadId",
         "controlSetFingerprint",
+        "sourceRecordCount",
+        "nameOccurrenceCount",
+        "requestCount",
+        "subjectsPerRequest",
         "provenance"
       ],
       "properties": {
@@ -843,6 +858,10 @@
         "controlSetFingerprint": {
           "$ref": "#/$defs/sha256"
         },
+        "sourceRecordCount": {"type": "integer", "minimum": 1},
+        "nameOccurrenceCount": {"type": "integer", "minimum": 1},
+        "requestCount": {"type": "integer", "minimum": 1},
+        "subjectsPerRequest": {"type": "integer", "minimum": 1},
         "provenance": {
           "type": "string",
           "minLength": 1

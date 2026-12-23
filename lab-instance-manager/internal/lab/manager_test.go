@@ -251,7 +251,7 @@ func newTestManager(t *testing.T, options func(*fakeServices)) (*Manager, *fakeS
 	repoURL, _ := url.Parse(fake.repo.URL)
 	nodeURL, _ := url.Parse(fake.node.URL)
 	manager, err := NewManager(Config{ListenAddress: "127.0.0.1:0", RepositoryURL: repoURL, NodeURL: nodeURL, NodeID: "java-reference-01",
-		JobDirectory: jobDir, FixtureRoot: fixtures, ResultDirectory: t.TempDir(), OperationTimeout: time.Second, ExecutionTimeout: 10 * time.Second, RequestTimeout: 2 * time.Second})
+		JobDirectory: jobDir, FixtureRoot: fixtures, BenchmarkSuiteRoot: filepath.Join(root, "benchmarks", "suites"), ResultDirectory: t.TempDir(), OperationTimeout: time.Second, ExecutionTimeout: 10 * time.Second, RequestTimeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,11 +360,34 @@ func TestM25V2ConformanceUsesTypedRejectionsDigestAndBoundedArtifacts(t *testing
 	if len(run.Artifacts) != 2 {
 		t.Fatalf("expected bounded outcome and latency artifacts, got %+v", run.Artifacts)
 	}
+	if run.FunctionalResult.DiagnosticSampleCount < 1 || run.FunctionalResult.DiagnosticSampleCount > DiagnosticEvidenceLimit {
+		t.Fatalf("structured rejection diagnostic sampling was not bounded and recorded: %+v", run.FunctionalResult)
+	}
+	outcomeBytes, err := os.ReadFile(filepath.Join(manager.store.root, "runs", run.RunID, "outcomes.jsonl"))
+	if err != nil || !strings.Contains(string(outcomeBytes), `"rejectionCategory":"UNKNOWN_POLICY"`) || !strings.Contains(string(outcomeBytes), `"diagnosticSample":true`) {
+		t.Fatalf("structured rejection evidence/sample was not retained: err=%v", err)
+	}
 	if _, err := manager.GetRun(run.RunID); err != nil {
 		t.Fatalf("finalized artifacts did not pass read validation: %v", err)
 	}
 	if fake.releaseCount != 1 {
 		t.Fatalf("owned preparation release count=%d", fake.releaseCount)
+	}
+}
+
+func TestV1RunIndependentlyVerifiesRejectedOutcomesAndKeepsV1WireShape(t *testing.T) {
+	manager, _, _ := newTestManager(t, nil)
+	run, err := manager.Submit(Identity{ID: "handcrafted", Version: "1"})
+	if err != nil || run.Status != "SUCCEEDED" || run.FunctionalResult.OutcomeStatusCounts["REJECTED"] == 0 {
+		t.Fatalf("v1 rejection outcomes were not independently verified: status=%s counts=%v err=%v", run.Status, run.FunctionalResult.OutcomeStatusCounts, err)
+	}
+	stored, err := manager.GetRun(run.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(stored)
+	if err != nil || strings.Contains(string(wire), "rejectionCategory") || strings.Contains(string(wire), "diagnosticSample") {
+		t.Fatalf("v1 Run emitted v2-only fields: err=%v body=%s", err, wire)
 	}
 }
 

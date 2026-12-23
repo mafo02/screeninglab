@@ -48,6 +48,10 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 	compareKernelReports(m, baseline, comparison, &result)
 	if baseline.Status != "SUCCEEDED" || comparison.Status != "SUCCEEDED" {
 		result.Functional = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"RUN_NOT_SUCCESSFUL"}}
+	} else if baseline.ResolvedInputs == nil || comparison.ResolvedInputs == nil {
+		result.Functional = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"RESOLVED_INPUTS_UNAVAILABLE"}}
+	} else if baseline.ResolvedInputs.Fixture.CasesSHA256 != comparison.ResolvedInputs.Fixture.CasesSHA256 || baseline.ResolvedInputs.ControlSet.SemanticFingerprint != comparison.ResolvedInputs.ControlSet.SemanticFingerprint {
+		result.Functional = Assessment{Classification: "NOT_COMPARABLE", Reasons: []string{"FUNCTIONAL_INPUTS_DIFFER"}}
 	} else if baseline.FunctionalDigest == "" || comparison.FunctionalDigest == "" {
 		result.Functional = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"FUNCTIONAL_DIGEST_UNAVAILABLE"}}
 		result.Limitations = append(result.Limitations, "one or both Runs predate semantic digest retention")
@@ -88,9 +92,13 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 			compatible = false
 			result.APIPerformance.Reasons = append(result.APIPerformance.Reasons, "PROFILE_OR_WARMUP_CONFIGURATION_DIFFERENT")
 		}
-		if baseline.BenchmarkResult.ExecutionModel != comparison.BenchmarkResult.ExecutionModel || baseline.BenchmarkResult.ProcessLifecycle != comparison.BenchmarkResult.ProcessLifecycle {
+		if baseline.BenchmarkResult.ExecutionModel != comparison.BenchmarkResult.ExecutionModel || baseline.BenchmarkResult.ProcessLifecycle != comparison.BenchmarkResult.ProcessLifecycle || baseline.BenchmarkResult.MeasurementBoundary != comparison.BenchmarkResult.MeasurementBoundary || baseline.BenchmarkResult.CollectionMethod != comparison.BenchmarkResult.CollectionMethod || baseline.BenchmarkResult.Units != comparison.BenchmarkResult.Units {
 			compatible = false
 			result.APIPerformance.Reasons = append(result.APIPerformance.Reasons, "EXECUTION_CONDITIONS_DIFFERENT")
+		}
+		if baseline.FunctionalResult.AttemptedCases != comparison.FunctionalResult.AttemptedCases || baseline.FunctionalResult.AttemptedCases != baseline.ResolvedInputs.Fixture.CaseCount || comparison.FunctionalResult.AttemptedCases != comparison.ResolvedInputs.Fixture.CaseCount {
+			compatible = false
+			result.APIPerformance.Reasons = append(result.APIPerformance.Reasons, "MEASURED_CASE_COUNTS_DIFFER_OR_ARE_INCOMPLETE")
 		}
 		if same, available := sameExecutionEnvironment(baseline.TechnicalPerformanceMetrics.Baseline, comparison.TechnicalPerformanceMetrics.Baseline); !available {
 			compatible = false
@@ -108,7 +116,7 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 			result.APIPerformance.Classification = "NOT_COMPARABLE"
 		}
 	}
-	if compatible && baseline.BenchmarkResult.Latency != nil && comparison.BenchmarkResult.Latency != nil {
+	if compatible && baseline.BenchmarkResult.Latency != nil && comparison.BenchmarkResult.Latency != nil && baseline.BenchmarkResult.Latency.Count == baseline.FunctionalResult.AttemptedCases && comparison.BenchmarkResult.Latency.Count == comparison.FunctionalResult.AttemptedCases {
 		for _, item := range []struct {
 			name string
 			a, b int64
@@ -129,6 +137,7 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 	if baseline.TechnicalPerformanceMetrics.Baseline != nil && baseline.TechnicalPerformanceMetrics.Final != nil && comparison.TechnicalPerformanceMetrics.Baseline != nil && comparison.TechnicalPerformanceMetrics.Final != nil {
 		if comparableTelemetryDefinitions(baseline.TechnicalPerformanceMetrics.Baseline, comparison.TechnicalPerformanceMetrics.Baseline) {
 			result.TechnicalMetrics = Assessment{Classification: "COMPARABLE_WITH_LIMITATIONS", Reasons: []string{"PROCESS_RUNTIME_METRICS_HAVE_IMPLEMENTATION_SPECIFIC_DEFINITIONS"}}
+			result.Metrics = append(result.Metrics, telemetryMetricDifferences(baseline.TechnicalPerformanceMetrics.IntervalDeltas, comparison.TechnicalPerformanceMetrics.IntervalDeltas)...)
 		} else {
 			result.TechnicalMetrics = Assessment{Classification: "NOT_COMPARABLE", Reasons: []string{"TELEMETRY_DEFINITIONS_DIFFER"}}
 		}
@@ -147,12 +156,37 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 	return result, nil
 }
 
+func telemetryMetricDifferences(baseline, comparison map[string]any) []MetricDifference {
+	result := []MetricDifference{}
+	for _, name := range []string{"processCpuTimeNs", "garbageCollectionCount", "garbageCollectionDurationMs"} {
+		left, lok := baseline[name].(map[string]any)
+		right, rok := comparison[name].(map[string]any)
+		if !lok || !rok || left["available"] != true || right["available"] != true {
+			continue
+		}
+		a, aok := left["value"].(float64)
+		b, bok := right["value"].(float64)
+		if !aok || !bok {
+			continue
+		}
+		metric := MetricDifference{Name: "telemetry-" + name, Scope: "screening-node workload interval", Unit: fmt.Sprint(left["unit"]), Baseline: &a, Comparison: &b, SamplesBaseline: 1, SamplesComparison: 1}
+		delta := b - a
+		metric.AbsoluteDifference = &delta
+		if a != 0 {
+			relative := delta / a
+			metric.RelativeDifference = &relative
+		}
+		result = append(result, metric)
+	}
+	return result
+}
+
 func compareKernelReports(manager *Manager, baseline, comparison Run, result *Comparison) {
 	left, right := baseline.KernelBenchmarkReport, comparison.KernelBenchmarkReport
 	if left == nil || right == nil {
 		return
 	}
-	if left.Suite != right.Suite || left.WorkloadID != right.WorkloadID || left.ControlSetFingerprint != right.ControlSetFingerprint {
+	if left.Suite != right.Suite || left.WorkloadID != right.WorkloadID || left.ControlSetFingerprint != right.ControlSetFingerprint || left.SourceRecordCount != right.SourceRecordCount || left.NameOccurrenceCount != right.NameOccurrenceCount || left.RequestCount != right.RequestCount || left.SubjectsPerRequest != right.SubjectsPerRequest {
 		result.KernelBenchmark = Assessment{Classification: "NOT_COMPARABLE", Reasons: []string{"NATIVE_SUITE_WORKLOAD_OR_CONTROL_SET_DIFFERENT"}}
 		return
 	}

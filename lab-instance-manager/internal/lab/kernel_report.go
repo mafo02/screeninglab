@@ -37,6 +37,9 @@ func (m *Manager) AssociateKernelReport(runID, reportPath, expectedSHA256 string
 	if err := decodeStrict(run.JobDefinition, &job); err != nil || job.Suite == nil {
 		return Run{}, &APIError{Code: "kernel_report_incompatible", Message: "Run has no exact M1 suite reference", Status: http.StatusConflict}
 	}
+	if err := validateResolvedSuite(m.config.BenchmarkSuiteRoot, *job.Suite); err != nil {
+		return Run{}, &APIError{Code: "kernel_report_incompatible", Message: "Run suite does not resolve to the exact published M1 suite definition", Status: http.StatusConflict}
+	}
 	if filepath.IsAbs(reportPath) || filepath.Clean(reportPath) != reportPath || reportPath == "." || reportPath == ".." || strings.HasPrefix(reportPath, ".."+string(filepath.Separator)) {
 		return Run{}, &APIError{Code: "invalid_kernel_report", Message: "report path must be relative to the configured native benchmark report root", Status: http.StatusBadRequest}
 	}
@@ -84,25 +87,69 @@ func (m *Manager) AssociateKernelReport(runID, reportPath, expectedSHA256 string
 		return Run{}, &APIError{Code: "kernel_report_incompatible", Message: "native report is incomplete or its exact M1 suite differs from the Run", Status: http.StatusConflict}
 	}
 	var workload *nativeBenchmarkWorkload
+	workloadMatches := 0
 	for i := range report.Workloads {
 		if report.Workloads[i].ID == job.Suite.WorkloadID {
 			workload = &report.Workloads[i]
-			break
+			workloadMatches++
 		}
 	}
-	if workload == nil || workload.State != "complete" || workload.Conformance.Status != "passed" || workload.Conformance.MismatchCount != 0 || workload.SnapshotFingerprint != run.ResolvedInputs.ControlSet.SemanticFingerprint ||
+	if workloadMatches != 1 || workload == nil || workload.State != "complete" || workload.Conformance.Status != "passed" || workload.Conformance.MismatchCount != 0 || workload.Conformance.CasesChecked < workload.RequestCount || workload.SnapshotFingerprint != run.ResolvedInputs.ControlSet.SemanticFingerprint ||
+		workload.SourceRecordCount < 1 || workload.NameOccurrenceCount < 1 || workload.RequestCount < 1 || workload.SubjectsPerRequest < 1 ||
+		workload.RequestCount != run.ResolvedInputs.Fixture.CaseCount || workload.ConfiguredRepetitions < 1 || len(workload.Repetitions) != workload.ConfiguredRepetitions ||
 		workload.FixtureHashes["manifest.json"] != run.ResolvedInputs.Fixture.ManifestSHA256 || workload.FixtureHashes["datasets.json"] != run.ResolvedInputs.Fixture.DatasetSHA256 || workload.FixtureHashes["policies.json"] != run.ResolvedInputs.Fixture.PolicySHA256 || workload.FixtureHashes["cases.jsonl"] != run.ResolvedInputs.Fixture.CasesSHA256 {
 		return Run{}, &APIError{Code: "kernel_report_incompatible", Message: "native workload is incomplete, nonconformant or uses different immutable inputs", Status: http.StatusConflict}
+	}
+	seenRepetitions := map[string]bool{}
+	for _, repetition := range workload.Repetitions {
+		if strings.TrimSpace(repetition.ID) == "" || seenRepetitions[repetition.ID] || repetition.State != "complete" || repetition.LoopElapsedNS <= 0 || repetition.Throughput <= 0 || repetition.Latency.SampleCount != int64(workload.RequestCount) || repetition.Latency.P50NS < 0 || repetition.Latency.P95NS < repetition.Latency.P50NS || repetition.Latency.P99NS < repetition.Latency.P95NS || repetition.Latency.P999NS < repetition.Latency.P99NS {
+			return Run{}, &APIError{Code: "kernel_report_incompatible", Message: "native report has missing, duplicate or invalid repetition measurements", Status: http.StatusConflict}
+		}
+		seenRepetitions[repetition.ID] = true
 	}
 	artifact, err := m.store.importKernelReport(runID, data)
 	if err != nil {
 		return Run{}, &APIError{Code: "kernel_report_persistence_failed", Message: "native benchmark report could not be retained with the Run", Status: http.StatusInternalServerError}
 	}
 	run.Artifacts = append(run.Artifacts, artifact)
-	run.KernelBenchmarkReport = &KernelReportAttribution{RunID: report.ReportID, Path: "kernel-report.json", SourcePath: reportPath, SHA256: expectedSHA256, Suite: Identity{ID: report.Suite.ID, Version: report.Suite.Version}, WorkloadID: job.Suite.WorkloadID, ControlSetFingerprint: workload.SnapshotFingerprint, Provenance: "imported M1 native report; not collected during associated HTTP Run"}
+	run.KernelBenchmarkReport = &KernelReportAttribution{RunID: report.ReportID, Path: "kernel-report.json", SourcePath: reportPath, SHA256: expectedSHA256, Suite: Identity{ID: report.Suite.ID, Version: report.Suite.Version}, WorkloadID: job.Suite.WorkloadID, ControlSetFingerprint: workload.SnapshotFingerprint, SourceRecordCount: workload.SourceRecordCount, NameOccurrenceCount: workload.NameOccurrenceCount, RequestCount: workload.RequestCount, SubjectsPerRequest: workload.SubjectsPerRequest, Provenance: "imported M1 native report; not collected during associated HTTP Run"}
 	if err := m.store.save(run); err != nil {
 		_ = os.Remove(filepath.Join(m.store.root, "runs", runID, "kernel-report.json"))
 		return Run{}, errors.New("could not persist native report attribution")
 	}
 	return run, nil
+}
+
+func validateResolvedSuite(root string, reference SuiteReference) error {
+	if root == "" || filepath.Base(reference.ID) != reference.ID || !validSHA256(reference.SuiteSHA256) {
+		return errors.New("suite root or identity is invalid")
+	}
+	data, err := readBounded(filepath.Join(root, reference.ID+".json"), 4<<20)
+	if err != nil || digest(data) != reference.SuiteSHA256 {
+		return errors.New("suite bytes are unavailable or have a different digest")
+	}
+	var suite struct {
+		SchemaVersion string `json:"schema_version"`
+		SuiteID       string `json:"suite_id"`
+		SuiteVersion  string `json:"suite_version"`
+		Workloads     []struct {
+			ID string `json:"workload_id"`
+		} `json:"workloads"`
+	}
+	if err := json.Unmarshal(data, &suite); err != nil || suite.SchemaVersion != "screeninglab-benchmark-suite-v1" || suite.SuiteID != reference.ID || suite.SuiteVersion != reference.Version {
+		return errors.New("suite definition identity or schema is invalid")
+	}
+	if reference.WorkloadID == "" {
+		return errors.New("suite workload identity is missing")
+	}
+	count := 0
+	for _, workload := range suite.Workloads {
+		if workload.ID == reference.WorkloadID {
+			count++
+		}
+	}
+	if count != 1 {
+		return errors.New("suite definition does not contain exactly one selected workload")
+	}
+	return nil
 }

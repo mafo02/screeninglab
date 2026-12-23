@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -43,7 +44,7 @@ func main() {
 		log.Fatalf("invalid node URL: %v", err)
 	}
 	manager, err := lab.NewManager(lab.Config{ListenAddress: *listen, RepositoryURL: repositoryURL, NodeURL: nodeURL,
-		NodeID: *nodeID, JobDirectory: *jobs, FixtureRoot: *fixtures, CorpusRoot: *corpus, BenchmarkReportRoot: *reports, ResultDirectory: *results,
+		NodeID: *nodeID, JobDirectory: *jobs, FixtureRoot: *fixtures, CorpusRoot: *corpus, BenchmarkReportRoot: *reports, BenchmarkSuiteRoot: filepath.Join(filepath.Dir(*reports), "suites"), ResultDirectory: *results,
 		OperationTimeout: *operationTimeout, ExecutionTimeout: *executionTimeout, RequestTimeout: *requestTimeout})
 	if err != nil {
 		log.Fatalf("manager configuration failed: %v", err)

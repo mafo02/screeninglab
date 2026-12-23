@@ -164,6 +164,10 @@ type KernelReportAttribution struct {
 	Suite                 Identity `json:"suite"`
 	WorkloadID            string   `json:"workloadId"`
 	ControlSetFingerprint string   `json:"controlSetFingerprint"`
+	SourceRecordCount     int      `json:"sourceRecordCount"`
+	NameOccurrenceCount   int      `json:"nameOccurrenceCount"`
+	RequestCount          int      `json:"requestCount"`
+	SubjectsPerRequest    int      `json:"subjectsPerRequest"`
 	Provenance            string   `json:"provenance"`
 }
 
@@ -183,12 +187,18 @@ type nativeBenchmarkReport struct {
 }
 
 type nativeBenchmarkWorkload struct {
-	ID                  string            `json:"workload_id"`
-	State               string            `json:"state"`
-	FixtureHashes       map[string]string `json:"fixture_hashes"`
-	SnapshotFingerprint string            `json:"snapshot_semantic_fingerprint"`
-	Conformance         struct {
+	ID                    string            `json:"workload_id"`
+	State                 string            `json:"state"`
+	FixtureHashes         map[string]string `json:"fixture_hashes"`
+	SnapshotFingerprint   string            `json:"snapshot_semantic_fingerprint"`
+	SourceRecordCount     int               `json:"source_record_count"`
+	NameOccurrenceCount   int               `json:"name_occurrence_count"`
+	RequestCount          int               `json:"request_count"`
+	SubjectsPerRequest    int               `json:"subjects_per_request"`
+	ConfiguredRepetitions int               `json:"configured_repetitions"`
+	Conformance           struct {
 		Status        string `json:"status"`
+		CasesChecked  int    `json:"cases_checked"`
 		MismatchCount int    `json:"mismatch_count"`
 	} `json:"conformance"`
 	Repetitions []nativeBenchmarkRepetition `json:"repetitions"`
@@ -259,18 +269,21 @@ type FunctionalResult struct {
 	UnexecutedCases       int            `json:"unexecutedCases"`
 	OutcomeStatusCounts   map[string]int `json:"outcomeStatusCounts"`
 	OutcomeDecisionCounts map[string]int `json:"outcomeDecisionCounts"`
+	DiagnosticSampleCount int            `json:"diagnosticSampleCount,omitempty"`
 	Cases                 []CaseResult   `json:"cases"`
 }
 
 type CaseResult struct {
-	Ordinal         int             `json:"ordinal"`
-	RequestID       string          `json:"requestId"`
-	State           string          `json:"state"`
-	ExpectedOutcome json.RawMessage `json:"expectedOutcome,omitempty"`
-	ActualOutcome   json.RawMessage `json:"actualOutcome,omitempty"`
-	ExpectedEngine  *string         `json:"expectedEngine,omitempty"`
-	ActualEngine    *string         `json:"actualEngine,omitempty"`
-	Diagnostic      string          `json:"diagnostic,omitempty"`
+	Ordinal           int             `json:"ordinal"`
+	RequestID         string          `json:"requestId"`
+	State             string          `json:"state"`
+	ExpectedOutcome   json.RawMessage `json:"expectedOutcome,omitempty"`
+	ActualOutcome     json.RawMessage `json:"actualOutcome,omitempty"`
+	ExpectedEngine    *string         `json:"expectedEngine,omitempty"`
+	ActualEngine      *string         `json:"actualEngine,omitempty"`
+	RejectionCategory string          `json:"rejectionCategory,omitempty"`
+	DiagnosticSample  bool            `json:"diagnosticSample,omitempty"`
+	Diagnostic        string          `json:"diagnostic,omitempty"`
 }
 
 type DurationMeasurement struct {

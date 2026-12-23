@@ -115,6 +115,7 @@ func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal in
 	executionContext, cancel := context.WithTimeout(context.Background(), m.config.ExecutionTimeout)
 	defer cancel()
 	run = m.execute(executionContext, definition, run)
+	finalizationPersistenceStarted := time.Now()
 	if run.SchemaVersion == RunSchemaVersionV2 {
 		if err := m.store.finishLatency(&run); err != nil {
 			run.Status = "FAILED"
@@ -130,7 +131,13 @@ func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal in
 		// manifest compact instead of serializing their growing history.
 		run.BenchmarkResult.PerRequestRoundTrip = []int64{}
 	}
-	persistenceStarted := time.Now()
+	if run.Status == "SUCCEEDED" {
+		if err := m.store.validateSuccessfulRun(run); err != nil {
+			run.Status = "FAILED"
+			run.FailurePhase = "FINALISING_RESULTS"
+			run.Diagnostic = limitText("successful Run evidence validation failed: "+err.Error(), 2048)
+		}
+	}
 	if err := m.store.save(run); err != nil {
 		m.mu.Lock()
 		m.active = false
@@ -138,7 +145,9 @@ func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal in
 		return Run{}, &APIError{Code: "run_persistence_failed", Message: "could not persist terminal Run record", Status: http.StatusInternalServerError}
 	}
 	if run.SchemaVersion == RunSchemaVersionV2 {
-		run.BenchmarkResult.Persistence.DurationNS += time.Since(persistenceStarted).Nanoseconds()
+		// Includes artifact finalization and the first terminal manifest write.
+		// The second write, which persists this observation itself, is excluded.
+		run.BenchmarkResult.Persistence.DurationNS += time.Since(finalizationPersistenceStarted).Nanoseconds()
 		if err := m.store.save(run); err != nil {
 			m.mu.Lock()
 			m.active = false
@@ -272,7 +281,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 							}
 							if warmErr == nil {
 								actualEngine := response.Implementation.Engine.Name + ":" + response.Implementation.Engine.Version
-								comparison, compareErr := compareOutcomeStructured(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference, response.RejectionCategory, fixture.PolicyReferences)
+								comparison, compareErr := compareOutcomeStructured(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference, response.RejectionCategory, fixture.PolicyReferences, true)
 								if compareErr != nil {
 									warmErr = compareErr
 								} else if !comparison.equal {
@@ -367,7 +376,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		run.BenchmarkResult.ExecutionModel = "closed-loop-sequential-v1"
 		run.BenchmarkResult.ProcessLifecycle = "process-reused"
 	}
-	retainedMismatches := 0
+	retainedDiagnostics := 0
 	if run.SchemaVersion == RunSchemaVersionV2 {
 		if telemetry, err := m.services.telemetry(ctx); err == nil {
 			run.TechnicalPerformanceMetrics.Baseline = telemetry
@@ -460,6 +469,9 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 			break
 		}
 		caseResult.ActualOutcome = append(json.RawMessage(nil), response.Outcome...)
+		if run.SchemaVersion == RunSchemaVersionV2 {
+			caseResult.RejectionCategory = response.RejectionCategory
+		}
 		if response.ControlSet != reference || response.Implementation.NodeID != descriptor.NodeID || response.Implementation.Engine.Name != descriptor.Implementation.Name || response.Implementation.Engine.Version != descriptor.Implementation.Version {
 			caseResult.State = "INVALID_ATTRIBUTION"
 			caseResult.Diagnostic = "response Control Set or implementation attribution does not match the inspected descriptor"
@@ -473,11 +485,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		verificationStarted := time.Now()
 		var comparison comparisonResult
 		var compareErr error
-		if run.SchemaVersion == RunSchemaVersionV2 {
-			comparison, compareErr = compareOutcomeStructured(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference, response.RejectionCategory, fixture.PolicyReferences)
-		} else {
-			comparison, compareErr = compareOutcome(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference)
-		}
+		comparison, compareErr = compareOutcomeStructured(item.Request, item.ExpectedOutcome, response.Outcome, actualEngine, reference, response.RejectionCategory, fixture.PolicyReferences, run.SchemaVersion == RunSchemaVersionV2)
 		if run.SchemaVersion == RunSchemaVersionV2 {
 			if run.BenchmarkResult.Verification == nil {
 				run.BenchmarkResult.Verification = &DurationMeasurement{Available: true}
@@ -500,10 +508,16 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 		run.FunctionalResult.VerifiedCases++
 		run.FunctionalResult.OutcomeStatusCounts[comparison.status]++
 		run.FunctionalResult.OutcomeDecisionCounts[comparison.decision]++
+		isDiagnostic := run.SchemaVersion == RunSchemaVersionV2 && (!comparison.equal || comparison.status == "REJECTED")
+		if isDiagnostic && retainedDiagnostics < DiagnosticEvidenceLimit {
+			caseResult.DiagnosticSample = true
+			retainedDiagnostics++
+			run.FunctionalResult.DiagnosticSampleCount = retainedDiagnostics
+		}
 		if comparison.equal {
 			caseResult.State = "MATCHED"
 			run.FunctionalResult.MatchingCases++
-			if run.SchemaVersion == RunSchemaVersionV2 && run.JobDefinition != nil && retentionProfile(run.JobDefinition) == "verified-digest:1" {
+			if run.SchemaVersion == RunSchemaVersionV2 && run.JobDefinition != nil && retentionProfile(run.JobDefinition) == "verified-digest:1" && !caseResult.DiagnosticSample {
 				caseResult.ExpectedOutcome = nil
 				caseResult.ActualOutcome = nil
 			}
@@ -512,8 +526,7 @@ func (m *Manager) executeCases(ctx context.Context, fixture Fixture, reference C
 			caseResult.Diagnostic = limitText(comparison.diagnostic, 2048)
 			run.FunctionalResult.MismatchingCases++
 			if run.SchemaVersion == RunSchemaVersionV2 && run.JobDefinition != nil && retentionProfile(run.JobDefinition) == "verified-digest:1" {
-				retainedMismatches++
-				if retainedMismatches > DiagnosticEvidenceLimit {
+				if !caseResult.DiagnosticSample {
 					caseResult.ExpectedOutcome = nil
 					caseResult.ActualOutcome = nil
 					caseResult.Diagnostic = "mismatch evidence limit reached; semantic discrepancy retained"
@@ -609,34 +622,26 @@ type comparisonResult struct {
 	actualEngine   *string
 }
 
+// compareOutcome retains the v1 wire contract, where rejectionCategory is not
+// present. The category is independently derived from the submitted request
+// and the fixture's known policy references before comparing outcomes.
 func compareOutcome(requestBytes, expectedBytes, actualBytes json.RawMessage, responseEngine string, reference ControlSetReference) (comparisonResult, error) {
-	var expected map[string]any
-	_ = json.Unmarshal(expectedBytes, &expected)
-	attribution, _ := expected["attribution"].(map[string]any)
-	legacy := reasonCategory(attribution["reason"])
-	category := ""
-	if legacy == "unknown_policy" {
-		category = "UNKNOWN_POLICY"
-	} else if legacy == "duplicate_subject_identifiers" {
-		category = "DUPLICATE_SUBJECT_ID"
-	}
-	var actual map[string]any
-	_ = json.Unmarshal(actualBytes, &actual)
-	if category == "" && actual["status"] == "REJECTED" {
-		category = "UNKNOWN_POLICY"
-	}
 	known := map[Identity]bool{}
-	if category == "DUPLICATE_SUBJECT_ID" {
-		var request struct {
-			Policy Identity `json:"policy"`
+	var expected map[string]any
+	if json.Unmarshal(expectedBytes, &expected) == nil {
+		if attribution, ok := expected["attribution"].(map[string]any); ok && reasonCategory(attribution["reason"]) == "duplicate_subject_identifiers" {
+			var request struct {
+				Policy Identity `json:"policy"`
+			}
+			if json.Unmarshal(requestBytes, &request) == nil {
+				known[request.Policy] = true
+			}
 		}
-		_ = json.Unmarshal(requestBytes, &request)
-		known[request.Policy] = true
 	}
-	return compareOutcomeStructured(requestBytes, expectedBytes, actualBytes, responseEngine, reference, category, known)
+	return compareOutcomeStructured(requestBytes, expectedBytes, actualBytes, responseEngine, reference, "", known, false)
 }
 
-func compareOutcomeStructured(requestBytes, expectedBytes, actualBytes json.RawMessage, responseEngine string, reference ControlSetReference, responseCategory string, knownPolicies map[Identity]bool) (comparisonResult, error) {
+func compareOutcomeStructured(requestBytes, expectedBytes, actualBytes json.RawMessage, responseEngine string, reference ControlSetReference, responseCategory string, knownPolicies map[Identity]bool, requireCategory ...bool) (comparisonResult, error) {
 	if err := validateOutcomeContract(expectedBytes); err != nil {
 		return comparisonResult{}, fmt.Errorf("invalid expected outcome: %w", err)
 	}
@@ -661,6 +666,10 @@ func compareOutcomeStructured(requestBytes, expectedBytes, actualBytes json.RawM
 	}
 	expectedAttribution, _ := expected["attribution"].(map[string]any)
 	actualAttribution, _ := actual["attribution"].(map[string]any)
+	requireResponseCategory := len(requireCategory) != 0 && requireCategory[0]
+	if actual["status"] == "REJECTED" && !requireResponseCategory && responseCategory == "" {
+		responseCategory = requestRejectionCategory(requestBytes, knownPolicies)
+	}
 	if actual["status"] == "REJECTED" && responseCategory != "UNKNOWN_POLICY" && responseCategory != "DUPLICATE_SUBJECT_ID" {
 		return comparisonResult{}, errors.New("REJECTED response is missing a supported structured rejection category")
 	}

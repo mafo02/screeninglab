@@ -31,6 +31,7 @@ type Config struct {
 	FixtureRoot         string
 	CorpusRoot          string
 	BenchmarkReportRoot string
+	BenchmarkSuiteRoot  string
 	ResultDirectory     string
 	OperationTimeout    time.Duration
 	ExecutionTimeout    time.Duration
