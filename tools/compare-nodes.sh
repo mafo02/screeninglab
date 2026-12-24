@@ -7,6 +7,7 @@ SESSION_FILE="$REPOSITORY_ROOT/.lab/session.json"
 RESULT_DIR=${SCREENINGLAB_RESULTS_DIR:-"$REPOSITORY_ROOT/lab-results"}
 COMPARE_SESSION_ACTIVE=0
 COMPARE_OUTPUT_FILE=
+ARCHIVE_DIR=
 
 usage() {
   cat <<'EOF'
@@ -29,6 +30,7 @@ on_exit() {
     "$LAB_SH" down || echo "Compare workflow could not fully stop its session; inspect ./lab.sh status and logs." >&2
   fi
   [ -z "$COMPARE_OUTPUT_FILE" ] || rm -f "$COMPARE_OUTPUT_FILE"
+  [ -z "$ARCHIVE_DIR" ] || rm -rf "$ARCHIVE_DIR"
   exit "$exit_code"
 }
 trap 'on_exit $?' EXIT
@@ -56,8 +58,14 @@ publish_ref06() {
   fixture_dir="$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline/reference-v1/REF-06"
   if [ ! -f "$fixture_dir/manifest.json" ]; then
     echo "Materializing the published M1 reference corpus for REF-06"
-    "$REPOSITORY_ROOT/tools/materialize-benchmark-corpus.sh" --suite reference-v1 \
-      --fixtures "$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline"
+    ARCHIVE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/screeninglab-corpus.XXXXXX")
+    if ! "$REPOSITORY_ROOT/tools/materialize-benchmark-corpus.sh" --suite reference-v1 \
+      --fixtures "$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline" \
+      --archive "$ARCHIVE_DIR/screeninglab-benchmark-corpus-v2.zip"; then
+      die "REF-06 materialization failed; remove any partial generated fixtures under benchmarks/fixtures/m1-baseline/reference-v1 before retrying"
+    fi
+    rm -rf "$ARCHIVE_DIR"
+    ARCHIVE_DIR=
   fi
   repo_port=$(sed -n 's/.*"repositoryPort":\([0-9][0-9]*\).*/\1/p' "$SESSION_FILE")
   [ -n "$repo_port" ] || die "could not read repository port from session metadata"
@@ -66,6 +74,20 @@ publish_ref06() {
     --repository-url "http://127.0.0.1:$repo_port" \
     --id reference-v1-REF-06 --version 1 \
     --fingerprint 6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d
+}
+
+print_functional_equivalent() {
+  eq_baseline=$1 eq_comparison=$2
+  if "$LAB_SH" cmp "$eq_baseline" "$eq_comparison" --json >"$COMPARE_OUTPUT_FILE" 2>&1; then
+    grep '"functionalDetails"' "$COMPARE_OUTPUT_FILE" >/dev/null || die "comparison response did not include functionalDetails"
+    eq_value=$(sed -n -E 's/.*"equivalent"[[:space:]]*:[[:space:]]*(true|false).*/\1/p' "$COMPARE_OUTPUT_FILE" | head -n 1)
+    [ -n "$eq_value" ] || die "comparison response did not report functionalDetails.equivalent"
+    echo "Functional equivalent: $eq_value"
+  else
+    eq_status=$?
+    cat "$COMPARE_OUTPUT_FILE"
+    die "comparison JSON failed (exit $eq_status)"
+  fi
 }
 
 run_side() {
@@ -117,6 +139,7 @@ run_b=$SIDE_RUN_ID
 
 echo "Comparing $node_a Run $run_a with $node_b Run $run_b"
 "$LAB_SH" cmp "$run_a" "$run_b"
+print_functional_equivalent "$run_a" "$run_b"
 "$LAB_SH" down
 COMPARE_SESSION_ACTIVE=0
 echo "Retained $node_a Run: $RESULT_DIR/runs/$run_a/run.json"

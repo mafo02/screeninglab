@@ -31,7 +31,7 @@ Usage:
   ./lab.sh status
   ./lab.sh run <job-id> [-r N] [-v V]
   ./lab.sh logs [repository|node|manager|all] [-f]
-  ./lab.sh cmp <baseline-run-id> <comparison-run-id>
+  ./lab.sh cmp <baseline-run-id> <comparison-run-id> [--json]
   ./lab.sh assoc <run-id> <report-path> <sha256>
   ./lab.sh pair handcrafted|REF-06 [node-a] [node-b]
   ./lab.sh down
@@ -52,13 +52,8 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"
 
 acquire_lock() {
   mkdir -p "$LAB_DIR"
-  if ! mkdir "$LAB_DIR/lock" 2>/dev/null; then
-    lock_pid=
-    [ -f "$LAB_DIR/lock/pid" ] && IFS= read -r lock_pid <"$LAB_DIR/lock/pid" || true
-    case "$lock_pid" in ''|*[!0-9]*) ;; *) kill -0 "$lock_pid" 2>/dev/null && die "another lifecycle operation may be active (.lab/lock exists); inspect its owner before removing the lock" ;; esac
-    echo "Removing stale lock from pid ${lock_pid:-unknown}" >&2
-    rm -f "$LAB_DIR/lock/pid"
-  fi
+  mkdir "$LAB_DIR/lock" 2>/dev/null ||
+    die "another lifecycle operation may be active (.lab/lock exists); inspect .lab/lock/pid and remove .lab/lock manually only if stale"
   LOCK_HELD=1
   echo "$$" >"$LAB_DIR/lock/pid"
 }
@@ -553,7 +548,7 @@ operator_cli() {
   SCREENINGLAB_MANAGER_URL="$(manager_url)" "$LAB_DIR/bin/lab" "$@"
 }
 
-compare_runs() { require_healthy_session "comparison"; operator_cli compare "$1" "$2"; }
+compare_runs() { require_healthy_session "comparison"; operator_cli compare "$@"; }
 associate_kernel_report() { require_healthy_session "report association"; operator_cli associate-kernel-report "$1" "$2" "$3"; }
 
 cmd_up() {
@@ -598,7 +593,11 @@ case "$command" in
   status|ps) [ "$#" -eq 0 ] || die "usage: ./lab.sh status"; status ;;
   down|stop) [ "$#" -eq 0 ] || die "usage: ./lab.sh down"; down ;;
   run) cmd_run "$@" ;;
-  compare|cmp) [ "$#" -eq 2 ] || die "usage: ./lab.sh cmp <baseline-run-id> <comparison-run-id>"; compare_runs "$1" "$2" ;;
+  compare|cmp)
+    [ "$#" -ge 2 ] && [ "$#" -le 3 ] || die "usage: ./lab.sh cmp <baseline-run-id> <comparison-run-id> [--json]"
+    [ "$#" -eq 2 ] || [ "$3" = --json ] || die "usage: ./lab.sh cmp <baseline-run-id> <comparison-run-id> [--json]"
+    if [ "$#" -eq 3 ]; then compare_runs "$1" "$2" "$3"; else compare_runs "$1" "$2"; fi
+    ;;
   associate-kernel-report|assoc) [ "$#" -eq 3 ] || die "usage: ./lab.sh assoc <run-id> <report-path> <sha256>"; associate_kernel_report "$1" "$2" "$3" ;;
   compare-nodes|pair) exec "$REPOSITORY_ROOT/tools/compare-nodes.sh" "$@" ;;
   logs|tail) logs "$@" ;;

@@ -133,7 +133,10 @@ The shared contract validator is `./tools/validate-contracts.sh`; the Go Reposit
 The `reference-compatible` Job requires the materialized REF-06 bundle and its exact Control Set publication. Materialize the M1 corpus once if `benchmarks/fixtures/m1-baseline/reference-v1/REF-06/` is missing, then start the persistent lab and publish the exact fixture:
 
 ```sh
-./tools/materialize-benchmark-corpus.sh --suite reference-v1 --fixtures benchmarks/fixtures/m1-baseline
+archive_dir=$(mktemp -d)
+./tools/materialize-benchmark-corpus.sh --suite reference-v1 \
+  --fixtures benchmarks/fixtures/m1-baseline \
+  --archive "$archive_dir/screeninglab-benchmark-corpus-v2.zip"
 ./lab.sh up
 (cd control-set-repository && go run ./cmd/publish-m1-fixture \
   --fixture-dir ../benchmarks/fixtures/m1-baseline/reference-v1/REF-06 \
