@@ -552,15 +552,19 @@ compare_runs() { require_healthy_session "comparison"; operator_cli compare "$@"
 associate_kernel_report() { require_healthy_session "report association"; operator_cli associate-kernel-report "$1" "$2" "$3"; }
 
 cmd_up() {
-  NODE_KIND=java REQUIRE_NEW_SESSION=0
+  NODE_KIND=java REQUIRE_NEW_SESSION=0 node_set=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      java|go) NODE_KIND=$1 ;;
-      --node|-n) [ "$#" -ge 2 ] || die "option $1 needs a value"; NODE_KIND=$2; shift ;;
-      --new|--fresh|-f) REQUIRE_NEW_SESSION=1 ;;
+      java|go) selected_kind=$1 ;;
+      --node|-n) [ "$#" -ge 2 ] || die "option $1 needs a value"; selected_kind=$2; shift ;;
+      --new|--fresh|-f) REQUIRE_NEW_SESSION=1; shift; continue ;;
       *) die "usage: ./lab.sh up [java|go] [--fresh]; unknown option '$1'" ;;
     esac
-    case "$NODE_KIND" in java|go) ;; *) die "node must be java or go" ;; esac
+    case "$selected_kind" in java|go) ;; *) die "node must be java or go" ;; esac
+    if [ "$node_set" -eq 1 ] && [ "$NODE_KIND" != "$selected_kind" ]; then
+      die "conflicting node selectors '$NODE_KIND' and '$selected_kind'; select one node kind"
+    fi
+    NODE_KIND=$selected_kind node_set=1
     shift
   done
   up
