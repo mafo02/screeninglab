@@ -136,6 +136,15 @@ func run(arguments []string, output, errorOutput io.Writer) error {
 			return writePretty(output, result)
 		}
 		printComparison(output, result)
+		baseline, err := getRun(client, base, args[1])
+		if err != nil {
+			return fmt.Errorf("load baseline Run metrics: %w", err)
+		}
+		comparison, err := getRun(client, base, args[2])
+		if err != nil {
+			return fmt.Errorf("load comparison Run metrics: %w", err)
+		}
+		printRunMeasurements(output, baseline, comparison)
 		return nil
 	case "associate-kernel-report":
 		if len(args) != 4 {
@@ -151,6 +160,157 @@ func run(arguments []string, output, errorOutput io.Writer) error {
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+func getRun(client *http.Client, base *url.URL, runID string) (map[string]any, error) {
+	var result map[string]any
+	if err := requestJSON(client, http.MethodGet, base, "/v1/runs/"+url.PathEscape(runID), nil, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func printRunMeasurements(output io.Writer, baseline, comparison map[string]any) {
+	baselineName := runNodeName(baseline)
+	comparisonName := runNodeName(comparison)
+	fmt.Fprintf(output, "\nRun measurements\n%-30s %-24s %-24s\n", "Metric", baselineName, comparisonName)
+	add := func(name string, left, right string) {
+		fmt.Fprintf(output, "%-30s %-24s %-24s\n", name, left, right)
+	}
+	for _, item := range []struct {
+		name string
+		path []string
+	}{
+		{"Mean HTTP round trip", []string{"meanRoundTrip"}},
+		{"Minimum HTTP round trip", []string{"minimumRoundTrip"}},
+		{"Median HTTP round trip", []string{"latencyStatistics", "medianNs"}},
+		{"P95 HTTP round trip", []string{"latencyStatistics", "p95Ns"}},
+		{"P99 HTTP round trip", []string{"latencyStatistics", "p99Ns"}},
+		{"P99.9 HTTP round trip", []string{"latencyStatistics", "p999Ns"}},
+		{"Maximum HTTP round trip", []string{"maximumRoundTrip"}},
+		{"Workload elapsed", []string{"workloadElapsed"}},
+		{"Observed response rate", []string{"observedResponseRatePerSecond"}},
+	} {
+		add(item.name, measurementValue(baseline, item.path), measurementValue(comparison, item.path))
+	}
+	leftCPU := nestedMap(baseline, "technicalPerformanceMetrics", "intervalDeltas", "processCpuTimeNs")
+	rightCPU := nestedMap(comparison, "technicalPerformanceMetrics", "intervalDeltas", "processCpuTimeNs")
+	leftWork := durationNanos(nestedMap(baseline, "benchmarkResult", "workloadElapsed"))
+	rightWork := durationNanos(nestedMap(comparison, "benchmarkResult", "workloadElapsed"))
+	add("Node process CPU time", metricValue(leftCPU), metricValue(rightCPU))
+	add("Average CPU (one core)", utilizationValue(leftCPU, leftWork), utilizationValue(rightCPU, rightWork))
+	for _, item := range []struct {
+		name string
+		path []string
+	}{
+		{"Node heap at start", []string{"technicalPerformanceMetrics", "baseline", "runtimeHeapUsedBytes"}},
+		{"Node heap at end", []string{"technicalPerformanceMetrics", "final", "runtimeHeapUsedBytes"}},
+		{"Node peak process RSS", []string{"technicalPerformanceMetrics", "final", "peakResidentMemoryBytes"}},
+	} {
+		add(item.name, metricValue(pathMap(baseline, item.path)), metricValue(pathMap(comparison, item.path)))
+	}
+	fmt.Fprintln(output, "Latency is manager-observed HTTP round trip. CPU and memory are node telemetry; heap and RSS have different scopes and may not be comparable across runtimes.")
+}
+
+func runNodeName(run map[string]any) string {
+	inputs := nestedMap(run, "resolvedInputs")
+	node := nestedMap(inputs, "node")
+	implementation := nestedMap(node, "implementation")
+	name, _ := implementation["name"].(string)
+	if name == "" {
+		name, _ = node["nodeId"].(string)
+	}
+	if name == "" {
+		name, _ = nestedMap(run, "job")["id"].(string)
+	}
+	return name
+}
+
+func pathMap(root map[string]any, path []string) map[string]any {
+	current := root
+	for _, key := range path {
+		current = nestedMap(current, key)
+	}
+	return current
+}
+
+func nestedMap(root map[string]any, keys ...string) map[string]any {
+	current := root
+	for _, key := range keys {
+		next, _ := current[key].(map[string]any)
+		if next == nil {
+			return map[string]any{}
+		}
+		current = next
+	}
+	return current
+}
+
+func measurementValue(run map[string]any, path []string) string {
+	value := pathValue(nestedMap(run, "benchmarkResult"), path)
+	if measurement, ok := value.(map[string]any); ok {
+		if measurement["available"] != true {
+			return "unavailable"
+		}
+		if ns, ok := measurement["durationNs"].(float64); ok {
+			return time.Duration(int64(ns)).String()
+		}
+		return metricValue(measurement)
+	}
+	if ns, ok := value.(float64); ok {
+		return time.Duration(int64(ns)).String()
+	}
+	return "unavailable"
+}
+
+func pathValue(root map[string]any, path []string) any {
+	var value any = root
+	for _, key := range path {
+		object, ok := value.(map[string]any)
+		if !ok {
+			return nil
+		}
+		value = object[key]
+	}
+	return value
+}
+
+func metricValue(metric map[string]any) string {
+	if metric["available"] != true {
+		return "unavailable"
+	}
+	value, ok := metric["value"].(float64)
+	if !ok {
+		return "unavailable"
+	}
+	unit, _ := metric["unit"].(string)
+	switch unit {
+	case "nanoseconds":
+		return time.Duration(int64(value)).String()
+	case "bytes":
+		return fmt.Sprintf("%.2f MiB", value/(1024*1024))
+	default:
+		return fmt.Sprintf("%.3f %s", value, unit)
+	}
+}
+
+func durationNanos(measurement map[string]any) float64 {
+	if measurement["available"] != true {
+		return 0
+	}
+	value, _ := measurement["durationNs"].(float64)
+	return value
+}
+
+func utilizationValue(cpu map[string]any, elapsed float64) string {
+	if cpu["available"] != true || elapsed <= 0 {
+		return "unavailable"
+	}
+	value, ok := cpu["value"].(float64)
+	if !ok {
+		return "unavailable"
+	}
+	return fmt.Sprintf("%.1f%% of one core", value/elapsed*100)
 }
 
 func printComparison(output io.Writer, result map[string]any) {

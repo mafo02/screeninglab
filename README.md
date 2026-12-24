@@ -174,7 +174,7 @@ The separately versioned `m2-compatible-v1:1` suite selects the unchanged, M2.3-
 ./lab.sh down
 ```
 
-Record the distinct Run IDs printed by the CLI. `./lab.sh cmp <java-run-id> <go-run-id>` (`compare` alias) compares retained evidence while either session is running. Functional equivalence, HTTP workload measurements, native kernel measurements and technical telemetry have separate classifications. Unavailable environment metadata remains insufficient evidence for direct performance differences.
+Record the distinct Run IDs printed by the CLI. `./lab.sh cmp <java-run-id> <go-run-id>` (`compare` alias) compares retained evidence while either session is running and prints per-Run latency percentiles, workload rate, node CPU time/utilization, heap and peak RSS where available. Missing environment labels do not hide observed measurements; values retain their own scopes, and runtime heap/RSS definitions may differ.
 
 Run the native benchmark for each implementation separately:
 
