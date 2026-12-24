@@ -74,7 +74,7 @@ java -version
 ./mvnw clean verify
 ```
 
-There is no root Maven wrapper or cross-component build. Go modules and the Java Maven project are built independently with their native toolchains. Use `./lab.sh run handcrafted` for the self-cleaning isolated end-to-end workflow when no persistent session is recorded. Use `./lab.sh up`, `status`, `logs` and `down` for the persistent local laboratory; `./lab.sh run handcrafted` reuses a healthy persistent session without rebuilding services. Lifecycle ownership, ports and failure handling are documented in the root README and M2.4.1 milestone specification.
+There is no root Maven wrapper or cross-component build. Go modules and the Java Maven project are built independently with their native toolchains. Use `./lab.sh run handcrafted` for the self-cleaning isolated end-to-end workflow when no persistent session is recorded. Use `./lab.sh up [java|go] [--fresh]`, `status`, `logs [component] [-f]` and `down` for the persistent local laboratory; `./lab.sh run handcrafted [-r N] [-v V]` reuses a healthy persistent session without rebuilding services. Long forms (`--node`, `--new`, `--repeat`, `--version`, `--follow`) and short aliases (`cmp`, `assoc`, `pair`, `start`, `ps`, `stop`, `tail`) remain accepted. Lifecycle ownership, ports and failure handling are documented in the root README and M2.4.1 milestone specification.
 
 The M1 Java benchmark runner is `screening-nodes/java/bench.sh`; do not rely on root-level benchmark forwarders. The root `lab.sh` owns local process lifecycle only, while experiment orchestration remains in the Lab Instance Manager.
 

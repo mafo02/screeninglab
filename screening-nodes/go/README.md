@@ -20,14 +20,14 @@ The module uses Go 1.27 and pins `golang.org/x/text` v0.44.0 for Unicode tables.
 From the repository root, start a persistent Go session and run a Job:
 
 ```sh
-./lab.sh up --node go
+./lab.sh up go
 ./lab.sh status
-./lab.sh run handcrafted-go --version 2
+./lab.sh run handcrafted-go -v 2
 ./lab.sh logs node
 ./lab.sh down
 ```
 
-`./lab.sh up` and `./lab.sh up --node java` retain the Java default. A healthy session cannot silently switch implementations; stop it with `./lab.sh down` before selecting the other node. The manager retains Run Results across sessions. A Go-only session builds and starts Go components without a JVM. The isolated `./lab.sh run handcrafted` Java workflow remains available when no persistent session exists.
+`./lab.sh up` and `./lab.sh up java` retain the Java default; `--node go` remains accepted. A healthy session cannot silently switch implementations; stop it with `./lab.sh down` before selecting the other node. The manager retains Run Results across sessions. A Go-only session builds and starts Go components without a JVM. The isolated `./lab.sh run handcrafted` Java workflow remains available when no persistent session exists.
 
 The node command accepts `--node-id`, `--host`, `--port` and `--repository-url`. It starts healthy without a prepared Control Set. Preparation retrieves the exact manifest, dataset and policy files from the configured repository; each file and the compiled fingerprint are checked independently before one immutable snapshot is published. An exact repeated preparation is idempotent. Release removes the selectable reference, while evaluations that already acquired it finish. A competing release during preparation receives 409 and can be retried. Client cancellation or retrieval failure leaves no ready snapshot. Graceful shutdown waits up to five seconds, then closes remaining connections.
 
