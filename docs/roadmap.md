@@ -12,7 +12,7 @@ M1 is the integrated, tagged experimental reference baseline. M2 milestones belo
 | M2.4 — Lab Instance Manager and minimal operator CLI | Run an end-to-end Job using existing M1 fixtures, repository and Java node. | Integrated; see [review report](reviews/M2.4-lab-instance-manager.md). |
 | M2.4.1 — Monorepo housekeeping and interactive lifecycle | Simplify repository layout and add persistent laboratory lifecycle management. | Integrated; see [review report](reviews/M2.4.1-monorepo-housekeeping.md). |
 | M2.5 — Result collection and comparison | Add bounded, attributable measurements and independent Run comparison. | Integrated at merge commit `bc3dcc8`. See the [review report](reviews/M2.5-result-collection-and-comparison.md). |
-| M2.6 — Go Screening Node | Independently implement and evaluate the shared screening contract. | Implementation in progress on the milestone branch; not integrated. |
+| M2.6 — Go Screening Node | Independently implement and evaluate the shared screening contract. | Implemented and verified on the milestone branch; awaiting independent review. |
 | M2.7 — List Data Fabric | Establish versioned canonical sanctions datasets using the shared Synthetic Universe. | Planned; postponed until after M2.6. |
 | M2.8 — Payment Data Fabric | Establish versioned canonical payment datasets using the shared Synthetic Universe. | Planned; postponed until after M2.7. |
 | M2.9 — Operator TUI | Add a terminal operator interface over the shared contracts. | Planned; not started. |
