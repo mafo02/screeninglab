@@ -18,6 +18,9 @@ NODE_MARKER=
 MANAGER_MARKER=
 SESSION_LOG_DIR=
 NODE_KIND=java
+REQUIRE_NEW_SESSION=0
+COMPARE_SESSION_ACTIVE=0
+COMPARE_OUTPUT_FILE=
 
 usage() {
   cat <<'EOF'
@@ -30,6 +33,7 @@ Usage:
   ./lab.sh run handcrafted
   ./lab.sh run reference-compatible --repeat 3
   ./lab.sh compare <baseline-run-id> <comparison-run-id>
+  ./lab.sh compare-nodes handcrafted|REF-06
   ./lab.sh associate-kernel-report <run-id> <report-path> <sha256>
   ./lab.sh down
   ./lab.sh logs [repository|node|manager] [--follow]
@@ -121,6 +125,10 @@ stop_owned() {
 on_exit() {
   exit_code=$1
   trap - EXIT
+  if [ "$COMPARE_SESSION_ACTIVE" -eq 1 ]; then
+    "$REPOSITORY_ROOT/lab.sh" down || echo "Compare workflow could not fully stop its session; inspect ./lab.sh status and logs." >&2
+  fi
+  [ -z "$COMPARE_OUTPUT_FILE" ] || rm -f "$COMPARE_OUTPUT_FILE"
   if [ "$STARTUP_ACTIVE" -eq 1 ]; then
     echo "Startup failed; stopping processes started by this invocation." >&2
     [ -n "$MANAGER_PID" ] && stop_owned "$MANAGER_PID" "$MANAGER_MARKER" "$MANAGER_START" "Instance Manager" || true
@@ -267,6 +275,7 @@ up() {
   acquire_lock
   if [ -e "$SESSION_FILE" ]; then
     load_session || die "session metadata is malformed or incomplete; inspect $SESSION_FILE and logs before manual recovery"
+    [ "$REQUIRE_NEW_SESSION" -eq 0 ] || die "a persistent session already exists; run ./lab.sh down before starting a new one"
     [ "$SESSION_NODE_KIND" = "$NODE_KIND" ] || die "session uses $SESSION_NODE_KIND node; run ./lab.sh down before selecting $NODE_KIND"
     if session_healthy; then
       echo "ScreeningLab session $SESSION_ID is already running; services were not rebuilt or restarted."
@@ -521,9 +530,76 @@ associate_kernel_report() {
   SCREENINGLAB_MANAGER_URL="$(manager_url)" "$LAB_DIR/bin/lab" associate-kernel-report "$1" "$2" "$3"
 }
 
+compare_nodes() {
+  selected_workload=$1
+  [ ! -e "$SESSION_FILE" ] || die "compare-nodes requires no active or recorded session; inspect ./lab.sh status, then run ./lab.sh down"
+  need mktemp
+  case "$selected_workload" in
+    handcrafted)
+      java_job=handcrafted
+      go_job=handcrafted-go
+      job_version=2
+      ;;
+    REF-06)
+      java_job=reference-compatible-java
+      go_job=reference-compatible-go
+      job_version=1
+      if [ ! -f "$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline/reference-v1/REF-06/manifest.json" ]; then
+        echo "Materializing the published M1 reference corpus for REF-06"
+        "$REPOSITORY_ROOT/tools/materialize-benchmark-corpus.sh" --suite reference-v1
+      fi
+      ;;
+    *) die "unknown workload '$selected_workload'; use handcrafted or REF-06" ;;
+  esac
+  COMPARE_OUTPUT_FILE=$(mktemp "${TMPDIR:-/tmp}/screeninglab-compare.XXXXXX")
+
+  echo "Running $selected_workload on Java"
+  "$REPOSITORY_ROOT/lab.sh" up --node java --new
+  COMPARE_SESSION_ACTIVE=1
+  if [ "$selected_workload" = REF-06 ]; then
+    "$LAB_DIR/bin/publish-m1-fixture" \
+      --fixture-dir "$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline/reference-v1/REF-06" \
+      --repository-url "http://127.0.0.1:${SCREENINGLAB_REPOSITORY_PORT:-8081}" \
+      --id reference-v1-REF-06 --version 1 \
+      --fingerprint 6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d
+  fi
+  if "$REPOSITORY_ROOT/lab.sh" run "$java_job" --version "$job_version" >"$COMPARE_OUTPUT_FILE" 2>&1; then
+    cat "$COMPARE_OUTPUT_FILE"
+  else
+    run_status=$?
+    cat "$COMPARE_OUTPUT_FILE"
+    die "Java Run failed (exit $run_status)"
+  fi
+  java_run_id=$(sed -n 's/^Run[[:space:]]\{2,\}\([0-9a-f-]\{36\}\)$/\1/p' "$COMPARE_OUTPUT_FILE")
+  [ -n "$java_run_id" ] || die "Java Run completed without a reported Run ID"
+  "$REPOSITORY_ROOT/lab.sh" down
+  COMPARE_SESSION_ACTIVE=0
+
+  echo "Running $selected_workload on Go"
+  "$REPOSITORY_ROOT/lab.sh" up --node go --new
+  COMPARE_SESSION_ACTIVE=1
+  if "$REPOSITORY_ROOT/lab.sh" run "$go_job" --version "$job_version" >"$COMPARE_OUTPUT_FILE" 2>&1; then
+    cat "$COMPARE_OUTPUT_FILE"
+  else
+    run_status=$?
+    cat "$COMPARE_OUTPUT_FILE"
+    die "Go Run failed (exit $run_status)"
+  fi
+  go_run_id=$(sed -n 's/^Run[[:space:]]\{2,\}\([0-9a-f-]\{36\}\)$/\1/p' "$COMPARE_OUTPUT_FILE")
+  [ -n "$go_run_id" ] || die "Go Run completed without a reported Run ID"
+  echo "Comparing Java Run $java_run_id with Go Run $go_run_id"
+  "$REPOSITORY_ROOT/lab.sh" compare "$java_run_id" "$go_run_id"
+  "$REPOSITORY_ROOT/lab.sh" down
+  COMPARE_SESSION_ACTIVE=0
+  echo "Retained Java Run: $RESULT_DIR/runs/$java_run_id/run.json"
+  echo "Retained Go Run:   $RESULT_DIR/runs/$go_run_id/run.json"
+}
+
 if [ "$#" -eq 0 ]; then usage; exit 2; fi
 case "$1" in
-  up) if [ "$#" -eq 3 ] && [ "$2" = --node ]; then NODE_KIND=$3; elif [ "$#" -ne 1 ]; then die "usage: ./lab.sh up [--node java|go]"; fi
+  up) if [ "$#" -eq 3 ] && [ "$2" = --node ]; then NODE_KIND=$3
+      elif [ "$#" -eq 4 ] && [ "$2" = --node ] && [ "$4" = --new ]; then NODE_KIND=$3; REQUIRE_NEW_SESSION=1
+      elif [ "$#" -ne 1 ]; then die "usage: ./lab.sh up [--node java|go] [--new]"; fi
       case "$NODE_KIND" in java|go) ;; *) die "node must be java or go" ;; esac; up ;;
   status) [ "$#" -eq 1 ] || die "usage: ./lab.sh status"; status ;;
   down) [ "$#" -eq 1 ] || die "usage: ./lab.sh down"; down ;;
@@ -535,6 +611,7 @@ case "$1" in
        done
        run_job "$selected_job" "$selected_repeat" "$selected_version" ;;
   compare) [ "$#" -eq 3 ] || die "usage: ./lab.sh compare <baseline-run-id> <comparison-run-id>"; compare_runs "$2" "$3" ;;
+  compare-nodes) [ "$#" -eq 2 ] || die "usage: ./lab.sh compare-nodes handcrafted|REF-06"; compare_nodes "$2" ;;
   associate-kernel-report) [ "$#" -eq 4 ] || die "usage: ./lab.sh associate-kernel-report <run-id> <report-path> <sha256>"; associate_kernel_report "$2" "$3" "$4" ;;
   logs) [ "$#" -le 3 ] || die "usage: ./lab.sh logs [repository|node|manager] [--follow]"; logs "${2:-all}" "${3:-}" ;;
   help|-h|--help) usage ;;
