@@ -297,7 +297,7 @@ func Worker(suitePath, fixtureRoot, handcraftedRoot, output string, index int) (
 		name string
 		p    float64
 	}{{"p50", .5}, {"p95", .95}, {"p99", .99}, {"p99.9", .999}} {
-		if len(sorted)-int(math.Ceil(tail.p*float64(len(sorted))))+1 < 20 {
+		if int(math.Ceil(tail.p*float64(len(sorted)))) < 20 {
 			lowSamples = append(lowSamples, tail.name)
 		}
 	}

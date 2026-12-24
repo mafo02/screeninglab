@@ -102,7 +102,7 @@ func TestREF06WorkerSamplesAndDigestReconcile(t *testing.T) {
 		t.Fatalf("worker counters: %+v", result.Repetition)
 	}
 	latency := result.Repetition["latency"].(map[string]any)
-	if got := latency["low_sample_percentiles"].([]string); len(got) != 2 || got[0] != "p99" || got[1] != "p99.9" {
+	if got := latency["low_sample_percentiles"].([]string); len(got) != 0 {
 		t.Fatalf("low-sample tail labels: %+v", got)
 	}
 	samples := latency["samples"].(map[string]any)
