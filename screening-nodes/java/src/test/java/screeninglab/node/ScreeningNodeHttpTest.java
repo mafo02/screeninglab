@@ -93,6 +93,12 @@ final class ScreeningNodeHttpTest {
                 var duplicateSubject=PortableFixtureCodec.readCase(Files.readAllLines(CASES).get(9),9);
                 Map<?,?> duplicate=post(client,base.resolve("/v2/screen"),Map.of("controlSet",reference.toJson(),"request",PortableFixtureCodec.requestValue(duplicateSubject.request())),200);
                 assertEquals("DUPLICATE_SUBJECT_ID",duplicate.get("rejectionCategory"));
+                Map<String, Object> bothInvalid = castMap(FixtureJson.parse(FixtureJson.write(
+                        PortableFixtureCodec.requestValue(duplicateSubject.request()))));
+                bothInvalid.put("policy", Map.of("id", "unknown-policy", "version", "1"));
+                Map<?, ?> precedence = post(client, base.resolve("/v2/screen"),
+                        Map.of("controlSet", reference.toJson(), "request", bothInvalid), 200);
+                assertEquals("UNKNOWN_POLICY", precedence.get("rejectionCategory"));
                 Map<?,?> telemetry=get(client,base.resolve("/v1/telemetry"));
                 assertEquals("screeninglab-node-telemetry-v1",telemetry.get("schemaVersion"));
                 assertFalse(((Map<?,?>)telemetry.get("residentMemoryBytes")).get("available").equals(Boolean.TRUE));

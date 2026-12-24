@@ -110,12 +110,9 @@ public final class ScreeningNodeServer implements AutoCloseable {
         ScreeningRequest request;
         try { request = PortableFixtureCodec.readRequestValue(obj.get("request")); }
         catch (RuntimeException failure) { throw new NodeFailure(400, "invalid_wire_representation", "request is not a valid canonical Screening Request"); }
-        var outcome = runtime.screen(reference, request);
-        String category = null;
-        if (outcome.status() == screeninglab.domain.outcome.ExecutionStatus.REJECTED) {
-            boolean duplicate = request.subjects().stream().map(subject -> subject.id().value()).distinct().count() != request.subjects().size();
-            category = duplicate ? "DUPLICATE_SUBJECT_ID" : "UNKNOWN_POLICY";
-        }
+        var screened = runtime.screenWithCategory(reference, request);
+        var outcome = screened.outcome();
+        String category = screened.rejectionCategory();
         Map<String, Object> result = new java.util.LinkedHashMap<>();
         result.put("controlSet", reference.toJson());
         result.put("implementation", Map.of("nodeId", configuration.nodeId(),

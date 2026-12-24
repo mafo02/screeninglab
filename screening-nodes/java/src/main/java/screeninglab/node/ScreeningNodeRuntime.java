@@ -71,11 +71,21 @@ public final class ScreeningNodeRuntime {
     }
 
     public ScreeningOutcome screen(ControlSetReference reference, ScreeningRequest request) {
+        return screenWithCategory(reference, request).outcome();
+    }
+
+    public ScreenResult screenWithCategory(ControlSetReference reference, ScreeningRequest request) {
         PreparedControlSet prepared = acquire(reference);
         if (request.subjects().size() > NodeConfiguration.MAX_SUBJECTS_PER_REQUEST)
             throw new NodeFailure(413, "request_too_large", "subject count exceeds node limit");
-        return prepared.engine().evaluate(request);
+        ScreeningOutcome outcome = prepared.engine().evaluate(request);
+        String category = null;
+        if (outcome.status() == screeninglab.domain.outcome.ExecutionStatus.REJECTED)
+            category = ((screeninglab.screening.reference.ReferenceScreeningEngine) prepared.engine()).rejectionCategory(request);
+        return new ScreenResult(outcome, category);
     }
+
+    public record ScreenResult(ScreeningOutcome outcome, String rejectionCategory) { }
 
     PreparedControlSet acquire(ControlSetReference reference) {
         PreparedControlSet prepared = selected.get();

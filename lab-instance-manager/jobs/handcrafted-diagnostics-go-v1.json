@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "screeninglab-lab-job-v2",
+  "identity": {
+    "id": "handcrafted-diagnostics-go",
+    "version": "1"
+  },
+  "nodeId": "go-reference-01",
+  "controlSet": {
+    "id": "handcrafted-snapshot",
+    "version": "1",
+    "semanticFingerprint": "f03bce59b589e0169b710e40a3d3e66fa73829b76b4e36ca3c15bbf4282d021b"
+  },
+  "fixture": {
+    "id": "handcrafted",
+    "manifestSha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec"
+  },
+  "workload": {
+    "type": "sequential",
+    "passes": 1
+  },
+  "measurementProfile": {
+    "id": "diagnostics",
+    "version": "1"
+  },
+  "verification": {
+    "mode": "full-outcome"
+  },
+  "warmupPasses": 1,
+  "retentionProfile": {
+    "id": "full-outcome",
+    "version": "1"
+  }
+}

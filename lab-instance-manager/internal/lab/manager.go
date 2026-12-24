@@ -741,15 +741,16 @@ func requestRejectionCategory(requestBytes json.RawMessage, knownPolicies map[Id
 	if json.Unmarshal(requestBytes, &request) != nil {
 		return ""
 	}
+	// The M1 engine resolves the exact policy before checking subject IDs.
+	if knownPolicies != nil && !knownPolicies[request.Policy] {
+		return "UNKNOWN_POLICY"
+	}
 	seen := make(map[string]bool, len(request.Subjects))
 	for _, subject := range request.Subjects {
 		if seen[subject.ID] {
 			return "DUPLICATE_SUBJECT_ID"
 		}
 		seen[subject.ID] = true
-	}
-	if knownPolicies != nil && !knownPolicies[request.Policy] {
-		return "UNKNOWN_POLICY"
 	}
 	return ""
 }
