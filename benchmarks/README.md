@@ -6,7 +6,7 @@ This directory contains the published benchmark suites, materialized corpus loca
 
 - [`suites/smoke-v1.json`](suites/smoke-v1.json) defines a 100-record/100-request synthetic workload and references the M1.5 independent handcrafted conformance bundle.
 - [`suites/reference-v1.json`](suites/reference-v1.json) defines REF-01 through REF-08 from the M1.6 workload matrix.
-- [`suites/m2-compatible-v1.json`](suites/m2-compatible-v1.json) is a separate protocol-v1, version-1 suite selecting the exact published REF-06 workload for Java/Go comparison. Its byte SHA-256 is `1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee`.
+- [`suites/m2-compatible-v1.json`](suites/m2-compatible-v1.json) is a separate protocol-v1, version-1 suite selecting the exact published REF-06 workload for Java/Go/Rust comparison. Its byte SHA-256 is `1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee`.
 - [`examples/`](examples/) contains protocol examples only. `report_kind=example` means no value is a measurement.
 
 M1.7 publishes these suites as version 2 with resolved fixtures and exact hashes. The runner rejects draft suites, unresolved references, tampered bytes, unsupported versions and unsafe paths. The suite file's SHA-256 is calculated over its exact UTF-8 bytes and reported separately; it is not embedded in that file. Changing suite semantics or a resolved fixture requires a new suite version.
@@ -57,7 +57,7 @@ Operators can materialize the canonical corpus with `./tools/materialize-benchma
 
 The operator command is `./screening-nodes/java/bench.sh` for the complete reference suite, or `./screening-nodes/java/bench.sh --suite smoke-v1` for the smoke suite. Defaults are the checked-in suite definitions, `benchmarks/fixtures/` and `benchmarks/results/`; explicit relative suite, fixture and output paths resolve from the caller's working directory. The Java project packages the executable once per invocation before starting fresh worker JVMs. `./screening-nodes/java/bench.sh --help` prints usage without building.
 
-For the M2.6 comparison, use `./screening-nodes/java/bench.sh --suite m2-compatible-v1` and `./screening-nodes/go/bench.sh --suite m2-compatible-v1` after materializing the unchanged REF-06 bundle. Both runners execute the same exact suite definition and three fresh-process repetitions. The Go runner rejects unsupported suites explicitly. Preserve each complete report bundle and all hashed latency sidecars; an HTTP Run's timing is separate from its associated native report's timing.
+M2.7 adds the independently built Rust runner at `./screening-nodes/rust/bench.sh --suite m2-compatible-v1`. Java, Go and Rust runners use the same exact suite and unchanged REF-06 fixture. Each performs full outcome conformance and three fresh-process repetitions, with independent digest checks and retained raw latency sidecars. Unsupported suites fail explicitly. Preserve each complete report bundle and sidecars; HTTP Run timing is separate from native report timing.
 
 M1.7 produces a versioned ZIP corpus archive with a `SHA256SUMS` inventory. The archive is a local artifact until an external retention location is selected; do not treat local generation as a stable retrieval identifier.
 

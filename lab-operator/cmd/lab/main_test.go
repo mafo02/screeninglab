@@ -89,6 +89,8 @@ func TestComparisonAndKernelReportAssociationArePresentedThroughManagerAPI(t *te
 			_, _ = fmt.Fprint(w, `{"baselineRunId":"a","comparisonRunId":"b","functional":{"classification":"COMPARABLE","reasons":[]},"apiPerformance":{"classification":"COMPARABLE","reasons":[]},"kernelBenchmark":{"classification":"INSUFFICIENT_EVIDENCE","reasons":["KERNEL_REPORT_NOT_ASSOCIATED"]},"technicalMetrics":{"classification":"UNAVAILABLE","reasons":[]},"metrics":[],"limitations":["process-reused"]}`)
 		case "POST /v1/runs/12345678-1234-4234-8234-123456789abc/kernel-report":
 			_, _ = fmt.Fprint(w, `{"runId":"12345678-1234-4234-8234-123456789abc","status":"SUCCEEDED"}`)
+		case "GET /v1/runs/a", "GET /v1/runs/b":
+			_, _ = fmt.Fprint(w, `{}`)
 		default:
 			http.NotFound(w, r)
 		}
