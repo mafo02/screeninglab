@@ -6,9 +6,12 @@ This directory contains the published benchmark suites, materialized corpus loca
 
 - [`suites/smoke-v1.json`](suites/smoke-v1.json) defines a 100-record/100-request synthetic workload and references the M1.5 independent handcrafted conformance bundle.
 - [`suites/reference-v1.json`](suites/reference-v1.json) defines REF-01 through REF-08 from the M1.6 workload matrix.
+- [`suites/m2-compatible-v1.json`](suites/m2-compatible-v1.json) is a separate protocol-v1, version-1 suite selecting the exact published REF-06 workload for Java/Go comparison. Its byte SHA-256 is `1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee`.
 - [`examples/`](examples/) contains protocol examples only. `report_kind=example` means no value is a measurement.
 
 M1.7 publishes these suites as version 2 with resolved fixtures and exact hashes. The runner rejects draft suites, unresolved references, tampered bytes, unsupported versions and unsafe paths. The suite file's SHA-256 is calculated over its exact UTF-8 bytes and reported separately; it is not embedded in that file. Changing suite semantics or a resolved fixture requires a new suite version.
+
+The M2.6 compatible suite is a new selection, not a change to the original M1 suites or fixture bytes. ADR-0009 prevents the current Go repository from publishing SMK-01 and the 10,000-record reference fixtures; REF-06 is the largest approved common workload. The Go node can still screen valid unrestricted request names against that prepared Control Set.
 
 The M1.5 handcrafted bundle used as a pre-run conformance fixture already exists at `docs/conformance/handcrafted/`. Its exact manifest and payload hashes are recorded in each suite. Each benchmark workload also carries its own expected outcomes and full ordered evidence.
 
@@ -53,6 +56,8 @@ REF-06 has two different `SourceIdentity` records (one per source) sharing a col
 Operators can materialize the canonical corpus with `./tools/materialize-benchmark-corpus.sh`. The command accepts `--fixtures DIR`, `--suite-output DIR`, `--archive FILE` and an optional `--suite smoke-v1|reference-v1`; relative paths resolve from the calling directory. It refuses to overwrite an existing bundle or archive. Materialization validates every expected outcome with the independent M1.5 comparator. Keep the published fixture bytes unchanged after verification.
 
 The operator command is `./screening-nodes/java/bench.sh` for the complete reference suite, or `./screening-nodes/java/bench.sh --suite smoke-v1` for the smoke suite. Defaults are the checked-in suite definitions, `benchmarks/fixtures/` and `benchmarks/results/`; explicit relative suite, fixture and output paths resolve from the caller's working directory. The Java project packages the executable once per invocation before starting fresh worker JVMs. `./screening-nodes/java/bench.sh --help` prints usage without building.
+
+For the M2.6 comparison, use `./screening-nodes/java/bench.sh --suite m2-compatible-v1` and `./screening-nodes/go/bench.sh --suite m2-compatible-v1` after materializing the unchanged REF-06 bundle. Both runners execute the same exact suite definition and three fresh-process repetitions. The Go runner rejects unsupported suites explicitly. Preserve each complete report bundle and all hashed latency sidecars; an HTTP Run's timing is separate from its associated native report's timing.
 
 M1.7 produces a versioned ZIP corpus archive with a `SHA256SUMS` inventory. The archive is a local artifact until an external retention location is selected; do not treat local generation as a stable retrieval identifier.
 

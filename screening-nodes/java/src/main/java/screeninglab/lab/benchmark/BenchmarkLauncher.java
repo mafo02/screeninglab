@@ -8,11 +8,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,6 +34,7 @@ import screeninglab.lab.fixtures.PortableFixtureVerifier;
 final class BenchmarkLauncher {
     private static final String REPORT_SCHEMA = "screeninglab-benchmark-report-v1";
     private static final String PROTOCOL = "screeninglab-benchmark-protocol-v1";
+    private static final String COMPATIBLE_SUITE_SHA256 = "1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee";
     private static final DateTimeFormatter RUN_ID_TIME = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(ZoneOffset.UTC);
 
     private BenchmarkLauncher() { }
@@ -64,9 +68,14 @@ final class BenchmarkLauncher {
             throw new IllegalArgumentException("unsupported benchmark suite schema version");
         if (!PROTOCOL.equals(text(suite.get("protocol_version"), "suite.protocol_version")))
             throw new IllegalArgumentException("unsupported benchmark protocol version");
+        String suiteId = text(suite.get("suite_id"), "suite.suite_id");
+        String suiteVersion = text(suite.get("suite_version"), "suite.suite_version");
         if (!"published".equals(text(suite.get("status"), "suite.status"))
-                || !"2".equals(text(suite.get("suite_version"), "suite.suite_version")))
-            throw new IllegalArgumentException("draft or unresolved suite cannot be measured; expected published suite version 2");
+                || !("2".equals(suiteVersion) || ("m2-compatible-v1".equals(suiteId) && "1".equals(suiteVersion))))
+            throw new IllegalArgumentException("draft or unsupported suite version cannot be measured");
+        String suiteHash = sha256(suiteBytes);
+        if ("m2-compatible-v1".equals(suiteId) && !COMPATIBLE_SUITE_SHA256.equals(suiteHash))
+            throw new IllegalArgumentException("compatible suite bytes differ from the approved version 1 definition");
         Map<String, Object> defaults = object(suite.get("default_execution"), "suite.default_execution");
         validateExecution(defaults, "suite.default_execution");
         List<LoadedWorkload> workloads = new ArrayList<>();
@@ -112,7 +121,12 @@ final class BenchmarkLauncher {
         if (!text(suite.get("suite_id"), "suite.suite_id").equals(suitePath.getFileName().toString().replace(".json", ""))) {
             // Explicitly named suite files may use any local name; the report records the declared ID.
         }
-        return new LoadedSuite(suitePath, suiteBytes, PortableFixtureCodec.sha256(suitePath), suite, List.copyOf(workloads));
+        return new LoadedSuite(suitePath, suiteBytes, suiteHash, suite, List.copyOf(workloads));
+    }
+
+    private static String sha256(byte[] bytes) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
+        catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException("SHA-256 unavailable", impossible); }
     }
 
     private static PortableFixtureBundle readAndVerifyBundle(Path path, String manifestHash,

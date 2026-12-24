@@ -40,6 +40,13 @@ public final class ReferenceScreeningEngine implements ScreeningEngine {
     @Override public EngineIdentity identity() { return IDENTITY; }
     @Override public screeninglab.domain.snapshot.SnapshotIdentity snapshot() { return snapshot.manifest().identity(); }
 
+    /** Admission category follows M1 policy resolution before duplicate-ID detection. */
+    public String rejectionCategory(ScreeningRequest request) {
+        if (!snapshot.policies().containsKey(request.policy())) return "UNKNOWN_POLICY";
+        if (hasDuplicateSubjectIds(request.subjects())) return "DUPLICATE_SUBJECT_ID";
+        return null;
+    }
+
     @Override
     public ScreeningOutcome evaluate(ScreeningRequest request) {
         Objects.requireNonNull(request, "request");

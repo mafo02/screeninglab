@@ -1,0 +1,137 @@
+{
+  "schema_version": "screeninglab-benchmark-suite-v1",
+  "suite_id": "m2-compatible-v1",
+  "suite_version": "1",
+  "protocol_version": "screeninglab-benchmark-protocol-v1",
+  "status": "published",
+  "title": "ScreeningLab M2 compatible reference suite",
+  "description": "Published REF-06 selection from the immutable M1 reference-v1:2 suite for Java and Go comparison.",
+  "fixture_schema_version": "screeninglab-fixture-bundle-v1",
+  "default_execution": {
+    "worker_count": 1,
+    "execution_model": "closed-loop-sequential-v1",
+    "ordering": "ascending-ordinal",
+    "measured_full_passes": 1,
+    "warmup_full_passes": 1,
+    "independent_repetitions": 3
+  },
+  "workloads": [
+    {
+      "workload_id": "REF-06",
+      "description": "Handcrafted collision corpus with two distinct source records sharing the collision name; repeated name occurrences are retained and bounded.",
+      "fixture": {
+        "state": "resolved",
+        "locator": {
+          "root": "fixture_root",
+          "path": "reference-v1/REF-06"
+        },
+        "manifest_sha256": "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7",
+        "payload_sha256": {
+          "datasets.json": "700834ee420c2e6683ce9fb0254909c9eb70669d8f6d7dbba9132e618c20bb96",
+          "policies.json": "8c8727e98a9680e5b50312b8cc26ffacca15468dfd90031120d9fa95e02a98ba",
+          "cases.jsonl": "5636fe5957f15554d45c520f496f3db0c091077e34541288a117aeb26a2a6c0d"
+        },
+        "snapshot": {
+          "id": "reference-v1-REF-06",
+          "version": "1",
+          "semantic_fingerprint": "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d"
+        }
+      },
+      "case_range": {
+        "start": 0,
+        "count": 1000,
+        "ordering": "ascending-ordinal"
+      },
+      "definition": {
+        "dataset": {
+          "dataset_id": "ref-06-dataset",
+          "dataset_version": "1",
+          "authority": "benchmark-fixture-authority",
+          "source_a": "source-a",
+          "source_b": "source-b",
+          "source_record_count": 1000,
+          "source_a_records": 500,
+          "source_b_records": 500,
+          "overlap_identities": 0,
+          "distinct_identities": 1000,
+          "aliases_per_record": 2,
+          "name_occurrences_per_record": 3
+        },
+        "request": {
+          "workload_id": "ref-06-workload",
+          "request_count": 1000,
+          "subject_profile": "TYPICAL",
+          "subjects_per_request": 4,
+          "request_names_per_subject": 1,
+          "normalization": {
+            "id": "NFC_LOWER_ROOT",
+            "version": "1"
+          },
+          "purpose": "EXECUTION",
+          "policy": {
+            "id": "ref-06-policy",
+            "version": "1"
+          },
+          "required_roles": [
+            "debtor"
+          ],
+          "applicable_roles_in_profile_order": [
+            "debtor",
+            "creditor",
+            "debtor-agent",
+            "creditor-agent"
+          ],
+          "scenario_composition": [
+            {
+              "scenario": "controlled-collision",
+              "requests": 1000
+            }
+          ],
+          "ordering": "ascending-ordinal; M1.4 semantic subject-dataset-record-name-evidence order",
+          "first_evaluation_time": "2026-01-01T00:00:00Z",
+          "evaluation_interval_ms": 1000
+        }
+      },
+      "origin": {
+        "kind": "handcrafted",
+        "recipe_id": "ref-06-two-record-repeat-collision",
+        "recipe_version": "1",
+        "case_groups": [
+          {
+            "scenario": "controlled-collision",
+            "requests": 1000
+          }
+        ],
+        "name_occurrences_per_record": 3
+      },
+      "execution": {
+        "worker_count": 1,
+        "execution_model": "closed-loop-sequential-v1",
+        "ordering": "ascending-ordinal",
+        "measured_full_passes": 1,
+        "warmup_full_passes": 1,
+        "independent_repetitions": 3
+      },
+      "conformance_fixtures": [
+        {
+          "origin": "handcrafted",
+          "locator": {
+            "root": "repository",
+            "path": "docs/conformance/handcrafted"
+          },
+          "manifest_sha256": "4a62ed11d863bd8680c81c8c37c5f475033fb4f1a4ef0922422f258933f33dec",
+          "payload_sha256": {
+            "datasets.json": "d21b116b888886a600757902a7759cb33f0fd44914a2b87429c71beb8dccdfdc",
+            "policies.json": "d8558995562be794ff0f7cca31e3359cca0e1e9de76bbe7c8d246c112fe7f40b",
+            "cases.jsonl": "2689f74e5595930761c0790f4625b4ee4e35012b3fdc8a407633cd29eefbfb17"
+          },
+          "case_range": {
+            "start": 0,
+            "count": 10,
+            "ordering": "ascending-ordinal"
+          }
+        }
+      ]
+    }
+  ]
+}

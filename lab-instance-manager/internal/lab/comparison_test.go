@@ -233,3 +233,15 @@ func TestStructuredRejectionCategoriesIgnoreDiagnosticText(t *testing.T) {
 		}
 	}
 }
+
+func TestAdmissionPrecedenceMatchesM1UnknownPolicyBeforeDuplicateSubjects(t *testing.T) {
+	request := json.RawMessage(`{"policy":{"id":"absent","version":"1"},"subjects":[{"id":"same"},{"id":"same"}]}`)
+	known := map[Identity]bool{{ID: "known", Version: "1"}: true}
+	if got := requestRejectionCategory(request, known); got != "UNKNOWN_POLICY" {
+		t.Fatalf("unknown policy with duplicate subjects: got %q", got)
+	}
+	request = json.RawMessage(`{"policy":{"id":"known","version":"1"},"subjects":[{"id":"same"},{"id":"same"}]}`)
+	if got := requestRejectionCategory(request, known); got != "DUPLICATE_SUBJECT_ID" {
+		t.Fatalf("known policy with duplicate subjects: got %q", got)
+	}
+}

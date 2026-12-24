@@ -17,6 +17,7 @@ REPOSITORY_MARKER=
 NODE_MARKER=
 MANAGER_MARKER=
 SESSION_LOG_DIR=
+NODE_KIND=java
 
 usage() {
   cat <<'EOF'
@@ -24,6 +25,7 @@ ScreeningLab local laboratory
 
 Usage:
   ./lab.sh up
+  ./lab.sh up --node go
   ./lab.sh status
   ./lab.sh run handcrafted
   ./lab.sh run reference-compatible --repeat 3
@@ -140,6 +142,8 @@ session_value() {
 load_session() {
   [ -f "$SESSION_FILE" ] || return 1
   SESSION_ID=$(session_value sessionId)
+  SESSION_NODE_KIND=$(session_value nodeKind)
+  [ -n "$SESSION_NODE_KIND" ] || SESSION_NODE_KIND=java
   REPOSITORY_PID=$(session_value repositoryPid)
   NODE_PID=$(session_value nodePid)
   MANAGER_PID=$(session_value managerPid)
@@ -215,7 +219,7 @@ write_session() {
   session_tmp="$SESSION_FILE.tmp.$$"
   umask 077
   cat >"$session_tmp" <<EOF
-{"sessionId":"$SESSION_ID","repositoryPid":$REPOSITORY_PID,"repositoryStart":"$REPOSITORY_START","repositoryMarker":"$REPOSITORY_MARKER","repositoryPort":$REPOSITORY_PORT,"nodePid":$NODE_PID,"nodeStart":"$NODE_START","nodeMarker":"$NODE_MARKER","nodePort":$NODE_PORT,"managerPid":$MANAGER_PID,"managerStart":"$MANAGER_START","managerMarker":"$MANAGER_MARKER","managerPort":$MANAGER_PORT,"logsDirectory":"$LAB_DIR/logs"}
+{"sessionId":"$SESSION_ID","nodeKind":"$NODE_KIND","repositoryPid":$REPOSITORY_PID,"repositoryStart":"$REPOSITORY_START","repositoryMarker":"$REPOSITORY_MARKER","repositoryPort":$REPOSITORY_PORT,"nodePid":$NODE_PID,"nodeStart":"$NODE_START","nodeMarker":"$NODE_MARKER","nodePort":$NODE_PORT,"managerPid":$MANAGER_PID,"managerStart":"$MANAGER_START","managerMarker":"$MANAGER_MARKER","managerPort":$MANAGER_PORT,"logsDirectory":"$LAB_DIR/logs"}
 EOF
   mv "$session_tmp" "$SESSION_FILE"
 }
@@ -233,11 +237,13 @@ validate_ports() {
 
 require_runtime() {
   need go
-  need java
   need curl
   need ps
   need sed
-  java -version 2>&1 | grep 'version "27\.' >/dev/null || die "Java 27 is required"
+  if [ "$NODE_KIND" = java ]; then
+    need java
+    java -version 2>&1 | grep 'version "27\.' >/dev/null || die "Java 27 is required"
+  fi
 }
 
 build_components() {
@@ -248,14 +254,20 @@ build_components() {
   (cd "$REPOSITORY_ROOT/control-set-repository" && go build -o "$LAB_DIR/bin/publish-m1-fixture" ./cmd/publish-m1-fixture)
   (cd "$REPOSITORY_ROOT/lab-instance-manager" && go build -o "$LAB_DIR/bin/lab-instance-manager" ./cmd/lab-instance-manager)
   (cd "$REPOSITORY_ROOT/lab-operator" && go build -o "$LAB_DIR/bin/lab" ./cmd/lab)
-  echo "Packaging Java 27 Screening Node"
-  (cd "$REPOSITORY_ROOT/screening-nodes/java" && ./mvnw -q -DskipTests package)
+  if [ "$NODE_KIND" = java ]; then
+    echo "Packaging Java 27 Screening Node"
+    (cd "$REPOSITORY_ROOT/screening-nodes/java" && ./mvnw -q -DskipTests package)
+  else
+    echo "Building Go Screening Node"
+    (cd "$REPOSITORY_ROOT/screening-nodes/go" && go build -o "$LAB_DIR/bin/go-screening-node" ./cmd/go-screening-node)
+  fi
 }
 
 up() {
   acquire_lock
   if [ -e "$SESSION_FILE" ]; then
     load_session || die "session metadata is malformed or incomplete; inspect $SESSION_FILE and logs before manual recovery"
+    [ "$SESSION_NODE_KIND" = "$NODE_KIND" ] || die "session uses $SESSION_NODE_KIND node; run ./lab.sh down before selecting $NODE_KIND"
     if session_healthy; then
       echo "ScreeningLab session $SESSION_ID is already running; services were not rebuilt or restarted."
       status
@@ -267,7 +279,8 @@ up() {
   validate_ports
   SESSION_ID=$(date +%Y%m%d%H%M%S)-$$
   REPOSITORY_MARKER="$LAB_DIR/bin/control-set-repository"
-  NODE_MARKER="-Dscreeninglab.session=$SESSION_ID"
+  if [ "$NODE_KIND" = java ]; then NODE_MARKER="-Dscreeninglab.session=$SESSION_ID"; NODE_ID=java-reference-01
+  else NODE_MARKER="$LAB_DIR/bin/go-screening-node"; NODE_ID=go-reference-01; fi
   MANAGER_MARKER="$LAB_DIR/bin/lab-instance-manager"
   STARTUP_ACTIVE=1
   build_components
@@ -280,10 +293,15 @@ up() {
   wait_ready "http://127.0.0.1:$REPOSITORY_PORT/health" "$REPOSITORY_PID" "$REPOSITORY_MARKER" "$REPOSITORY_START" Repository || die "Repository startup failed"
   "$LAB_DIR/bin/publish-handcrafted" --root "$REPOSITORY_ROOT" --repository-url "http://127.0.0.1:$REPOSITORY_PORT"
 
-  echo "Starting Java reference Screening Node at 127.0.0.1:$NODE_PORT"
-  nohup java "$NODE_MARKER" -jar "$REPOSITORY_ROOT/screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar" node \
-    --node-id java-reference-01 --host 127.0.0.1 --port "$NODE_PORT" --repository-url "http://127.0.0.1:$REPOSITORY_PORT" \
-    >>"$LAB_DIR/logs/node.log" 2>&1 </dev/null &
+  echo "Starting $NODE_KIND reference Screening Node at 127.0.0.1:$NODE_PORT"
+  if [ "$NODE_KIND" = java ]; then
+    nohup java "$NODE_MARKER" -jar "$REPOSITORY_ROOT/screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar" node \
+      --node-id "$NODE_ID" --host 127.0.0.1 --port "$NODE_PORT" --repository-url "http://127.0.0.1:$REPOSITORY_PORT" \
+      >>"$LAB_DIR/logs/node.log" 2>&1 </dev/null &
+  else
+    nohup "$LAB_DIR/bin/go-screening-node" --node-id "$NODE_ID" --host 127.0.0.1 --port "$NODE_PORT" \
+      --repository-url "http://127.0.0.1:$REPOSITORY_PORT" >>"$LAB_DIR/logs/node.log" 2>&1 </dev/null &
+  fi
   NODE_PID=$!
   NODE_START=$(capture_start "$NODE_PID") || die "could not identify started Screening Node process"
   wait_ready "http://127.0.0.1:$NODE_PORT/v1/node" "$NODE_PID" "$NODE_MARKER" "$NODE_START" "Screening Node" || die "Screening Node startup failed"
@@ -291,7 +309,7 @@ up() {
   echo "Starting Lab Instance Manager at 127.0.0.1:$MANAGER_PORT"
   nohup "$LAB_DIR/bin/lab-instance-manager" --listen "127.0.0.1:$MANAGER_PORT" \
     --repository-url "http://127.0.0.1:$REPOSITORY_PORT" --node-url "http://127.0.0.1:$NODE_PORT" \
-    --node-id java-reference-01 --jobs "$REPOSITORY_ROOT/lab-instance-manager/jobs" \
+    --node-id "$NODE_ID" --jobs "$REPOSITORY_ROOT/lab-instance-manager/jobs" \
     --fixtures "$REPOSITORY_ROOT/docs/conformance" --corpus "$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline" \
     --benchmark-reports "$REPOSITORY_ROOT/benchmarks/results" --results "$RESULT_DIR" >>"$LAB_DIR/logs/manager.log" 2>&1 </dev/null &
   MANAGER_PID=$!
@@ -318,6 +336,7 @@ status() {
   fi
   load_session || die "session metadata is malformed or incomplete: $SESSION_FILE"
   echo "  Session       $SESSION_ID"
+  echo "  Node kind     $SESSION_NODE_KIND"
   printf '  %-23s %-8s %-22s %s\n' COMPONENT PID ADDRESS PROCESS/HEALTH
   status_row() {
     row_name=$1 row_pid=$2 row_start=$3 row_marker=$4 row_port=$5 row_url=$6
@@ -403,6 +422,7 @@ logs() {
 run_isolated() {
   selected_job=$1
   selected_repeat=${2:-1}
+  selected_version=${3:-1}
   need go; need java; need curl
   temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/screeninglab-m241.XXXXXX")
   mkdir -p "$RESULT_DIR"
@@ -467,7 +487,7 @@ run_isolated() {
   manager_address="http://127.0.0.1:$manager_port"
   wait_ready "$manager_address/health" "$isolated_manager_pid" lab-instance-manager "$isolated_manager_start" "Instance Manager" || die "Instance Manager startup failed"
   echo "Running handcrafted Job through isolated local services"
-  SCREENINGLAB_MANAGER_URL="$manager_address" "$temp_dir/lab" run "$selected_job" --version 1 --repeat "$selected_repeat"
+  SCREENINGLAB_MANAGER_URL="$manager_address" "$temp_dir/lab" run "$selected_job" --version "$selected_version" --repeat "$selected_repeat"
   echo "Run records retained under $RESULT_DIR/runs"
   isolated_cleanup
   trap - EXIT INT TERM
@@ -476,12 +496,14 @@ run_isolated() {
 run_job() {
   selected_job=$1
   selected_repeat=${2:-1}
+  selected_version=${3:-1}
   if [ -e "$SESSION_FILE" ]; then
     load_session || die "persistent session metadata is malformed; refusing isolated fallback"
     session_healthy || die "persistent session $SESSION_ID is unhealthy; inspect ./lab.sh status and logs, then run ./lab.sh down"
-    SCREENINGLAB_MANAGER_URL="$(manager_url)" "$LAB_DIR/bin/lab" run "$selected_job" --version 1 --repeat "$selected_repeat"
+    SCREENINGLAB_MANAGER_URL="$(manager_url)" "$LAB_DIR/bin/lab" run "$selected_job" --version "$selected_version" --repeat "$selected_repeat"
   else
-    run_isolated "$selected_job" "$selected_repeat"
+    case "$selected_job" in *-go) die "Go Job requires a Go session; run ./lab.sh up --node go" ;; esac
+    run_isolated "$selected_job" "$selected_repeat" "$selected_version"
   fi
 }
 
@@ -501,10 +523,17 @@ associate_kernel_report() {
 
 if [ "$#" -eq 0 ]; then usage; exit 2; fi
 case "$1" in
-  up) [ "$#" -eq 1 ] || die "usage: ./lab.sh up"; up ;;
+  up) if [ "$#" -eq 3 ] && [ "$2" = --node ]; then NODE_KIND=$3; elif [ "$#" -ne 1 ]; then die "usage: ./lab.sh up [--node java|go]"; fi
+      case "$NODE_KIND" in java|go) ;; *) die "node must be java or go" ;; esac; up ;;
   status) [ "$#" -eq 1 ] || die "usage: ./lab.sh status"; status ;;
   down) [ "$#" -eq 1 ] || die "usage: ./lab.sh down"; down ;;
-  run) [ "$#" -ge 2 ] && [ "$#" -le 4 ] || die "usage: ./lab.sh run <job-id> [--repeat 1..10]"; selected_repeat=1; if [ "$#" -eq 4 ]; then [ "$3" = --repeat ] || die "usage: ./lab.sh run <job-id> [--repeat 1..10]"; selected_repeat=$4; fi; run_job "$2" "$selected_repeat" ;;
+  run) [ "$#" -ge 2 ] || die "usage: ./lab.sh run <job-id> [--version V] [--repeat N]"; selected_job=$2; shift 2; selected_repeat=1; selected_version=1
+       while [ "$#" -gt 0 ]; do
+         [ "$#" -ge 2 ] || die "run option $1 needs a value"
+         case "$1" in --repeat) selected_repeat=$2 ;; --version) selected_version=$2 ;; *) die "unknown run option $1" ;; esac
+         shift 2
+       done
+       run_job "$selected_job" "$selected_repeat" "$selected_version" ;;
   compare) [ "$#" -eq 3 ] || die "usage: ./lab.sh compare <baseline-run-id> <comparison-run-id>"; compare_runs "$2" "$3" ;;
   associate-kernel-report) [ "$#" -eq 4 ] || die "usage: ./lab.sh associate-kernel-report <run-id> <report-path> <sha256>"; associate_kernel_report "$2" "$3" "$4" ;;
   logs) [ "$#" -le 3 ] || die "usage: ./lab.sh logs [repository|node|manager] [--follow]"; logs "${2:-all}" "${3:-}" ;;

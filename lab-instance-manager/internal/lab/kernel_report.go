@@ -162,7 +162,7 @@ func (m *Manager) validateNativeReport(run Run, bundle *os.Root, reportName stri
 		if r.Suite.Profile != s.Execution.Model {
 			return evidence, nil, errors.New("report measurement profile differs from suite execution model")
 		}
-		if err := w.validate(s, suite.ID == "reference-v1", readSamples); err != nil {
+		if err := w.validate(s, suite.ID == "reference-v1" || suite.ID == "m2-compatible-v1", readSamples); err != nil {
 			return evidence, nil, fmt.Errorf("workload %s: %w", s.ID, err)
 		}
 		if s.ID == ref.WorkloadID {
