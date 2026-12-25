@@ -12,7 +12,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     net::SocketAddr,
     process::Command,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -24,6 +27,7 @@ pub const MAX_TOTAL_ARTIFACT_BYTES: usize = 33_554_432;
 pub const MAX_SUBJECTS: usize = 256;
 const MAX_HTTP_OPERATIONS: usize = 4;
 const HTTP_REQUEST_DEADLINE: Duration = Duration::from_secs(10);
+const SHUTDOWN_GRACE: Duration = Duration::from_millis(2500);
 
 #[derive(Clone)]
 pub struct Node {
@@ -35,6 +39,7 @@ struct NodeInner {
     client: reqwest::Client,
     lifecycle: Mutex<Lifecycle>,
     work: Arc<Semaphore>,
+    shutting_down: AtomicBool,
 }
 #[derive(Default)]
 struct Lifecycle {
@@ -91,6 +96,7 @@ impl Node {
                 client,
                 lifecycle: Mutex::new(Lifecycle::default()),
                 work: Arc::new(Semaphore::new(MAX_HTTP_OPERATIONS)),
+                shutting_down: AtomicBool::new(false),
             }),
         })
     }
@@ -171,13 +177,27 @@ struct ScreenResponse {
 }
 
 async fn admit(node: &Node) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
-    node.inner.work.clone().try_acquire_owned().map_err(|_| {
+    if node.inner.shutting_down.load(Ordering::Acquire) {
+        return Err(node_unavailable());
+    }
+    let permit = node.inner.work.clone().try_acquire_owned().map_err(|_| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "node_unavailable",
             "local node is busy",
         )
-    })
+    })?;
+    if node.inner.shutting_down.load(Ordering::Acquire) {
+        return Err(node_unavailable());
+    }
+    Ok(permit)
+}
+fn node_unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "node_unavailable",
+        "local node is shutting down",
+    )
 }
 async fn body_json<T: for<'de> Deserialize<'de>>(
     headers: &HeaderMap,
@@ -385,46 +405,12 @@ async fn retrieve(node: &NodeInner, reference: &Reference) -> Result<PreparedSna
                 "repository retrieval failed",
             ));
         }
-        if response
-            .content_length()
-            .is_some_and(|n| n > MAX_ARTIFACT_BYTES as u64)
-        {
-            return Err(ApiError::new(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "request_too_large",
-                "artifact exceeds byte limit",
-            ));
-        }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|_| {
-                ApiError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "repository_unavailable",
-                    "repository response failed",
-                )
-            })?
-            .to_vec();
-        if bytes.len() > MAX_ARTIFACT_BYTES {
-            return Err(ApiError::new(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "request_too_large",
-                "artifact exceeds byte limit",
-            ));
-        }
+        let bytes = read_artifact_response(response, total).await?;
         total = total.checked_add(bytes.len()).ok_or(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "request_too_large",
             "aggregate artifact size overflow",
         ))?;
-        if total > MAX_TOTAL_ARTIFACT_BYTES {
-            return Err(ApiError::new(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "request_too_large",
-                "aggregate artifact byte limit exceeded",
-            ));
-        }
         files.insert(file, bytes);
     }
     control_set::prepare(
@@ -440,6 +426,76 @@ async fn retrieve(node: &NodeInner, reference: &Reference) -> Result<PreparedSna
             "Control Set failed independent validation",
         )
     })
+}
+
+async fn read_artifact_response(
+    response: reqwest::Response,
+    aggregate_before: usize,
+) -> Result<Vec<u8>, ApiError> {
+    read_artifact_response_with_limits(
+        response,
+        aggregate_before,
+        MAX_ARTIFACT_BYTES,
+        MAX_TOTAL_ARTIFACT_BYTES,
+    )
+    .await
+}
+async fn read_artifact_response_with_limits(
+    mut response: reqwest::Response,
+    aggregate_before: usize,
+    per_artifact_limit: usize,
+    aggregate_limit: usize,
+) -> Result<Vec<u8>, ApiError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > per_artifact_limit as u64)
+    {
+        return Err(artifact_too_large());
+    }
+    let remaining_aggregate = aggregate_limit.saturating_sub(aggregate_before);
+    if response
+        .content_length()
+        .is_some_and(|length| length > remaining_aggregate as u64)
+    {
+        return Err(aggregate_too_large());
+    }
+    let mut bytes = Vec::with_capacity(
+        response
+            .content_length()
+            .unwrap_or(0)
+            .min(per_artifact_limit as u64)
+            .min(remaining_aggregate as u64) as usize,
+    );
+    while let Some(chunk) = response.chunk().await.map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "repository_unavailable",
+            "repository response failed",
+        )
+    })? {
+        if bytes.len().saturating_add(chunk.len()) > per_artifact_limit {
+            return Err(artifact_too_large());
+        }
+        if bytes.len().saturating_add(chunk.len()) > remaining_aggregate {
+            return Err(aggregate_too_large());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+fn artifact_too_large() -> ApiError {
+    ApiError::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "request_too_large",
+        "artifact exceeds byte limit",
+    )
+}
+fn aggregate_too_large() -> ApiError {
+    ApiError::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "request_too_large",
+        "aggregate artifact byte limit exceeded",
+    )
 }
 
 async fn release_set(
@@ -628,6 +684,28 @@ fn valid_timestamp(s: &str) -> bool {
     let Some((date, time)) = s.strip_suffix('Z').and_then(|x| x.split_once('T')) else {
         return false;
     };
+    if date.len() != 10
+        || time.len() < 8
+        || !date.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+        || date.as_bytes()[4] != b'-'
+        || !date.as_bytes()[5..7].iter().all(u8::is_ascii_digit)
+        || date.as_bytes()[7] != b'-'
+        || !date.as_bytes()[8..10].iter().all(u8::is_ascii_digit)
+        || !time.as_bytes()[..2].iter().all(u8::is_ascii_digit)
+        || time.as_bytes()[2] != b':'
+        || !time.as_bytes()[3..5].iter().all(u8::is_ascii_digit)
+        || time.as_bytes()[5] != b':'
+        || !time.as_bytes()[6..8].iter().all(u8::is_ascii_digit)
+    {
+        return false;
+    }
+    if time.len() > 8
+        && (time.as_bytes()[8] != b'.'
+            || !(10..=18).contains(&time.len())
+            || !time.as_bytes()[9..].iter().all(u8::is_ascii_digit))
+    {
+        return false;
+    }
     let d: Vec<_> = date.split('-').collect();
     let t: Vec<_> = time.split(':').collect();
     if d.len() != 3 || t.len() != 3 {
@@ -744,24 +822,42 @@ pub async fn serve(node: Node, address: SocketAddr) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     let (shutdown, shutdown_signal) = tokio::sync::oneshot::channel();
+    let serving_node = node.clone();
     let server = async move {
-        axum::serve(listener, node.router())
+        axum::serve(listener, serving_node.router())
             .with_graceful_shutdown(async move {
                 let _ = shutdown_signal.await;
             })
             .await
     };
     tokio::pin!(server);
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|e| format!("install SIGTERM handler: {e}"))?;
     tokio::select! {
         result = &mut server => result.map_err(|e| e.to_string()),
-        _ = tokio::signal::ctrl_c() => {
+        _ = wait_for_ctrl_c() => {
+            node.inner.shutting_down.store(true, Ordering::Release);
             let _ = shutdown.send(());
-            match tokio::time::timeout(Duration::from_secs(5), &mut server).await {
+            match tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await {
+                Ok(result) => result.map_err(|e| e.to_string()),
+                Err(_) => Ok(()),
+            }
+        }
+        #[cfg(unix)]
+        _ = terminate.recv() => {
+            node.inner.shutting_down.store(true, Ordering::Release);
+            let _ = shutdown.send(());
+            match tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await {
                 Ok(result) => result.map_err(|e| e.to_string()),
                 Err(_) => Ok(()),
             }
         }
     }
+}
+
+async fn wait_for_ctrl_c() {
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[cfg(test)]
@@ -774,6 +870,41 @@ mod telemetry_tests {
         assert_eq!(parse_ps_cpu_time("01:02:03.4"), Some(3_723_400_000_000));
         assert_eq!(parse_ps_cpu_time("2-01:00:00"), Some(176_400_000_000_000));
         assert_eq!(parse_ps_cpu_time("bad"), None);
+    }
+}
+
+#[cfg(test)]
+mod timestamp_tests {
+    use super::valid_timestamp;
+
+    #[test]
+    fn accepts_contract_utc_instants_with_zero_to_nine_fraction_digits() {
+        for value in [
+            "2026-12-25T01:02:03Z",
+            "2026-12-25T01:02:03.1Z",
+            "2026-12-25T01:02:03.123456789Z",
+        ] {
+            assert!(valid_timestamp(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn rejects_noncanonical_or_invalid_utc_instants() {
+        for value in [
+            "2026-2-25T01:02:03Z",
+            "2026-12-5T01:02:03Z",
+            "2026-12-25T1:02:03Z",
+            "2026-12-25T01:2:03Z",
+            "2026-12-25T01:02:3Z",
+            "2026-02-29T01:02:03Z",
+            "2026-13-25T01:02:03Z",
+            "2026-12-25T24:02:03Z",
+            "2026-12-25T01:02:03+00:00",
+            "2026-12-25T01:02:03.1234567890Z",
+            "2026-12-25T01:02:03.Z",
+        ] {
+            assert!(!valid_timestamp(value), "{value}");
+        }
     }
 }
 
@@ -858,5 +989,114 @@ mod lifecycle_tests {
         assert_eq!(error.code, "node_unavailable");
         drop(permits);
         assert!(admit(&node).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn shutdown_rejects_new_operations_and_keeps_admitted_permit_until_work_finishes() {
+        let node = Node::new("rust-test".into(), "http://127.0.0.1:1".into()).unwrap();
+        let admitted = admit(&node).await.unwrap();
+        node.inner.shutting_down.store(true, Ordering::Release);
+        assert_eq!(admit(&node).await.unwrap_err().code, "node_unavailable");
+        assert_eq!(node.inner.work.available_permits(), MAX_HTTP_OPERATIONS - 1);
+        drop(admitted);
+        assert_eq!(node.inner.work.available_permits(), MAX_HTTP_OPERATIONS);
+    }
+
+    #[test]
+    fn failed_preparation_does_not_replace_an_existing_snapshot() {
+        let node = Node::new("rust-test".into(), "http://127.0.0.1:1".into()).unwrap();
+        let snapshot = Arc::new(prepared());
+        let reference = snapshot.reference.clone();
+        node.inner.lifecycle.lock().unwrap().ready = Some(snapshot.clone());
+        {
+            let mut lifecycle = node.inner.lifecycle.lock().unwrap();
+            lifecycle.preparing = true;
+        }
+        let error = ApiError::new(
+            StatusCode::CONFLICT,
+            "control_set_incompatible",
+            "test failure",
+        );
+        assert!(
+            PreparationGuard {
+                inner: node.inner.clone(),
+                finished: false
+            }
+            .finish(Err(error))
+            .is_err()
+        );
+        let lifecycle = node.inner.lifecycle.lock().unwrap();
+        assert!(!lifecycle.preparing);
+        assert_eq!(lifecycle.ready.as_ref().unwrap().reference, reference);
+    }
+}
+
+#[cfg(test)]
+mod artifact_stream_tests {
+    use super::*;
+    use std::{io::Write, net::TcpListener, thread};
+
+    fn chunked_response(payload: &[u8], terminate: bool) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let payload = payload.to_vec();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            write!(stream, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:X}\r\n", payload.len()).unwrap();
+            stream.write_all(&payload).unwrap();
+            stream.write_all(b"\r\n").unwrap();
+            if terminate {
+                stream.write_all(b"0\r\n\r\n").unwrap();
+            }
+        });
+        format!("http://{address}/artifact")
+    }
+
+    async fn get(url: String) -> reqwest::Response {
+        reqwest::Client::new().get(url).send().await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn chunked_artifact_stops_at_per_artifact_limit_and_accepts_exact_boundary() {
+        let exact = get(chunked_response(b"1234", true)).await;
+        assert_eq!(
+            read_artifact_response_with_limits(exact, 0, 4, 8)
+                .await
+                .unwrap(),
+            b"1234"
+        );
+        let oversized = get(chunked_response(b"12345", true)).await;
+        let error = read_artifact_response_with_limits(oversized, 0, 4, 8)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "request_too_large");
+        assert_eq!(error.message, "artifact exceeds byte limit");
+    }
+
+    #[tokio::test]
+    async fn chunked_artifact_enforces_remaining_aggregate_limit() {
+        let boundary = get(chunked_response(b"1234", true)).await;
+        assert_eq!(
+            read_artifact_response_with_limits(boundary, 4, 8, 8)
+                .await
+                .unwrap(),
+            b"1234"
+        );
+        let response = get(chunked_response(b"12345", true)).await;
+        let error = read_artifact_response_with_limits(response, 4, 8, 8)
+            .await
+            .unwrap_err();
+        assert_eq!(error.message, "aggregate artifact byte limit exceeded");
+    }
+
+    #[tokio::test]
+    async fn interrupted_chunked_artifact_keeps_repository_error_classification() {
+        let response = get(chunked_response(b"1234", false)).await;
+        let error = read_artifact_response_with_limits(response, 0, 8, 8)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "repository_unavailable");
     }
 }

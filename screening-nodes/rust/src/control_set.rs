@@ -6,10 +6,21 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub const ENGINE_NAME: &str = "rust-reference-screening-engine";
 pub const ENGINE_VERSION: &str = "1";
 pub const MAX_RESULT_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_PREPARED_NAMES: usize = 2_000_000;
 const FINGERPRINT_ALGORITHM: &str = "screeninglab-compiled-snapshot-semantics-v1";
 const DATASET_SCHEMA: &str = "screeninglab-fixture-datasets-v1";
 const POLICY_SCHEMA: &str = "screeninglab-fixture-policies-v1";
 const MANIFEST_SCHEMA: &str = "screeninglab-control-set-manifest-v1";
+
+fn add_prepared_name_count(current: usize, additional: usize) -> Result<usize, &'static str> {
+    let total = current
+        .checked_add(additional)
+        .ok_or("prepared-name count overflow")?;
+    if total > MAX_PREPARED_NAMES {
+        return Err("prepared-name count exceeds limit");
+    }
+    Ok(total)
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -363,8 +374,10 @@ pub fn prepare(
         return Err("manifest hash mismatch".into());
     }
     let manifest: Manifest =
-        serde_json::from_slice(manifest_bytes).map_err(|e| format!("invalid manifest: {e}"))?;
+        crate::wire::decode(manifest_bytes).map_err(|e| format!("invalid manifest: {e}"))?;
     if manifest.schema_version != MANIFEST_SCHEMA
+        || java_blank(&manifest.identity.id)
+        || java_blank(&manifest.identity.version)
         || manifest.identity
             != (Identity {
                 id: reference.id.clone(),
@@ -372,6 +385,8 @@ pub fn prepare(
             })
         || manifest.semantic_fingerprint_algorithm != FINGERPRINT_ALGORITHM
         || manifest.semantic_fingerprint != reference.semantic_fingerprint
+        || java_blank(&manifest.publication_provenance.kind)
+        || java_blank(&manifest.publication_provenance.source_reference)
     {
         return Err("manifest reference mismatch".into());
     }
@@ -394,9 +409,9 @@ pub fn prepare(
         return Err("artifact payload hash or schema mismatch".into());
     }
     let datasets: DatasetsPayload =
-        serde_json::from_slice(dataset_bytes).map_err(|e| format!("invalid datasets: {e}"))?;
+        crate::wire::decode(dataset_bytes).map_err(|e| format!("invalid datasets: {e}"))?;
     let policies: PoliciesPayload =
-        serde_json::from_slice(policy_bytes).map_err(|e| format!("invalid policies: {e}"))?;
+        crate::wire::decode(policy_bytes).map_err(|e| format!("invalid policies: {e}"))?;
     if datasets.schema_version != DATASET_SCHEMA
         || policies.schema_version != POLICY_SCHEMA
         || policies.policies.is_empty()
@@ -462,6 +477,8 @@ pub fn prepare(
     let mut policy_map = HashMap::new();
     let mut policy_digests = Vec::new();
     let mut prepared_keys = HashSet::new();
+    let mut prepared_name_count = 0usize;
+    let mut actual_capabilities = std::collections::BTreeSet::new();
     for p in &policies.policies {
         if java_blank(&p.identity.id)
             || java_blank(&p.identity.version)
@@ -474,9 +491,15 @@ pub fn prepare(
         }
         let app: HashSet<_> = p.applicable_roles.iter().collect();
         if app.len() != p.applicable_roles.len()
+            || p.applicable_roles.iter().any(|r| java_blank(r))
+            || p.required_roles.iter().collect::<HashSet<_>>().len() != p.required_roles.len()
+            || p.required_roles.iter().any(|r| java_blank(r))
             || p.required_roles.iter().any(|r| !app.contains(r))
         {
             return Err("invalid policy roles".into());
+        }
+        if p.strategies.iter().collect::<HashSet<_>>().len() != p.strategies.len() {
+            return Err("duplicate strategy identifier".into());
         }
         if p.strategies
             .iter()
@@ -496,6 +519,18 @@ pub fn prepare(
             let d = *by_id
                 .get(&(id.id.clone(), id.version.clone()))
                 .ok_or("unknown dataset reference")?;
+            let prepared_key = (
+                id.id.clone(),
+                id.version.clone(),
+                p.normalization.id.clone(),
+            );
+            if prepared_keys.insert(prepared_key) {
+                for record in &d.records {
+                    prepared_name_count =
+                        add_prepared_name_count(prepared_name_count, record.names.len())
+                            .map_err(str::to_owned)?;
+                }
+            }
             let mut group = Vec::new();
             for r in &d.records {
                 let key = (
@@ -526,10 +561,15 @@ pub fn prepare(
                 })
             }
             groups.push(group);
-            prepared_keys.insert((
-                id.id.clone(),
-                id.version.clone(),
+            actual_capabilities.insert((
+                "matching-strategy".to_owned(),
+                "EXACT_NAME".to_owned(),
+                "1".to_owned(),
+            ));
+            actual_capabilities.insert((
+                "normalization".to_owned(),
                 p.normalization.id.clone(),
+                p.normalization.version.clone(),
             ));
         }
         policy_digests.push((p.identity.clone(), policy_digest(p)));
@@ -540,6 +580,31 @@ pub fn prepare(
                 records: groups,
             },
         );
+    }
+    let mut declared_capabilities = std::collections::BTreeSet::new();
+    for capability in &manifest.required_semantic_capabilities {
+        let value = (
+            capability.kind.clone(),
+            capability.id.clone(),
+            capability.version.clone(),
+        );
+        if java_blank(&value.0) || java_blank(&value.1) || java_blank(&value.2) {
+            return Err("blank semantic capability".into());
+        }
+        if !matches!(value.0.as_str(), "matching-strategy" | "normalization")
+            || (value.0 == "matching-strategy" && value.1 != "EXACT_NAME")
+            || (value.0 == "normalization"
+                && !matches!(value.1.as_str(), "IDENTITY" | "NFC_LOWER_ROOT"))
+            || value.2 != "1"
+        {
+            return Err("unsupported semantic capability".into());
+        }
+        if !declared_capabilities.insert(value) {
+            return Err("duplicate semantic capability".into());
+        }
+    }
+    if declared_capabilities != actual_capabilities {
+        return Err("declared semantic capabilities do not match policy requirements".into());
     }
     let mut dataset_digests = Vec::new();
     for (id, version, mode) in &prepared_keys {
@@ -949,6 +1014,39 @@ pub fn prepare_fixture(
 mod tests {
     use super::*;
 
+    fn bundle_values() -> (serde_json::Value, serde_json::Value, serde_json::Value) {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contracts/control-set/examples/handcrafted-v1");
+        let manifest =
+            serde_json::from_slice(&std::fs::read(root.join("manifest.json")).unwrap()).unwrap();
+        let datasets =
+            serde_json::from_slice(&std::fs::read(root.join("datasets.json")).unwrap()).unwrap();
+        let policies =
+            serde_json::from_slice(&std::fs::read(root.join("policies.json")).unwrap()).unwrap();
+        (manifest, datasets, policies)
+    }
+
+    fn attempt_bundle(
+        mut manifest: serde_json::Value,
+        datasets: Vec<u8>,
+        policies: Vec<u8>,
+    ) -> Result<PreparedSnapshot, String> {
+        manifest["payloads"]["datasets.json"]["sha256"] = sha(&datasets).into();
+        manifest["payloads"]["policies.json"]["sha256"] = sha(&policies).into();
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        let reference = Reference {
+            id: manifest["identity"]["id"].as_str().unwrap().into(),
+            version: manifest["identity"]["version"].as_str().unwrap().into(),
+            semantic_fingerprint: manifest["semanticFingerprint"].as_str().unwrap().into(),
+            manifest_sha256: sha(&manifest_bytes),
+        };
+        prepare(reference, &manifest_bytes, &datasets, &policies)
+    }
+
+    fn json_bytes(value: &serde_json::Value) -> Vec<u8> {
+        serde_json::to_vec(value).unwrap()
+    }
+
     #[test]
     fn handcrafted_artifacts_reproduce_m1_fingerprint() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -970,5 +1068,71 @@ mod tests {
         );
         assert!(java_blank("\u{2003}\u{3000}"));
         assert!(!java_blank("\u{00a0}"));
+    }
+
+    #[test]
+    fn validates_declared_capabilities_against_policy_requirements() {
+        let (mut manifest, datasets, policies) = bundle_values();
+        manifest["requiredSemanticCapabilities"][0]["id"] = "UNSUPPORTED".into();
+        assert!(attempt_bundle(manifest, json_bytes(&datasets), json_bytes(&policies)).is_err());
+
+        let (mut manifest, datasets, policies) = bundle_values();
+        let capability = manifest["requiredSemanticCapabilities"][0].clone();
+        manifest["requiredSemanticCapabilities"]
+            .as_array_mut()
+            .unwrap()
+            .push(capability);
+        assert!(attempt_bundle(manifest, json_bytes(&datasets), json_bytes(&policies)).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_required_roles_and_strategies_with_matching_payload_hashes() {
+        let (manifest, datasets, mut policies) = bundle_values();
+        let role = policies["policies"][0]["requiredRoles"][0].clone();
+        policies["policies"][0]["requiredRoles"]
+            .as_array_mut()
+            .unwrap()
+            .push(role);
+        assert!(
+            attempt_bundle(
+                manifest.clone(),
+                json_bytes(&datasets),
+                json_bytes(&policies)
+            )
+            .is_err()
+        );
+
+        let (manifest, datasets, mut policies) = bundle_values();
+        let strategy = policies["policies"][0]["strategies"][0].clone();
+        policies["policies"][0]["strategies"]
+            .as_array_mut()
+            .unwrap()
+            .push(strategy);
+        assert!(attempt_bundle(manifest, json_bytes(&datasets), json_bytes(&policies)).is_err());
+    }
+
+    #[test]
+    fn strict_artifact_decode_rejects_duplicate_members_even_with_matching_hashes() {
+        let (manifest, datasets, policies) = bundle_values();
+        let policies_json = String::from_utf8(json_bytes(&policies)).unwrap();
+        let duplicate = policies_json.replacen(
+            "\"schemaVersion\":",
+            "\"schemaVersion\":\"screeninglab-fixture-policies-v1\",\"schemaVersion\":",
+            1,
+        );
+        assert!(attempt_bundle(manifest, json_bytes(&datasets), duplicate.into_bytes()).is_err());
+    }
+
+    #[test]
+    fn prepared_name_limit_accepts_boundary_and_rejects_overflow_and_excess() {
+        assert_eq!(add_prepared_name_count(1_999_999, 1), Ok(2_000_000));
+        assert_eq!(
+            add_prepared_name_count(2_000_000, 1),
+            Err("prepared-name count exceeds limit")
+        );
+        assert_eq!(
+            add_prepared_name_count(usize::MAX, 1),
+            Err("prepared-name count overflow")
+        );
     }
 }

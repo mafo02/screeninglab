@@ -260,22 +260,54 @@ pub fn entry() -> Result<(), (i32, String)> {
     fs::create_dir(&stage).map_err(|e| (3, e.to_string()))?;
     fs::create_dir(stage.join("samples")).map_err(|e| (3, e.to_string()))?;
     let exe = std::env::current_exe().map_err(|e| (3, e.to_string()))?;
-    let (conf, conf_elapsed) = run_child(
+    let conformance_result = run_child(
         &exe,
         &[
             "--conformance",
             fixture_path.to_str().unwrap(),
             handcrafted.to_str().unwrap(),
         ],
-    )
-    .map_err(|e| (5, e))?;
-    let checked: Value = serde_json::from_slice(&conf).map_err(|e| (5, e.to_string()))?;
-    if checked["casesChecked"] != 1010 {
-        return Err((5, "independent conformance count differs from 1010".into()));
+    );
+    let (conf_elapsed, conformance_error) = match conformance_result {
+        Ok((conf, elapsed)) => match serde_json::from_slice::<Value>(&conf) {
+            Ok(checked) if checked["casesChecked"] == 1010 => (Some(elapsed), None),
+            Ok(_) => (
+                None,
+                Some("independent conformance count differs from 1010".to_owned()),
+            ),
+            Err(error) => (None, Some(format!("invalid conformance response: {error}"))),
+        },
+        Err(error) => (None, Some(error)),
+    };
+    if let Some(error) = conformance_error {
+        let report = make_report(ReportInput {
+            root: &root,
+            suite: &suite,
+            suite_raw: &bytes,
+            workload: &w,
+            fixture: &fixture_path,
+            repetitions: Vec::new(),
+            id,
+            conformance_elapsed: conf_elapsed,
+            state: "failed",
+            conformance_state: "failed",
+            extra_diagnostics: vec![diagnostic("error", "CONFORMANCE_FAILED", &error)],
+        });
+        publish_bundle(&stage, &final_path, &report).map_err(|publish_error| {
+            (
+                4,
+                format!("{error}; diagnostic report publication failed: {publish_error}"),
+            )
+        })?;
+        println!(
+            "diagnostic report: {}",
+            final_path.join("report.json").display()
+        );
+        return Err((5, error));
     }
     let mut reps = Vec::new();
     for index in 1..=3 {
-        let (data, startup) = run_child(
+        let worker_result = run_child(
             &exe,
             &[
                 "--worker",
@@ -284,9 +316,71 @@ pub fn entry() -> Result<(), (i32, String)> {
                 stage.to_str().unwrap(),
                 &index.to_string(),
             ],
-        )
-        .map_err(|e| (4, e))?;
-        let mut result: Value = serde_json::from_slice(&data).map_err(|e| (4, e.to_string()))?;
+        );
+        let (data, startup) = match worker_result {
+            Ok(result) => result,
+            Err(error) => {
+                let report = make_report(ReportInput {
+                    root: &root,
+                    suite: &suite,
+                    suite_raw: &bytes,
+                    workload: &w,
+                    fixture: &fixture_path,
+                    repetitions: reps,
+                    id,
+                    conformance_elapsed: conf_elapsed,
+                    state: "failed",
+                    conformance_state: "passed",
+                    extra_diagnostics: vec![{
+                        let mut item = diagnostic(
+                            "error",
+                            "WORKER_FAILED",
+                            &format!("repetition {index} failed: {error}"),
+                        );
+                        item["repetition_id"] = json!(format!("rust-{index:02}"));
+                        item
+                    }],
+                });
+                publish_bundle(&stage, &final_path, &report).map_err(|publish_error| {
+                    (
+                        4,
+                        format!("{error}; diagnostic report publication failed: {publish_error}"),
+                    )
+                })?;
+                println!(
+                    "diagnostic report: {}",
+                    final_path.join("report.json").display()
+                );
+                return Err((4, error));
+            }
+        };
+        let mut result: Value = match serde_json::from_slice(&data) {
+            Ok(result) => result,
+            Err(error) => {
+                let message = format!("invalid repetition {index} response: {error}");
+                let report = make_report(ReportInput {
+                    root: &root,
+                    suite: &suite,
+                    suite_raw: &bytes,
+                    workload: &w,
+                    fixture: &fixture_path,
+                    repetitions: reps,
+                    id,
+                    conformance_elapsed: conf_elapsed,
+                    state: "failed",
+                    conformance_state: "passed",
+                    extra_diagnostics: vec![diagnostic("error", "WORKER_FAILED", &message)],
+                });
+                publish_bundle(&stage, &final_path, &report).map_err(|publish_error| {
+                    (4, format!("{message}; publication failed: {publish_error}"))
+                })?;
+                println!(
+                    "diagnostic report: {}",
+                    final_path.join("report.json").display()
+                );
+                return Err((4, message));
+            }
+        };
         result["phase_durations_ns"]["process_startup"] = json!(startup);
         reps.push(result);
     }
@@ -299,20 +393,11 @@ pub fn entry() -> Result<(), (i32, String)> {
         repetitions: reps,
         id,
         conformance_elapsed: conf_elapsed,
+        state: "complete",
+        conformance_state: "passed",
+        extra_diagnostics: Vec::new(),
     });
-    let encoded = serde_json::to_vec_pretty(&report).map_err(|e| (4, e.to_string()))?;
-    fs::write(
-        stage.join("report.json"),
-        [encoded.as_slice(), b"\n"].concat(),
-    )
-    .map_err(|e| (4, e.to_string()))?;
-    if final_path.exists() {
-        return Err((
-            4,
-            format!("report destination exists: {}", final_path.display()),
-        ));
-    }
-    fs::rename(&stage, &final_path).map_err(|e| (4, e.to_string()))?;
+    publish_bundle(&stage, &final_path, &report).map_err(|e| (4, e))?;
     println!("report: {}", final_path.join("report.json").display());
     Ok(())
 }
@@ -450,7 +535,10 @@ struct ReportInput<'a> {
     fixture: &'a Path,
     repetitions: Vec<Value>,
     id: String,
-    conformance_elapsed: u128,
+    conformance_elapsed: Option<u128>,
+    state: &'a str,
+    conformance_state: &'a str,
+    extra_diagnostics: Vec<Value>,
 }
 fn make_report(input: ReportInput<'_>) -> Value {
     let ReportInput {
@@ -462,6 +550,9 @@ fn make_report(input: ReportInput<'_>) -> Value {
         repetitions: reps,
         id,
         conformance_elapsed: conf_elapsed,
+        state,
+        conformance_state,
+        mut extra_diagnostics,
     } = input;
     let d = &w["definition"]["dataset"];
     let r = &w["definition"]["request"];
@@ -484,7 +575,12 @@ fn make_report(input: ReportInput<'_>) -> Value {
     ] {
         metrics[key] = Value::Null
     }
-    let workload = json!({"workload_id":"REF-06","state":"complete","fixture_hashes":hashes,"snapshot_semantic_fingerprint":w["fixture"]["snapshot"]["semantic_fingerprint"],"policy":r["policy"],"source_record_count":d["source_record_count"],"name_occurrence_count":d["source_record_count"].as_u64().unwrap_or(0)*d["name_occurrences_per_record"].as_u64().unwrap_or(0),"request_count":r["request_count"],"subjects_per_request":r["subjects_per_request"],"case_range":w["case_range"],"worker_count":execution["worker_count"],"ordering":execution["ordering"],"warmup_full_passes":execution["warmup_full_passes"],"measured_full_passes":execution["measured_full_passes"],"configured_repetitions":execution["independent_repetitions"],"conformance":{"status":"passed","expected_origin_counts":{"handcrafted":test_count,"reference-generated":0},"cases_checked":test_count,"mismatch_count":0,"mismatch_examples":[]},"synthetic_identity_metrics":metrics,"repetitions":reps});
+    let checked = if conformance_state == "passed" {
+        test_count
+    } else {
+        0
+    };
+    let workload = json!({"workload_id":"REF-06","state":state,"fixture_hashes":hashes,"snapshot_semantic_fingerprint":w["fixture"]["snapshot"]["semantic_fingerprint"],"policy":r["policy"],"source_record_count":d["source_record_count"],"name_occurrence_count":d["source_record_count"].as_u64().unwrap_or(0)*d["name_occurrences_per_record"].as_u64().unwrap_or(0),"request_count":r["request_count"],"subjects_per_request":r["subjects_per_request"],"case_range":w["case_range"],"worker_count":execution["worker_count"],"ordering":execution["ordering"],"warmup_full_passes":execution["warmup_full_passes"],"measured_full_passes":execution["measured_full_passes"],"configured_repetitions":execution["independent_repetitions"],"conformance":{"status":conformance_state,"expected_origin_counts":{"handcrafted":if conformance_state == "passed" {test_count} else {0},"reference-generated":0},"cases_checked":checked,"mismatch_count":0,"mismatch_examples":[]},"synthetic_identity_metrics":metrics,"repetitions":reps});
     let commit = Command::new("git")
         .args(["-C", root.to_str().unwrap_or("."), "rev-parse", "HEAD"])
         .output()
@@ -511,7 +607,34 @@ fn make_report(input: ReportInput<'_>) -> Value {
         "rust.effective_limits": {"value":format!("max_request_bytes={} max_subjects={} max_artifact_bytes={} max_aggregate_artifact_bytes={} max_result_bytes={} prepared_snapshots=1 active_http_operations=4",crate::node::MAX_REQUEST_BYTES,crate::node::MAX_SUBJECTS,crate::node::MAX_ARTIFACT_BYTES,crate::node::MAX_TOTAL_ARTIFACT_BYTES,control_set::MAX_RESULT_BYTES),"unit":"configuration","scope":"component","method":"compiled Rust component limits","description":"Explicit transport, snapshot and outcome bounds"}
     });
     let _ = fixture;
-    json!({"schema_version":"screeninglab-benchmark-report-v1","protocol_version":"screeninglab-benchmark-protocol-v1","report_kind":"measured","run_id":id,"generated_at_utc":generated,"state":"complete","implementation":{"language":"rust","engine_id":control_set::ENGINE_NAME,"engine_version":control_set::ENGINE_VERSION,"algorithm_class":"exhaustive","algorithm":{"id":"exhaustive-reference","version":"1","strategy_id":"EXACT_NAME","strategy_version":"1"},"commit":commit,"dirty":dirty,"toolchain_versions":{"rustc":"1.100.1","cargo":"1.100.1","edition":"2024","dependency_lock":"Cargo.lock"},"target_architecture":arch,"optimization_flags":["release"],"build_elapsed_ns":null,"build_measurement_method":"release build performed by bench.sh before runner startup; build timing unavailable"},"environment":{"os_name":os,"os_version":option_env!("SCREENINGLAB_OS_VERSION").unwrap_or("unavailable"),"architecture":arch,"cpu_model":null,"logical_cores":std::thread::available_parallelism().map(|x|x.get()).unwrap_or(1),"physical_cores":null,"ram_bytes":null,"power_mode":null,"affinity_or_limits":null,"timer":{"name":"std::time::Instant","resolution_ns":resolution,"empty_loop_overhead_ns":overhead,"calibration_method":"minimum positive consecutive Instant delta and minimum empty interval over 10000 samples"},"resource_measurement":{"method":"not collected: safe portable Rust process resource API is unavailable","scope":"whole_process"}},"suite":{"suite_id":suite["suite_id"],"suite_version":suite["suite_version"],"suite_sha256":sha(suite_raw),"protocol_profile":"closed-loop-sequential-v1","protocol_version":suite["protocol_version"],"schema_version":suite["schema_version"],"fixture_schema_version":suite["fixture_schema_version"]},"workloads":[workload],"runtime_metrics":runtime,"diagnostics":[{"severity":"warning","code":"POWER_AND_AFFINITY_UNAVAILABLE","message":"power mode and process affinity/resource limits were not reported by this host adapter"},{"severity":"info","code":"REPORT_WRITING_PHASE_UNATTRIBUTED","message":"parent publishes the bundle after workers exit; report_writing is null"},{"severity":"info","code":"CONFORMANCE_PROCESS_DURATION","message":format!("independent conformance child elapsed {} ns",conf_elapsed)}]})
+    extra_diagnostics.extend([
+        json!({"severity":"warning","code":"POWER_AND_AFFINITY_UNAVAILABLE","message":"power mode and process affinity/resource limits were not reported by this host adapter"}),
+        json!({"severity":"info","code":"REPORT_WRITING_PHASE_UNATTRIBUTED","message":"parent publishes the bundle after workers exit; report_writing is null"}),
+    ]);
+    if let Some(elapsed) = conf_elapsed {
+        extra_diagnostics.push(json!({"severity":"info","code":"CONFORMANCE_PROCESS_DURATION","message":format!("independent conformance child elapsed {elapsed} ns")}));
+    }
+    json!({"schema_version":"screeninglab-benchmark-report-v1","protocol_version":"screeninglab-benchmark-protocol-v1","report_kind":"measured","run_id":id,"generated_at_utc":generated,"state":state,"implementation":{"language":"rust","engine_id":control_set::ENGINE_NAME,"engine_version":control_set::ENGINE_VERSION,"algorithm_class":"exhaustive","algorithm":{"id":"exhaustive-reference","version":"1","strategy_id":"EXACT_NAME","strategy_version":"1"},"commit":commit,"dirty":dirty,"toolchain_versions":{"rustc":"1.100.1","cargo":"1.100.1","edition":"2024","dependency_lock":"Cargo.lock"},"target_architecture":arch,"optimization_flags":["release"],"build_elapsed_ns":null,"build_measurement_method":"release build performed by bench.sh before runner startup; build timing unavailable"},"environment":{"os_name":os,"os_version":option_env!("SCREENINGLAB_OS_VERSION").unwrap_or("unavailable"),"architecture":arch,"cpu_model":null,"logical_cores":std::thread::available_parallelism().map(|x|x.get()).unwrap_or(1),"physical_cores":null,"ram_bytes":null,"power_mode":null,"affinity_or_limits":null,"timer":{"name":"std::time::Instant","resolution_ns":resolution,"empty_loop_overhead_ns":overhead,"calibration_method":"minimum positive consecutive Instant delta and minimum empty interval over 10000 samples"},"resource_measurement":{"method":"not collected: safe portable Rust process resource API is unavailable","scope":"whole_process"}},"suite":{"suite_id":suite["suite_id"],"suite_version":suite["suite_version"],"suite_sha256":sha(suite_raw),"protocol_profile":"closed-loop-sequential-v1","protocol_version":suite["protocol_version"],"schema_version":suite["schema_version"],"fixture_schema_version":suite["fixture_schema_version"]},"workloads":[workload],"runtime_metrics":runtime,"diagnostics":extra_diagnostics})
+}
+
+fn diagnostic(severity: &str, code: &str, message: &str) -> Value {
+    json!({"severity":severity,"code":code,"message":message,"workload_id":"REF-06","repetition_id":null})
+}
+
+fn publish_bundle(stage: &Path, final_path: &Path, report: &Value) -> Result<(), String> {
+    let encoded = serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?;
+    fs::write(
+        stage.join("report.json"),
+        [encoded.as_slice(), b"\n"].concat(),
+    )
+    .map_err(|error| format!("write staged report: {error}"))?;
+    if final_path.exists() {
+        return Err(format!(
+            "report destination exists: {}",
+            final_path.display()
+        ));
+    }
+    fs::rename(stage, final_path).map_err(|error| format!("publish report bundle: {error}"))
 }
 fn timer_calibration() -> (u128, u128) {
     let mut resolution = u128::MAX;
@@ -533,4 +656,108 @@ fn timer_calibration() -> (u128, u128) {
         empty = 0
     }
     (resolution, empty)
+}
+
+#[cfg(test)]
+mod failure_publication_tests {
+    use super::*;
+
+    fn publish_and_read(report: &Value, suffix: &str) -> Value {
+        let root = std::env::temp_dir().join(format!(
+            "rust-benchmark-diagnostic-{suffix}-{}",
+            std::process::id()
+        ));
+        let stage = root.join("stage");
+        let destination = root.join("bundle");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&stage).unwrap();
+        publish_bundle(&stage, &destination, report).unwrap();
+        let encoded = fs::read(destination.join("report.json")).unwrap();
+        let result = crate::wire::decode(&encoded).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        result
+    }
+
+    fn report(state: &str, conformance: &str, repetitions: Vec<Value>) -> Value {
+        let suite = json!({
+            "suite_id":"m2-compatible-v1", "suite_version":"1",
+            "protocol_version":"screeninglab-benchmark-protocol-v1",
+            "schema_version":"screeninglab-benchmark-suite-v1",
+            "fixture_schema_version":"screeninglab-fixture-bundle-v1"
+        });
+        let workload = json!({
+            "definition":{"dataset":{"source_record_count":1,"name_occurrences_per_record":1},
+                "request":{"policy":{"id":"p","version":"1"},"request_count":1000,"subjects_per_request":1}},
+            "fixture":{"payload_sha256":{"datasets.json":"a","policies.json":"b","cases.jsonl":"c"},
+                "manifest_sha256":"d","snapshot":{"semantic_fingerprint":"e"}},
+            "case_range":{"start":0,"count":1000,"ordering":"ascending-ordinal"},
+            "execution":{"worker_count":1,"ordering":"ascending-ordinal","warmup_full_passes":1,
+                "measured_full_passes":1,"independent_repetitions":3}
+        });
+        make_report(ReportInput {
+            root: Path::new("."),
+            suite: &suite,
+            suite_raw: b"suite",
+            workload: &workload,
+            fixture: Path::new("fixture"),
+            repetitions,
+            id: "failure-test".into(),
+            conformance_elapsed: None,
+            state,
+            conformance_state: conformance,
+            extra_diagnostics: vec![diagnostic("error", "TEST_FAILURE", "injected test failure")],
+        })
+    }
+
+    #[test]
+    fn conformance_failure_publishes_a_failed_report_without_successful_measurements() {
+        let report = publish_and_read(&report("failed", "failed", Vec::new()), "conformance");
+        assert_eq!(report["state"], "failed");
+        assert_eq!(report["workloads"][0]["state"], "failed");
+        assert_eq!(report["workloads"][0]["conformance"]["status"], "failed");
+        assert!(
+            report["workloads"][0]["repetitions"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(report["diagnostics"][0]["code"], "TEST_FAILURE");
+    }
+
+    #[test]
+    fn worker_failure_report_retains_completed_repetitions_without_marking_run_complete() {
+        let completed =
+            json!({"repetition_id":"rust-01","state":"complete","attempted_evaluations":1000});
+        let report = publish_and_read(&report("failed", "passed", vec![completed]), "worker");
+        assert_eq!(report["state"], "failed");
+        assert_eq!(
+            report["workloads"][0]["repetitions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            report["workloads"][0]["repetitions"][0]["attempted_evaluations"],
+            1000
+        );
+    }
+
+    #[test]
+    fn failed_publication_does_not_overwrite_an_existing_bundle() {
+        let root = std::env::temp_dir().join(format!(
+            "rust-benchmark-publication-test-{}",
+            std::process::id()
+        ));
+        let stage = root.join("stage");
+        let destination = root.join("existing");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&stage).unwrap();
+        fs::create_dir_all(&destination).unwrap();
+        fs::write(destination.join("marker"), b"preserve").unwrap();
+        assert!(publish_bundle(&stage, &destination, &json!({"state":"failed"})).is_err());
+        assert_eq!(fs::read(destination.join("marker")).unwrap(), b"preserve");
+        assert!(stage.join("report.json").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

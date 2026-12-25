@@ -2,8 +2,8 @@
 set -eu
 
 REPOSITORY_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-LAB_SH="$REPOSITORY_ROOT/lab.sh"
-SESSION_FILE="$REPOSITORY_ROOT/.lab/session.json"
+LAB_SH=${SCREENINGLAB_LAB_COMMAND:-"$REPOSITORY_ROOT/lab.sh"}
+SESSION_FILE=${SCREENINGLAB_SESSION_FILE:-"$REPOSITORY_ROOT/.lab/session.json"}
 RESULT_DIR=${SCREENINGLAB_RESULTS_DIR:-"$REPOSITORY_ROOT/lab-results"}
 COMPARE_SESSION_ACTIVE=0
 COMPARE_OUTPUT_FILE=
@@ -83,10 +83,12 @@ publish_ref06() {
 print_functional_equivalent() {
   eq_baseline=$1 eq_comparison=$2
   if "$LAB_SH" cmp "$eq_baseline" "$eq_comparison" --json >"$COMPARE_OUTPUT_FILE" 2>&1; then
-    grep '"functionalDetails"' "$COMPARE_OUTPUT_FILE" >/dev/null || die "comparison response did not include functionalDetails"
-    eq_value=$(sed -n -E 's/.*"equivalent"[[:space:]]*:[[:space:]]*(true|false).*/\1/p' "$COMPARE_OUTPUT_FILE" | head -n 1)
-    [ -n "$eq_value" ] || die "comparison response did not report functionalDetails.equivalent"
-    echo "Functional equivalent: $eq_value"
+    if python3 "$REPOSITORY_ROOT/tools/validate-comparison-response.py" "$COMPARE_OUTPUT_FILE"; then
+      echo "Functional equivalent: true"
+    else
+      cat "$COMPARE_OUTPUT_FILE"
+      die "functional comparison did not establish equivalence"
+    fi
   else
     eq_status=$?
     cat "$COMPARE_OUTPUT_FILE"
@@ -162,6 +164,9 @@ if [ "$node_count" -eq 3 ]; then
   run_side "$node_c" "$job_c" "$job_version" "$selected_workload"
   run_c=$SIDE_RUN_ID
 fi
+echo "Retained $node_a Run: $RESULT_DIR/runs/$run_a/run.json"
+echo "Retained $node_b Run: $RESULT_DIR/runs/$run_b/run.json"
+if [ "$node_count" -eq 3 ]; then echo "Retained $node_c Run: $RESULT_DIR/runs/$run_c/run.json"; fi
 
 compare_pair() {
   pair_left=$1 pair_left_run=$2 pair_right=$3 pair_right_run=$4
@@ -174,8 +179,5 @@ if [ "$node_count" -eq 3 ]; then
   compare_pair "$node_a" "$run_a" "$node_c" "$run_c"
   compare_pair "$node_b" "$run_b" "$node_c" "$run_c"
 fi
-echo "Retained $node_a Run: $RESULT_DIR/runs/$run_a/run.json"
-echo "Retained $node_b Run: $RESULT_DIR/runs/$run_b/run.json"
-if [ "$node_count" -eq 3 ]; then echo "Retained $node_c Run: $RESULT_DIR/runs/$run_c/run.json"; fi
 "$LAB_SH" down
 COMPARE_SESSION_ACTIVE=0
