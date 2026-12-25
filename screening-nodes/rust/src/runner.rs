@@ -259,7 +259,12 @@ fn root() -> Result<PathBuf, String> {
 fn conformance(fixture_path: &Path, handcrafted: &Path) -> Result<usize, ConformanceFailure> {
     let (s, c, _, _, _) = fixture(fixture_path)?;
     let reference_checked = verify_cases(&s, &c)?;
-    let (h, hc, _, _, _) = fixture(handcrafted)?;
+    let (h, hc, _, _, _) = fixture(handcrafted).map_err(|message| ConformanceFailure {
+        message,
+        cases_checked: reference_checked,
+        mismatch_count: 0,
+        mismatch_examples: Vec::new(),
+    })?;
     match verify_cases(&h, &hc) {
         Ok(handcrafted_checked) => Ok(reference_checked + handcrafted_checked),
         Err(mut failure) => {
@@ -267,6 +272,16 @@ fn conformance(fixture_path: &Path, handcrafted: &Path) -> Result<usize, Conform
             Err(failure)
         }
     }
+}
+
+fn account_request(
+    snapshot: &PreparedSnapshot,
+    request: &Request,
+    submitted: &mut usize,
+    selected: &mut usize,
+) {
+    *submitted += request.subjects.len();
+    *selected += snapshot.selected_subject_count(request);
 }
 
 pub fn entry() -> Result<(), (i32, String)> {
@@ -730,7 +745,7 @@ fn failed_repetition(
         "repetition_id":format!("rust-{index:02}"), "state":"failed", "phase_durations_ns":phase,
         "attempted_evaluations":attempted,"returned_evaluations":returned,
         "status_counts":statuses,"decision_counts":decisions,"subjects_submitted":submitted,"subjects_selected":selected,
-        "loop_elapsed_ns":loop_elapsed,"throughput_evaluations_per_second":(loop_elapsed > 0).then(|| returned as f64 * 1e9 / loop_elapsed as f64),
+        "loop_elapsed_ns":loop_elapsed,"throughput_evaluations_per_second":null,
         "latency":{"sample_count":samples.len(),"minimum_ns":sorted.first(),"maximum_ns":sorted.last(),"mean_ns":mean,
             "p50_ns":rank(0.5),"p95_ns":rank(0.95),"p99_ns":rank(0.99),"p99_9_ns":rank(0.999),"low_sample_percentiles":low,
             "samples":{"kind":"sidecar","path":path,"count":samples.len(),"sha256":sha(&raw),"encoding":"utf-8-lf-decimal-nanoseconds-v1","unit":"ns"}},
@@ -794,6 +809,7 @@ fn worker(
     let loop_start = Instant::now();
     for case in &cases {
         attempted += 1;
+        account_request(&s, &case.request, &mut submitted, &mut selected);
         let begin = Instant::now();
         let (outcome, category) = match s.evaluate(&case.request) {
             Ok(result) => result,
@@ -811,8 +827,6 @@ fn worker(
         *decisions
             .get_mut(outcome.decision.as_str())
             .ok_or("unknown outcome decision")? += 1;
-        submitted += case.request.subjects.len();
-        selected += s.selected_subject_count(&case.request);
         if let Err(error) = digest.accept(case.ordinal, &outcome, category.as_deref()) {
             let message = format!("digest sink failed at ordinal {}: {error}", case.ordinal);
             let partial = failed_repetition(index, stage, &samples, attempted, returned, &statuses, &decisions, submitted, selected, loop_start.elapsed().as_nanos(), json!({"process_startup":null,"fixture_integrity_parse":parse,"snapshot_compile":compile,"request_materialization":materialized,"semantic_conformance":conformance,"warmup":warmup,"measured_loop":loop_start.elapsed().as_nanos(),"untimed_digest_validation":null,"report_writing":null}), None, None, &message).ok();
@@ -1045,7 +1059,7 @@ mod failure_publication_tests {
     #[test]
     fn parent_drains_large_child_stderr_and_measures_ready_and_total_duration() {
         let script = executable_script(
-            "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nhead -c 262144 /dev/zero | tr '\\000' x >&2\nprintf '{\\\"casesChecked\\\":1010}'\n",
+            "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nhead -c 262144 /dev/zero | tr '\\000' x >&2\nprintf '%s' '{\"casesChecked\":1010}'\n",
             "large-stderr",
         );
         let child = run_child(&script, &[]).unwrap();
@@ -1064,7 +1078,7 @@ mod failure_publication_tests {
     #[test]
     fn parent_reaps_failed_conformance_child_and_retains_mismatch_output() {
         let script = executable_script(
-            "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nprintf '{\\\"casesChecked\\\":7,\\\"mismatchCount\\\":1,\\\"mismatchExamples\\\":[{\\\"ordinal\\\":6,\\\"field_path\\\":\\\"outcome\\\",\\\"expected\\\":\\\"wanted\\\",\\\"actual\\\":\\\"observed\\\"}]}'\necho 'injected mismatch' >&2\nexit 5\n",
+            "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nprintf '%s' '{\"casesChecked\":7,\"mismatchCount\":1,\"mismatchExamples\":[{\"ordinal\":6,\"field_path\":\"outcome\",\"expected\":\"wanted\",\"actual\":\"observed\"}]}'\necho 'injected mismatch' >&2\nexit 5\n",
             "mismatch",
         );
         let child = run_child(&script, &[]).unwrap();
@@ -1089,6 +1103,75 @@ mod failure_publication_tests {
         assert_eq!(failure.mismatch_count, 1);
         assert_eq!(failure.mismatch_examples[0]["ordinal"], cases[5].ordinal);
         assert_eq!(failure.mismatch_examples[0]["field_path"], "outcome");
+    }
+
+    #[test]
+    fn conformance_keeps_reference_count_when_handcrafted_fixture_cannot_load() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fixture_path = root.join("benchmarks/fixtures/m1-baseline/reference-v1/REF-06");
+        let missing = std::env::temp_dir().join(format!(
+            "rust-benchmark-missing-handcrafted-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&missing);
+        let failure = conformance(&fixture_path, &missing).unwrap_err();
+        assert_eq!(failure.cases_checked, 1000);
+        assert_eq!(failure.mismatch_count, 0);
+        assert!(failure.mismatch_examples.is_empty());
+    }
+
+    #[test]
+    fn failed_evaluation_reports_subjects_from_the_attempted_request() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fixture_path = root.join("benchmarks/fixtures/m1-baseline/reference-v1/REF-06");
+        let (snapshot, cases, _, _, _) = fixture(&fixture_path).unwrap();
+        let mut request = cases[0].request.clone();
+        request.id = "x".repeat(control_set::MAX_RESULT_BYTES + 1);
+        let mut submitted = 0;
+        let mut selected = 0;
+        account_request(&snapshot, &request, &mut submitted, &mut selected);
+        assert!(snapshot.evaluate(&request).is_err());
+
+        let stage = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/m2.7-diagnostic-bundles/failed-request-staging");
+        let _ = fs::remove_dir_all(&stage);
+        let statuses = BTreeMap::from([
+            ("COMPLETED", 0),
+            ("INCOMPLETE", 0),
+            ("FAILED", 0),
+            ("REJECTED", 0),
+        ]);
+        let decisions = BTreeMap::from([
+            ("MATCH", 0),
+            ("NO_FINDING", 0),
+            ("UNDETERMINED", 0),
+            ("POTENTIAL_MATCH", 0),
+        ]);
+        let partial = failed_repetition(
+            1,
+            &stage,
+            &[],
+            1,
+            0,
+            &statuses,
+            &decisions,
+            submitted,
+            selected,
+            1,
+            json!({}),
+            None,
+            None,
+            "injected oversized request",
+        )
+        .unwrap();
+        assert_eq!(partial["attempted_evaluations"], 1);
+        assert_eq!(partial["returned_evaluations"], 0);
+        assert_eq!(partial["subjects_submitted"], request.subjects.len());
+        assert_eq!(
+            partial["subjects_selected"],
+            snapshot.selected_subject_count(&request)
+        );
+        assert!(partial["throughput_evaluations_per_second"].is_null());
     }
 
     fn publish_persistent(report: &Value, suffix: &str) -> PathBuf {
@@ -1188,7 +1271,7 @@ mod failure_publication_tests {
         #[cfg(unix)]
         {
             let failed_child = executable_script(
-                "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nprintf '{\\\"workerFailure\\\":{\\\"message\\\":\\\"injected repetition 2 failure\\\",\\\"partialRepetition\\\":null}}'\nexit 4\n",
+                "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nprintf '%s' '{\"workerFailure\":{\"message\":\"injected repetition 2 failure\",\"partialRepetition\":null}}'\nexit 4\n",
                 "worker-failure",
             );
             let child = run_child(&failed_child, &[]).unwrap();
@@ -1285,6 +1368,9 @@ mod failure_publication_tests {
         assert_eq!(rep["state"], "failed");
         assert_eq!(rep["attempted_evaluations"], 3);
         assert_eq!(rep["returned_evaluations"], 2);
+        assert_eq!(rep["subjects_submitted"], 2);
+        assert_eq!(rep["subjects_selected"], 2);
+        assert!(rep["throughput_evaluations_per_second"].is_null());
         assert_eq!(rep["latency"]["sample_count"], 2);
         assert_eq!(rep["digest_validation"]["matches_untimed"], false);
     }
