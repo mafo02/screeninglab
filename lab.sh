@@ -27,7 +27,7 @@ usage() {
 ScreeningLab local laboratory
 
 Usage:
-  ./lab.sh up [java|go] [--fresh]
+  ./lab.sh up [java|go|rust] [--fresh]
   ./lab.sh status
   ./lab.sh run <job-id> [-r N] [-v V]
   ./lab.sh logs [repository|node|manager|all] [-f]
@@ -37,7 +37,7 @@ Usage:
   ./lab.sh down
   ./lab.sh help
 
-Aliases: --node|-n java|go, --new|--fresh|-f, --repeat|-r, --version|-v,
+Aliases: --node|-n java|go|rust, --new|--fresh|-f, --repeat|-r, --version|-v,
   --follow|-f, start, ps, stop, tail, compare, associate-kernel-report,
   compare-nodes.
 
@@ -260,8 +260,9 @@ validate_ports() {
 node_check_runtime() {
   case "$1" in
     go) : ;;
+    rust) need cargo; need rustc ;;
     java) need java; java -version 2>&1 | grep 'version "27\.' >/dev/null || die "Java 27 is required" ;;
-    *) die "unsupported node kind '$1'; use java or go" ;;
+    *) die "unsupported node kind '$1'; use java, go or rust" ;;
   esac
 }
 
@@ -271,7 +272,8 @@ node_marker() {
   case "$1" in
     java) echo "-Dscreeninglab.session=$SESSION_ID" ;;
     go) echo "$LAB_DIR/bin/go-screening-node" ;;
-    *) die "unsupported node kind '$1'; use java or go" ;;
+    rust) echo "$LAB_DIR/bin/rust-screening-node" ;;
+    *) die "unsupported node kind '$1'; use java, go or rust" ;;
   esac
 }
 
@@ -288,7 +290,8 @@ node_build() {
   case "$1" in
     java) echo "Packaging Java 27 Screening Node"; (cd "$REPOSITORY_ROOT/screening-nodes/java" && ./mvnw -q -DskipTests package) ;;
     go) echo "Building Go Screening Node"; (cd "$REPOSITORY_ROOT/screening-nodes/go" && go build -o "$LAB_DIR/bin/go-screening-node" ./cmd/go-screening-node) ;;
-    *) die "unsupported node kind '$1'; use java or go" ;;
+    rust) echo "Building Rust Screening Node"; (cd "$REPOSITORY_ROOT/screening-nodes/rust" && cargo build --release --locked); cp "$REPOSITORY_ROOT/screening-nodes/rust/target/release/rust-screening-node" "$LAB_DIR/bin/rust-screening-node" ;;
+    *) die "unsupported node kind '$1'; use java, go or rust" ;;
   esac
 }
 
@@ -317,7 +320,9 @@ launch_node() {
       java "$NODE_MARKER" -jar "$JAVA_JAR" node --node-id "$NODE_ID" --host 127.0.0.1 --port "$1" --repository-url "http://127.0.0.1:$2" ;;
     go) launch_service node "$NODE_KIND reference Screening Node at $node_address" "$LAB_DIR/logs/node.log" \
       "$LAB_DIR/bin/go-screening-node" --node-id "$NODE_ID" --host 127.0.0.1 --port "$1" --repository-url "http://127.0.0.1:$2" ;;
-    *) die "unsupported node kind '$NODE_KIND'; use java or go" ;;
+    rust) launch_service node "$NODE_KIND reference Screening Node at $node_address" "$LAB_DIR/logs/node.log" \
+      "$LAB_DIR/bin/rust-screening-node" --node-id "$NODE_ID" --host 127.0.0.1 --port "$1" --repository-url "http://127.0.0.1:$2" ;;
+    *) die "unsupported node kind '$NODE_KIND'; use java, go or rust" ;;
   esac
 }
 
@@ -555,12 +560,12 @@ cmd_up() {
   NODE_KIND=java REQUIRE_NEW_SESSION=0 node_set=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      java|go) selected_kind=$1 ;;
+      java|go|rust) selected_kind=$1 ;;
       --node|-n) [ "$#" -ge 2 ] || die "option $1 needs a value"; selected_kind=$2; shift ;;
       --new|--fresh|-f) REQUIRE_NEW_SESSION=1; shift; continue ;;
-      *) die "usage: ./lab.sh up [java|go] [--fresh]; unknown option '$1'" ;;
+      *) die "usage: ./lab.sh up [java|go|rust] [--fresh]; unknown option '$1'" ;;
     esac
-    case "$selected_kind" in java|go) ;; *) die "node must be java or go" ;; esac
+    case "$selected_kind" in java|go|rust) ;; *) die "node must be java, go or rust" ;; esac
     if [ "$node_set" -eq 1 ] && [ "$NODE_KIND" != "$selected_kind" ]; then
       die "conflicting node selectors '$NODE_KIND' and '$selected_kind'; select one node kind"
     fi
