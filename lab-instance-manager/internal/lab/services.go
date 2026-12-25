@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -208,6 +209,34 @@ func (s services) screen(ctx context.Context, reference ControlSetReference, req
 }
 func (s services) screenV2(ctx context.Context, reference ControlSetReference, request json.RawMessage) (screeningResponse, int64, error) {
 	return s.screenAt(ctx, "/v2/screen", reference, request)
+}
+
+// screenV2Raw performs only HTTP transport and bounded body capture. Strict
+// response decoding and semantic verification happen after the throughput
+// measurement window has closed.
+func (s services) screenV2Raw(ctx context.Context, envelope []byte) (int, []byte, int64, error) {
+	endpoint := copyURL(s.nodeBase)
+	endpoint.Path = "/v2/screen"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(envelope))
+	if err != nil {
+		return 0, nil, -1, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	started := time.Now()
+	response, err := s.client.Do(req)
+	if err != nil {
+		return 0, nil, time.Since(started).Nanoseconds(), err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, ResultBodyLimit+1))
+	elapsed := time.Since(started).Nanoseconds()
+	if err != nil {
+		return response.StatusCode, nil, elapsed, err
+	}
+	if int64(len(body)) > ResultBodyLimit {
+		return response.StatusCode, nil, elapsed, errors.New("service response exceeds the configured byte limit")
+	}
+	return response.StatusCode, body, elapsed, nil
 }
 func (s services) screenAt(ctx context.Context, path string, reference ControlSetReference, request json.RawMessage) (screeningResponse, int64, error) {
 	endpoint := copyURL(s.nodeBase)

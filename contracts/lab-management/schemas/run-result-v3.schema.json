@@ -1,0 +1,1016 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "run-result-v3.schema.json",
+  "title": "Lab Run Result v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "status",
+    "phase",
+    "job",
+    "jobDefinitionSha256",
+    "jobDefinition",
+    "startedAt",
+    "functionalResult",
+    "benchmarkResult",
+    "technicalPerformanceMetrics"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "screeninglab-lab-run-result-v3"
+    },
+    "runId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "enum": [
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED"
+      ]
+    },
+    "phase": {
+      "enum": [
+        "RESOLVING_INPUTS",
+        "CHECKING_COMPATIBILITY",
+        "PREPARING_CONTROL_SET",
+        "SCREENING_AND_VERIFYING",
+        "RELEASING_CONTROL_SET",
+        "FINALISING_RESULTS",
+        "WARMING_UP",
+        "MEASURING_API",
+        "VERIFYING_RESULTS",
+        "PUBLISHING_EVIDENCE"
+      ]
+    },
+    "job": {
+      "$ref": "#/$defs/identity"
+    },
+    "jobDefinitionSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "jobDefinition": {
+      "type": "object"
+    },
+    "startedAt": {
+      "$ref": "#/$defs/instant"
+    },
+    "completedAt": {
+      "$ref": "#/$defs/instant"
+    },
+    "resolvedInputs": {
+      "$ref": "#/$defs/resolvedInputs"
+    },
+    "functionalResult": {
+      "$ref": "#/$defs/functionalResult"
+    },
+    "benchmarkResult": {
+      "$ref": "#/$defs/benchmarkResult"
+    },
+    "technicalPerformanceMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "BOUNDARY_OBSERVATIONS",
+            "UNAVAILABLE",
+            "NOT_COLLECTED"
+          ]
+        },
+        "baseline": {
+          "type": "object"
+        },
+        "final": {
+          "type": "object"
+        },
+        "collectionFrequency": {
+          "type": "string"
+        },
+        "intervalDeltas": {
+          "type": "object"
+        }
+      }
+    },
+    "preparationDisposition": {
+      "enum": [
+        "ACQUIRED",
+        "REUSED",
+        "OWNERSHIP_UNCERTAIN"
+      ]
+    },
+    "cleanupDisposition": {
+      "enum": [
+        "RELEASED",
+        "NOT_RELEASED_REUSED_PREPARATION",
+        "OWNERSHIP_UNCERTAIN_OPERATOR_ACTION_REQUIRED",
+        "RELEASE_REQUIRED_OPERATOR_ACTION_REQUIRED",
+        "FAILED_OPERATOR_ACTION_REQUIRED",
+        "NOT_PREPARED"
+      ]
+    },
+    "failurePhase": {
+      "type": "string",
+      "minLength": 1
+    },
+    "diagnostic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "repetitionGroupId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "repetitionOrdinal": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/artifact"
+      }
+    },
+    "functionalDigest": {
+      "$ref": "#/$defs/sha256"
+    },
+    "functionalDigestAlgorithm": {
+      "const": "screeninglab-semantic-outcome-checksum-v1"
+    },
+    "incompleteArtifacts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "kernelBenchmarkReport": {
+      "$ref": "#/$defs/kernelBenchmarkReport"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "RUNNING"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "completedAt"
+              ]
+            },
+            {
+              "required": [
+                "failurePhase"
+              ]
+            },
+            {
+              "required": [
+                "cleanupDisposition"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "SUCCEEDED"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "completedAt",
+          "resolvedInputs",
+          "cleanupDisposition",
+          "functionalDigest",
+          "functionalDigestAlgorithm",
+          "artifacts"
+        ],
+        "properties": {
+          "cleanupDisposition": {
+            "enum": [
+              "RELEASED",
+              "NOT_RELEASED_REUSED_PREPARATION"
+            ]
+          },
+          "functionalResult": {
+            "properties": {
+              "plannedCases": {
+                "minimum": 1
+              },
+              "attemptedCases": {
+                "minimum": 1
+              },
+              "verifiedCases": {
+                "minimum": 1
+              },
+              "matchingCases": {
+                "minimum": 1
+              },
+              "mismatchingCases": {
+                "const": 0
+              },
+              "unexecutedCases": {
+                "const": 0
+              },
+              "cases": {
+                "maxItems": 0
+              }
+            }
+          },
+          "benchmarkResult": {
+            "required": [
+              "screeningApiMeasurement"
+            ],
+            "properties": {
+              "screeningApiMeasurement": {
+                "required": [
+                  "requestLatency",
+                  "postMeasurementVerificationNs",
+                  "postMeasurementPersistenceNs",
+                  "endToEndVerifiedWorkloadElapsedNs",
+                  "endToEndBoundary"
+                ],
+                "properties": {
+                  "executionState": { "const": "CAPTURED" },
+                  "attemptedRequests": { "const": 1000 },
+                  "completedResponses": { "const": 1000 },
+                  "validOutcomes": { "const": 1000 },
+                  "verifiedOutcomes": { "const": 1000 },
+                  "peakObservedInFlight": { "minimum": 1 },
+                  "attemptedRequestsPerSecond": { "type": "number", "exclusiveMinimum": 0 },
+                  "completedResponsesPerSecond": { "type": "number", "exclusiveMinimum": 0 },
+                  "validOutcomesPerSecond": { "type": "number", "exclusiveMinimum": 0 }
+                }
+              }
+            }
+          },
+          "artifacts": {
+            "minItems": 2,
+            "contains": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "const": "latency-samples"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "outcome-summaries"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "FAILED"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "completedAt",
+          "failurePhase",
+          "diagnostic",
+          "cleanupDisposition"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": { "status": { "const": "FAILED" } },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "benchmarkResult": {
+            "properties": {
+              "screeningApiMeasurement": {
+                "properties": {
+                  "attemptedRequestsPerSecond": { "type": "null" },
+                  "completedResponsesPerSecond": { "type": "null" },
+                  "validOutcomesPerSecond": { "type": "null" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "instant": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "controlSetReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "semanticFingerprint",
+        "manifestSha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "semanticFingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "manifestSha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "resolvedInputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "controlSet",
+        "fixture",
+        "node",
+        "workload",
+        "measurementProfile",
+        "sourceSuite",
+        "apiExecution",
+        "verificationProfile",
+        "retentionProfile",
+        "warmupPasses",
+        "datasetCount",
+        "policyCount",
+        "sourceRecordCount",
+        "nameOccurrenceCount",
+        "requestCount",
+        "subjectsPerRequest"
+      ],
+      "properties": {
+        "controlSet": {
+          "$ref": "#/$defs/controlSetReference"
+        },
+        "fixture": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "manifestSha256",
+            "datasetSha256",
+            "policySha256",
+            "casesSha256",
+            "caseCount"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "manifestSha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "datasetSha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "policySha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "casesSha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "caseCount": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "node": {
+          "$ref": "../../node-management/schemas/node-descriptor.schema.json"
+        },
+        "workload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "passes",
+            "concurrency"
+          ],
+          "properties": {
+            "type": {
+              "const": "closed-loop-concurrent"
+            },
+            "passes": {
+              "const": 1
+            },
+            "concurrency": {
+              "enum": [1, 2, 4]
+            }
+          }
+        },
+        "measurementProfile": {
+          "$ref": "#/$defs/identity"
+        },
+        "suite": {
+          "type": "object"
+        },
+        "sourceSuite": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version", "workloadId", "suiteSha256"],
+          "properties": {
+            "id": { "const": "m2-compatible-v1" },
+            "version": { "const": "1" },
+            "workloadId": { "const": "REF-06" },
+            "suiteSha256": { "const": "1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee" }
+          }
+        },
+        "apiExecution": {
+          "$ref": "#/$defs/apiExecutionConditions"
+        },
+        "verificationProfile": {
+          "$ref": "#/$defs/identity"
+        },
+        "retentionProfile": {
+          "$ref": "#/$defs/identity"
+        },
+        "warmupPasses": {
+          "const": 1
+        },
+        "datasetCount": {"type": "integer", "minimum": 1},
+        "policyCount": {"type": "integer", "minimum": 1},
+        "sourceRecordCount": {"type": "integer", "minimum": 1},
+        "nameOccurrenceCount": {"type": "integer", "minimum": 1},
+        "requestCount": {"type": "integer", "minimum": 1},
+        "subjectsPerRequest": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "durationNs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "available": {
+                "const": true
+              }
+            },
+            "required": [
+              "available"
+            ]
+          },
+          "then": {
+            "required": [
+              "durationNs"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "available": {
+                "const": false
+              }
+            },
+            "required": [
+              "available"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "durationNs"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "caseResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordinal",
+        "requestId",
+        "state"
+      ],
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "enum": [
+            "UNEXECUTED",
+            "MATCHED",
+            "MISMATCHED",
+            "INVALID_OUTCOME",
+            "INVALID_ATTRIBUTION",
+            "TRANSPORT_OR_PROTOCOL_FAILURE",
+            "NOT_SENT_RESOURCE_LIMIT",
+            "MATCHED_EVIDENCE_OMITTED",
+            "MISMATCHED_EVIDENCE_OMITTED",
+            "INVALID_OUTCOME_EVIDENCE_OMITTED",
+            "INVALID_ATTRIBUTION_EVIDENCE_OMITTED",
+            "TRANSPORT_OR_PROTOCOL_FAILURE_EVIDENCE_OMITTED",
+            "NOT_SENT_RESOURCE_LIMIT_EVIDENCE_OMITTED"
+          ]
+        },
+        "expectedOutcome": {
+          "$ref": "../../screening/schemas/screening-outcome.schema.json"
+        },
+        "actualOutcome": {
+          "$ref": "../../screening/schemas/screening-outcome.schema.json"
+        },
+        "expectedEngine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actualEngine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rejectionCategory": {
+          "enum": ["UNKNOWN_POLICY", "DUPLICATE_SUBJECT_ID"]
+        },
+        "diagnosticSample": {
+          "type": "boolean"
+        },
+        "mismatchEvidence": {"type": "boolean"},
+        "diagnostic": {
+          "type": "string"
+        }
+      }
+    },
+    "functionalResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plannedCases",
+        "attemptedCases",
+        "receivedValidDomainOutcomes",
+        "verifiedCases",
+        "matchingCases",
+        "mismatchingCases",
+        "unexecutedCases",
+        "outcomeStatusCounts",
+        "outcomeDecisionCounts",
+        "cases"
+      ],
+      "properties": {
+        "plannedCases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attemptedCases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "receivedValidDomainOutcomes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "verifiedCases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matchingCases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mismatchingCases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unexecutedCases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outcomeStatusCounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "outcomeDecisionCounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "diagnosticSampleCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "mismatchEvidenceCount": {"type": "integer", "minimum": 0, "maximum": 10},
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/caseResult"
+          }
+        }
+      }
+    },
+    "benchmarkResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measurementBoundary",
+        "measurementProfile",
+        "collectionMethod",
+        "units",
+        "resolutionAndValidation",
+        "preparation",
+        "workloadElapsed",
+        "perRequestRoundTripNs",
+        "minimumRoundTrip",
+        "maximumRoundTrip",
+        "meanRoundTrip",
+        "release",
+        "totalRun"
+      ],
+      "properties": {
+        "measurementBoundary": {
+          "const": "manager-screening-api-throughput"
+        },
+        "measurementProfile": {
+          "$ref": "#/$defs/identity"
+        },
+        "collectionMethod": {
+          "type": "string",
+          "minLength": 1
+        },
+        "units": {
+          "const": "nanoseconds"
+        },
+        "resolutionAndValidation": {
+          "$ref": "#/$defs/measurement"
+        },
+        "preparation": {
+          "$ref": "#/$defs/measurement"
+        },
+        "workloadElapsed": {
+          "$ref": "#/$defs/measurement"
+        },
+        "perRequestRoundTripNs": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "minimumRoundTrip": {
+          "$ref": "#/$defs/measurement"
+        },
+        "maximumRoundTrip": {
+          "$ref": "#/$defs/measurement"
+        },
+        "meanRoundTrip": {
+          "$ref": "#/$defs/measurement"
+        },
+        "observedResponseRatePerSecond": {
+          "type": "number",
+          "minimum": 0
+        },
+        "release": {
+          "$ref": "#/$defs/measurement"
+        },
+        "totalRun": {
+          "$ref": "#/$defs/measurement"
+        },
+        "warmup": {
+          "$ref": "#/$defs/measurement"
+        },
+        "verification": {
+          "$ref": "#/$defs/measurement"
+        },
+        "persistence": {
+          "$ref": "#/$defs/measurement"
+        },
+        "latencyStatistics": {
+          "$ref": "#/$defs/latencyStatistics"
+        },
+        "attemptedRequestsPerSecond": {
+          "type": "number",
+          "minimum": 0
+        },
+        "verifiedOutcomesPerSecond": {
+          "type": "number",
+          "minimum": 0
+        },
+        "executionModel": {
+          "const": "closed-loop-sequential-v1"
+        },
+        "processLifecycle": {
+          "const": "process-reused"
+        },
+        "screeningApiMeasurement": {
+          "$ref": "#/$defs/screeningApiMeasurement"
+        }
+      }
+    },
+    "apiExecutionConditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executionModel", "configuredConcurrency", "warmupPasses", "verificationProfile", "retentionProfile", "requestTimeoutNs", "connectionPolicy", "maxRequestBytes", "maxResponseBytes", "aggregateCaptureBytes"],
+      "properties": {
+        "executionModel": { "const": "closed-loop-concurrent-v1" },
+        "configuredConcurrency": { "enum": [1, 2, 4] },
+        "warmupPasses": { "const": 1 },
+        "verificationProfile": { "$ref": "#/$defs/identity" },
+        "retentionProfile": { "$ref": "#/$defs/identity" },
+        "requestTimeoutNs": { "type": "integer", "minimum": 1 },
+        "connectionPolicy": { "type": "string", "minLength": 1 },
+        "maxRequestBytes": { "type": "integer", "minimum": 1, "maximum": 1048576 },
+        "maxResponseBytes": { "const": 16777216 },
+        "aggregateCaptureBytes": { "const": 67108864 }
+      }
+    },
+    "screeningApiMeasurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executionState", "executionModel", "measurementBoundary", "monotonicClock", "collectionMethod", "processLifecycle", "units", "configuredConcurrency", "peakObservedInFlight", "warmupAttemptedRequests", "warmupVerifiedOutcomes", "warmupElapsedNs", "measuredElapsedNs", "attemptedRequests", "completedResponses", "validOutcomes", "verifiedOutcomes", "attemptedRequestsPerSecond", "completedResponsesPerSecond", "validOutcomesPerSecond"],
+      "properties": {
+        "executionState": { "enum": ["NOT_STARTED", "RUNNING", "CAPTURED", "PARTIAL", "UNKNOWN_AFTER_RESTART"] },
+        "executionModel": { "const": "closed-loop-concurrent-v1" },
+        "measurementBoundary": { "const": "manager-api-execution-window" },
+        "monotonicClock": { "const": "Go time.Time monotonic component" },
+        "collectionMethod": { "type": "string", "minLength": 1 },
+        "processLifecycle": { "const": "process-reused-within-session" },
+        "units": { "const": "nanoseconds" },
+        "configuredConcurrency": { "enum": [1, 2, 4] },
+        "peakObservedInFlight": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "warmupAttemptedRequests": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "warmupVerifiedOutcomes": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "warmupElapsedNs": { "type": "integer", "minimum": 0 },
+        "warmupRequestLatency": { "$ref": "#/$defs/latencyStatistics" },
+        "measuredElapsedNs": { "type": "integer", "minimum": 0 },
+        "attemptedRequests": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "completedResponses": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "validOutcomes": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "verifiedOutcomes": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "attemptedRequestsPerSecond": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "completedResponsesPerSecond": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "validOutcomesPerSecond": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "requestLatency": { "$ref": "#/$defs/latencyStatistics" },
+        "postMeasurementVerificationNs": { "type": "integer", "minimum": 0 },
+        "postMeasurementPersistenceNs": { "type": "integer", "minimum": 0 },
+        "endToEndVerifiedWorkloadElapsedNs": { "type": "integer", "minimum": 0 },
+        "endToEndBoundary": { "const": "first warmup worker release through verified outcome artifact persistence; excludes preparation, release, and terminal Run metadata publication" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "executionState": { "const": "PARTIAL" } }, "required": ["executionState"] },
+          "then": {
+            "properties": {
+              "attemptedRequestsPerSecond": { "type": "null" },
+              "completedResponsesPerSecond": { "type": "null" },
+              "validOutcomesPerSecond": { "type": "null" }
+            }
+          }
+        }
+      ]
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "type",
+        "formatVersion",
+        "sha256",
+        "bytes",
+        "records"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))"
+        },
+        "type": {
+          "enum": [
+            "latency-samples",
+            "outcome-summaries",
+            "m1-native-benchmark-report"
+          ]
+        },
+        "formatVersion": {
+          "enum": [
+            "screeninglab-latency-jsonl-v1",
+            "screeninglab-outcome-summary-jsonl-v1",
+            "screeninglab-benchmark-report-v1"
+          ]
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 67108864
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "latencyStatistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "minimumNs",
+        "meanNs",
+        "medianNs",
+        "p95Ns",
+        "p99Ns",
+        "p999Ns",
+        "maximumNs",
+        "method"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "minimumNs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "meanNs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "medianNs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p95Ns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p99Ns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p999Ns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maximumNs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "method": {
+          "const": "nearest-rank-ceil(p*N); low-sample tail percentiles are descriptive only"
+        }
+      }
+    },
+    "kernelBenchmarkReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "path",
+        "sourcePath",
+        "sha256",
+        "suite",
+        "workloadId",
+        "controlSetFingerprint",
+        "sourceRecordCount",
+        "nameOccurrenceCount",
+        "requestCount",
+        "subjectsPerRequest",
+        "provenance"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "enum": ["kernel-report/report.json", "kernel-report.json"]
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "suite": {
+          "$ref": "#/$defs/identity"
+        },
+        "workloadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "controlSetFingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "sourceRecordCount": {"type": "integer", "minimum": 1},
+        "nameOccurrenceCount": {"type": "integer", "minimum": 1},
+        "requestCount": {"type": "integer", "minimum": 1},
+        "subjectsPerRequest": {"type": "integer", "minimum": 1},
+        "provenance": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourcePath": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))"
+        }
+      }
+    }
+  }
+}

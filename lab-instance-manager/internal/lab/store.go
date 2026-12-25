@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -177,7 +178,7 @@ func (s *runStore) save(run Run) error {
 }
 
 func (s *runStore) validateSuccessfulRun(run Run) error {
-	if run.SchemaVersion != RunSchemaVersionV2 {
+	if run.SchemaVersion != RunSchemaVersionV2 && run.SchemaVersion != RunSchemaVersionV3 {
 		return nil // historical v1 publication retains its established contract
 	}
 	result := run.FunctionalResult
@@ -213,6 +214,29 @@ func (s *runStore) validateSuccessfulRun(run Run) error {
 	if run.BenchmarkResult.Latency == nil || run.BenchmarkResult.Latency.Count != result.AttemptedCases || run.BenchmarkResult.Latency.MinimumNS < 0 || run.BenchmarkResult.Latency.MaximumNS < run.BenchmarkResult.Latency.MinimumNS {
 		return errors.New("latency summary does not reconcile to the measured request count")
 	}
+	if run.SchemaVersion == RunSchemaVersionV3 {
+		m := run.BenchmarkResult.ScreeningAPIMeasurement
+		if m == nil || m.ExecutionState != "CAPTURED" || (m.ConfiguredConcurrency != 1 && m.ConfiguredConcurrency != 2 && m.ConfiguredConcurrency != 4) ||
+			m.MeasuredElapsedNS <= 0 || m.AttemptedRequests != result.PlannedCases || m.CompletedResponses != result.PlannedCases ||
+			m.ValidOutcomes != result.PlannedCases || m.VerifiedOutcomes != result.PlannedCases || m.PeakObservedInFlight < 1 || m.PeakObservedInFlight > m.ConfiguredConcurrency ||
+			m.AttemptedRequestsPerSecond == nil || m.CompletedResponsesPerSecond == nil || m.ValidOutcomesPerSecond == nil ||
+			*m.AttemptedRequestsPerSecond <= 0 || *m.CompletedResponsesPerSecond <= 0 || *m.ValidOutcomesPerSecond <= 0 ||
+			m.Latency == nil || m.Latency.Count != result.PlannedCases || run.ResolvedInputs.APIExecution == nil ||
+			run.ResolvedInputs.APIExecution.ConfiguredConcurrency != m.ConfiguredConcurrency || run.ResolvedInputs.APIExecution.ExecutionModel != "closed-loop-concurrent-v1" {
+			return errors.New("Screening API throughput measurement does not reconcile to a complete verified pass")
+		}
+		seconds := float64(m.MeasuredElapsedNS) / 1e9
+		for _, rate := range []*float64{m.AttemptedRequestsPerSecond, m.CompletedResponsesPerSecond, m.ValidOutcomesPerSecond} {
+			if math.Abs(*rate-float64(result.PlannedCases)/seconds) > math.Max(1e-9, *rate*1e-12) {
+				return errors.New("Screening API rate does not match the common measured elapsed denominator")
+			}
+		}
+		if m.VerificationDurationNS == nil || *m.VerificationDurationNS < 0 || m.PersistenceDurationNS == nil || *m.PersistenceDurationNS < 0 ||
+			m.EndToEndVerifiedWorkloadElapsedNS == nil || *m.EndToEndVerifiedWorkloadElapsedNS < m.MeasuredElapsedNS ||
+			m.EndToEndBoundary == "" || m.WarmupAttemptedRequests != result.PlannedCases || m.WarmupVerifiedOutcomes != result.PlannedCases || m.WarmupElapsedNS <= 0 {
+			return errors.New("Screening API warmup or post-measurement timing evidence is incomplete")
+		}
+	}
 	outcomeData, err := readBounded(filepath.Join(s.root, "runs", run.RunID, outcomes.Path), ArtifactByteLimit)
 	if err != nil {
 		return err
@@ -220,6 +244,35 @@ func (s *runStore) validateSuccessfulRun(run Run) error {
 	lines := strings.Split(strings.TrimSuffix(string(outcomeData), "\n"), "\n")
 	if len(lines) != result.PlannedCases {
 		return errors.New("outcome artifact record count differs from the planned workload")
+	}
+	if run.SchemaVersion == RunSchemaVersionV3 {
+		latencyData, err := readBounded(filepath.Join(s.root, "runs", run.RunID, latency.Path), ArtifactByteLimit)
+		if err != nil {
+			return err
+		}
+		latencyLines := strings.Split(strings.TrimSuffix(string(latencyData), "\n"), "\n")
+		if len(latencyLines) != result.PlannedCases {
+			return errors.New("API latency sidecar sample count differs from the measured case count")
+		}
+		var sum int64
+		minimum, maximum := int64(math.MaxInt64), int64(0)
+		for _, line := range latencyLines {
+			value, err := strconv.ParseInt(line, 10, 64)
+			if err != nil || value < 0 || sum > math.MaxInt64-value {
+				return errors.New("API latency sidecar contains an invalid or overflowing sample")
+			}
+			sum += value
+			if value < minimum {
+				minimum = value
+			}
+			if value > maximum {
+				maximum = value
+			}
+		}
+		if run.BenchmarkResult.ScreeningAPIMeasurement.Latency.MinimumNS != minimum || run.BenchmarkResult.ScreeningAPIMeasurement.Latency.MaximumNS != maximum ||
+			run.BenchmarkResult.ScreeningAPIMeasurement.Latency.MeanNS != sum/int64(len(latencyLines)) {
+			return errors.New("API latency summary does not match the retained raw sample sidecar")
+		}
 	}
 	sampleCount := 0
 	mismatchCount := 0
@@ -411,6 +464,9 @@ func (s *runStore) recoverRunning() error {
 			continue
 		}
 		interruptedPhase := run.Phase
+		if run.SchemaVersion == RunSchemaVersionV3 && run.BenchmarkResult.ScreeningAPIMeasurement != nil && interruptedPhase == "MEASURING_API" {
+			run.BenchmarkResult.ScreeningAPIMeasurement.ExecutionState = "UNKNOWN_AFTER_RESTART"
+		}
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		run.Status = "FAILED"
 		run.Phase = "FINALISING_RESULTS"

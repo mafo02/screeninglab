@@ -13,7 +13,8 @@ M1 is the integrated, tagged experimental reference baseline. M2 milestones belo
 | M2.4.1 — Monorepo housekeeping and interactive lifecycle | Simplify repository layout and add persistent laboratory lifecycle management. | Integrated; see [review report](reviews/M2.4.1-monorepo-housekeeping.md). |
 | M2.5 — Result collection and comparison | Add bounded, attributable measurements and independent Run comparison. | Integrated at merge commit `bc3dcc8`. See the [review report](reviews/M2.5-result-collection-and-comparison.md). |
 | M2.6 — Go Screening Node | Independently implement and evaluate the shared screening contract. | Closed; integrated at merge commit `61ee97ae76c3db4cb67acea7f99db50f611188bb`. See the [review report](reviews/M2.6-go-screening-node.md). |
-| M2.7 — Rust Screening Node | Independently implement and evaluate the shared screening contract in Rust. | Ready for independent review on `milestone/M2.7-rust-screening-node`; implementation and verification are complete. |
+| M2.7 — Rust Screening Node | Independently implement and evaluate the shared screening contract in Rust. | Accepted and integrated at `2e451c7`; see the [review report](reviews/M2.7-rust-screening-node.md). |
+| M2.7.1 — Screening API Throughput | Add bounded closed-loop API throughput measurement, post-measurement verification and retained comparisons. | In implementation on `milestone/M2.7.1-screening-api-throughput`; see the [specification](milestones/M2.7.1-screening-api-throughput.md). |
 | M2.8 — List Data Fabric | Establish versioned canonical sanctions datasets using the shared Synthetic Universe. | Planned; deferred until after M2.7. |
 | M2.9 — Payment Data Fabric | Establish versioned canonical payment datasets using the shared Synthetic Universe. | Planned; deferred until after M2.8. |
 | M2.10 — Operator TUI | Add a terminal operator interface over the shared contracts. | Planned; not started. |

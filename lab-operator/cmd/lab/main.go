@@ -432,7 +432,8 @@ func printRun(output, errorOutput io.Writer, run map[string]any) {
 	fmt.Fprintf(output, "  Comparison matches  %v\n", functional["matchingCases"])
 	fmt.Fprintf(output, "  Mismatches          %v\n", functional["mismatchingCases"])
 	fmt.Fprintln(output, "\nBenchmark observations")
-	fmt.Fprintf(output, "  Boundary            Manager HTTP round trip\n")
+	boundary := benchmark["measurementBoundary"]
+	fmt.Fprintf(output, "  Boundary            %v\n", boundary)
 	fmt.Fprintf(output, "  Preparation         %s\n", durationText(benchmark["preparation"]))
 	fmt.Fprintf(output, "  Workload elapsed    %s\n", durationText(benchmark["workloadElapsed"]))
 	fmt.Fprintf(output, "  Mean latency        %s\n", durationText(benchmark["meanRoundTrip"]))
@@ -441,11 +442,55 @@ func printRun(output, errorOutput io.Writer, run map[string]any) {
 		responseRate = fmt.Sprintf("%.3f", value)
 	}
 	fmt.Fprintf(output, "  Response rate       %s requests/second\n", responseRate)
+	if api, ok := benchmark["screeningApiMeasurement"].(map[string]any); ok {
+		fmt.Fprintln(output, "\nScreening API throughput (not native kernel throughput)")
+		fmt.Fprintf(output, "  Profile / execution  %s / %v\n", identityText(nestedMap(run, "resolvedInputs", "measurementProfile")), api["executionModel"])
+		fmt.Fprintf(output, "  Concurrency          %v (peak in flight %v)\n", api["configuredConcurrency"], api["peakObservedInFlight"])
+		fmt.Fprintf(output, "  API elapsed          %s\n", nanosText(api["measuredElapsedNs"]))
+		fmt.Fprintf(output, "  Attempted rate       %s requests/second\n", numberText(api["attemptedRequestsPerSecond"]))
+		fmt.Fprintf(output, "  Response rate        %s responses/second\n", numberText(api["completedResponsesPerSecond"]))
+		fmt.Fprintf(output, "  Valid outcome rate   %s outcomes/second (verified after timing)\n", numberText(api["validOutcomesPerSecond"]))
+		if latency, ok := api["requestLatency"].(map[string]any); ok {
+			fmt.Fprintf(output, "  API latency          n=%v min=%s mean=%s p50=%s p95=%s p99=%s p99.9=%s max=%s\n", latency["count"], nanosText(latency["minimumNs"]), nanosText(latency["meanNs"]), nanosText(latency["medianNs"]), nanosText(latency["p95Ns"]), nanosText(latency["p99Ns"]), nanosText(latency["p999Ns"]), nanosText(latency["maximumNs"]))
+		} else {
+			fmt.Fprintln(output, "  API latency          unavailable")
+		}
+		fmt.Fprintf(output, "  Post-measure phases  verification %s; persistence %s\n", nanosText(api["postMeasurementVerificationNs"]), nanosText(api["postMeasurementPersistenceNs"]))
+		if elapsed, ok := api["endToEndVerifiedWorkloadElapsedNs"].(float64); ok && elapsed > 0 {
+			verified, _ := functional["verifiedCases"].(float64)
+			fmt.Fprintf(output, "  Verified workload    %.3f outcomes/second (%.3f s; includes warmup, verification and evidence persistence)\n", verified/(elapsed/1e9), elapsed/1e9)
+		} else {
+			fmt.Fprintln(output, "  Verified workload    unavailable")
+		}
+		fmt.Fprintln(output, "  Native kernel        separate benchmark report; not measured by this Run")
+		fmt.Fprintln(output, "  Host limits          local loopback; concurrency-specific observations, not saturation capacity")
+	}
 	fmt.Fprintf(output, "\nTechnical metrics\n  %v\n", metrics["status"])
 	fmt.Fprintf(output, "\nCleanup       %v\nRun status    %v\nRun record    %v\n", run["cleanupDisposition"], run["status"], run["runId"])
 	if diagnostic, ok := run["diagnostic"].(string); ok && diagnostic != "" {
 		fmt.Fprintf(errorOutput, "Diagnostic    %s\n", diagnostic)
 	}
+}
+
+func numberText(value any) string {
+	if number, ok := value.(float64); ok {
+		return fmt.Sprintf("%.3f", number)
+	}
+	return "unavailable"
+}
+
+func nanosText(value any) string {
+	if number, ok := value.(float64); ok {
+		return fmt.Sprintf("%s (%d ns)", (time.Duration(int64(number))).String(), int64(number))
+	}
+	return "unavailable"
+}
+
+func identityText(value map[string]any) string {
+	if value == nil {
+		return "unavailable"
+	}
+	return fmt.Sprintf("%v:%v", value["id"], value["version"])
 }
 
 func durationText(value any) string {

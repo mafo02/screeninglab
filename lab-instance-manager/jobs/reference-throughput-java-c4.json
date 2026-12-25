@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "screeninglab-lab-job-v3",
+  "identity": {
+    "id": "reference-throughput-java-c4",
+    "version": "1"
+  },
+  "nodeId": "java-reference-01",
+  "controlSet": {
+    "id": "reference-v1-REF-06",
+    "version": "1",
+    "semanticFingerprint": "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d"
+  },
+  "fixture": {
+    "id": "reference-v1/REF-06",
+    "manifestSha256": "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7"
+  },
+  "workload": {
+    "type": "closed-loop-concurrent",
+    "passes": 1,
+    "concurrency": 4
+  },
+  "measurementProfile": {
+    "id": "api-throughput",
+    "version": "1"
+  },
+  "verification": {
+    "mode": "full-outcome"
+  },
+  "sourceSuite": {
+    "id": "m2-compatible-v1",
+    "version": "1",
+    "workloadId": "REF-06",
+    "suiteSha256": "1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee"
+  },
+  "warmupPasses": 1,
+  "retentionProfile": {
+    "id": "verified-digest",
+    "version": "1"
+  }
+}

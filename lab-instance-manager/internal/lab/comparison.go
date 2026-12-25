@@ -48,6 +48,9 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 	}
 	result := Comparison{SchemaVersion: "screeninglab-run-comparison-v1", BaselineRunID: baselineID, ComparisonRunID: comparisonID, KernelBenchmark: Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"KERNEL_REPORT_NOT_ASSOCIATED"}}, TechnicalMetrics: Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{}}, FunctionalDetails: map[string]any{}, Metrics: []MetricDifference{}, Limitations: []string{}}
 	compareKernelReports(baseline, comparison, leftNative, rightNative, &result)
+	if baseline.SchemaVersion == RunSchemaVersionV3 || comparison.SchemaVersion == RunSchemaVersionV3 {
+		return compareThroughputRuns(baseline, comparison, result)
+	}
 	if baseline.Status != "SUCCEEDED" || comparison.Status != "SUCCEEDED" {
 		result.Functional = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"RUN_NOT_SUCCESSFUL"}}
 	} else if baseline.ResolvedInputs == nil || comparison.ResolvedInputs == nil {

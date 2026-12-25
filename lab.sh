@@ -34,12 +34,13 @@ Usage:
   ./lab.sh cmp <baseline-run-id> <comparison-run-id> [--json]
   ./lab.sh assoc <run-id> <report-path> <sha256>
   ./lab.sh pair handcrafted|REF-06 [node-a] [node-b]
+  ./lab.sh compare-throughput REF-06
   ./lab.sh down
   ./lab.sh help
 
 Aliases: --node|-n java|go|rust, --new|--fresh|-f, --repeat|-r, --version|-v,
   --follow|-f, start, ps, stop, tail, compare, associate-kernel-report,
-  compare-nodes.
+  compare-nodes, compare-throughput.
 
 Persistent ports default to node 8080, repository 8081 and manager 8082.
 Override them with SCREENINGLAB_NODE_PORT, SCREENINGLAB_REPOSITORY_PORT
@@ -609,6 +610,7 @@ case "$command" in
     ;;
   associate-kernel-report|assoc) [ "$#" -eq 3 ] || die "usage: ./lab.sh assoc <run-id> <report-path> <sha256>"; associate_kernel_report "$1" "$2" "$3" ;;
   compare-nodes|pair) exec "$REPOSITORY_ROOT/tools/compare-nodes.sh" "$@" ;;
+  compare-throughput) exec "$REPOSITORY_ROOT/tools/compare-throughput.sh" "$@" ;;
   logs|tail) logs "$@" ;;
   help|-h|--help) [ "$#" -eq 0 ] || die "usage: ./lab.sh help"; usage ;;
   *) die "unknown command '$command'; use ./lab.sh help" ;;

@@ -43,6 +43,8 @@ Select Go or Rust explicitly with `./lab.sh up go` or `./lab.sh up rust`; `./lab
 
 Run the [Java/Go/Rust comparison](#javagorust-comparison) with `./lab.sh compare-nodes handcrafted` or `./lab.sh compare-nodes REF-06`. This default runs all three nodes sequentially and reports each pair. Explicitly supply two distinct node kinds to keep a pairwise comparison.
 
+Run the M2.7.1 API throughput matrix with `./lab.sh compare-throughput REF-06`. It requires Python 3 before it starts services, refuses an active or recorded session, and retains 27 versioned throughput Runs, three legacy `benchmark:1` diagnostics, all comparisons, and a scaling summary under `lab-results/throughput-matrices/`. API-window rates, verified workload throughput, and native kernel measurements have separate timing scopes.
+
 Default addresses:
 
 | Service | Address |

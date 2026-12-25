@@ -24,6 +24,7 @@ type Job struct {
 	MeasurementProfile Identity        `json:"measurementProfile"`
 	Verification       Verification    `json:"verification"`
 	Suite              *SuiteReference `json:"suite,omitempty"`
+	SourceSuite        *SuiteReference `json:"sourceSuite,omitempty"`
 	WarmupPasses       int             `json:"warmupPasses,omitempty"`
 	RetentionProfile   Identity        `json:"retentionProfile,omitempty"`
 }
@@ -40,9 +41,14 @@ func (job Job) MarshalJSON() ([]byte, error) {
 	}
 	if job.SchemaVersion == JobSchemaVersion {
 		delete(fields, "suite")
+		delete(fields, "sourceSuite")
 		delete(fields, "warmupPasses")
 		delete(fields, "retentionProfile")
 	} else if job.SchemaVersion == JobSchemaVersionV2 {
+		delete(fields, "sourceSuite")
+		fields["warmupPasses"], _ = json.Marshal(job.WarmupPasses)
+	} else if job.SchemaVersion == JobSchemaVersionV3 {
+		delete(fields, "suite")
 		fields["warmupPasses"], _ = json.Marshal(job.WarmupPasses)
 	}
 	return json.Marshal(fields)
@@ -67,8 +73,9 @@ type JobFixture struct {
 }
 
 type Workload struct {
-	Type   string `json:"type"`
-	Passes int    `json:"passes"`
+	Type        string `json:"type"`
+	Passes      int    `json:"passes"`
+	Concurrency int    `json:"concurrency,omitempty"`
 }
 
 type Verification struct {
@@ -218,19 +225,34 @@ type ResolvedInputs struct {
 		CasesSHA256    string `json:"casesSha256"`
 		CaseCount      int    `json:"caseCount"`
 	} `json:"fixture"`
-	Node                NodeDescriptor  `json:"node"`
-	Workload            Workload        `json:"workload"`
-	MeasurementProfile  Identity        `json:"measurementProfile"`
-	Suite               *SuiteReference `json:"suite,omitempty"`
-	VerificationProfile Identity        `json:"verificationProfile,omitempty"`
-	RetentionProfile    Identity        `json:"retentionProfile,omitempty"`
-	WarmupPasses        int             `json:"warmupPasses,omitempty"`
-	DatasetCount        int             `json:"datasetCount,omitempty"`
-	PolicyCount         int             `json:"policyCount,omitempty"`
-	SourceRecordCount   int             `json:"sourceRecordCount,omitempty"`
-	NameOccurrenceCount int             `json:"nameOccurrenceCount,omitempty"`
-	RequestCount        int             `json:"requestCount,omitempty"`
-	SubjectsPerRequest  *int            `json:"subjectsPerRequest"`
+	Node                NodeDescriptor          `json:"node"`
+	Workload            Workload                `json:"workload"`
+	MeasurementProfile  Identity                `json:"measurementProfile"`
+	Suite               *SuiteReference         `json:"suite,omitempty"`
+	SourceSuite         *SuiteReference         `json:"sourceSuite,omitempty"`
+	APIExecution        *APIExecutionConditions `json:"apiExecution,omitempty"`
+	VerificationProfile Identity                `json:"verificationProfile,omitempty"`
+	RetentionProfile    Identity                `json:"retentionProfile,omitempty"`
+	WarmupPasses        int                     `json:"warmupPasses,omitempty"`
+	DatasetCount        int                     `json:"datasetCount,omitempty"`
+	PolicyCount         int                     `json:"policyCount,omitempty"`
+	SourceRecordCount   int                     `json:"sourceRecordCount,omitempty"`
+	NameOccurrenceCount int                     `json:"nameOccurrenceCount,omitempty"`
+	RequestCount        int                     `json:"requestCount,omitempty"`
+	SubjectsPerRequest  *int                    `json:"subjectsPerRequest"`
+}
+
+type APIExecutionConditions struct {
+	ExecutionModel        string   `json:"executionModel"`
+	ConfiguredConcurrency int      `json:"configuredConcurrency"`
+	WarmupPasses          int      `json:"warmupPasses"`
+	VerificationProfile   Identity `json:"verificationProfile"`
+	RetentionProfile      Identity `json:"retentionProfile"`
+	RequestTimeoutNS      int64    `json:"requestTimeoutNs"`
+	ConnectionPolicy      string   `json:"connectionPolicy"`
+	MaxRequestBytes       int64    `json:"maxRequestBytes"`
+	MaxResponseBytes      int64    `json:"maxResponseBytes"`
+	AggregateCaptureBytes int64    `json:"aggregateCaptureBytes"`
 }
 
 func (inputs ResolvedInputs) MarshalJSON() ([]byte, error) {
@@ -300,28 +322,58 @@ func (measurement DurationMeasurement) MarshalJSON() ([]byte, error) {
 }
 
 type BenchmarkResult struct {
-	MeasurementBoundary     string               `json:"measurementBoundary"`
-	MeasurementProfile      Identity             `json:"measurementProfile"`
-	CollectionMethod        string               `json:"collectionMethod"`
-	Units                   string               `json:"units"`
-	ResolutionAndValidation DurationMeasurement  `json:"resolutionAndValidation"`
-	Preparation             DurationMeasurement  `json:"preparation"`
-	WorkloadElapsed         DurationMeasurement  `json:"workloadElapsed"`
-	PerRequestRoundTrip     []int64              `json:"perRequestRoundTripNs"`
-	MinimumRoundTrip        DurationMeasurement  `json:"minimumRoundTrip"`
-	MaximumRoundTrip        DurationMeasurement  `json:"maximumRoundTrip"`
-	MeanRoundTrip           DurationMeasurement  `json:"meanRoundTrip"`
-	ResponseRatePerSecond   *float64             `json:"observedResponseRatePerSecond,omitempty"`
-	Release                 DurationMeasurement  `json:"release"`
-	TotalRun                DurationMeasurement  `json:"totalRun"`
-	Warmup                  *DurationMeasurement `json:"warmup,omitempty"`
-	Verification            *DurationMeasurement `json:"verification,omitempty"`
-	Persistence             *DurationMeasurement `json:"persistence,omitempty"`
-	Latency                 *LatencyStatistics   `json:"latencyStatistics,omitempty"`
-	AttemptedPerSecond      *float64             `json:"attemptedRequestsPerSecond,omitempty"`
-	VerifiedPerSecond       *float64             `json:"verifiedOutcomesPerSecond,omitempty"`
-	ExecutionModel          string               `json:"executionModel,omitempty"`
-	ProcessLifecycle        string               `json:"processLifecycle,omitempty"`
+	MeasurementBoundary     string                   `json:"measurementBoundary"`
+	MeasurementProfile      Identity                 `json:"measurementProfile"`
+	CollectionMethod        string                   `json:"collectionMethod"`
+	Units                   string                   `json:"units"`
+	ResolutionAndValidation DurationMeasurement      `json:"resolutionAndValidation"`
+	Preparation             DurationMeasurement      `json:"preparation"`
+	WorkloadElapsed         DurationMeasurement      `json:"workloadElapsed"`
+	PerRequestRoundTrip     []int64                  `json:"perRequestRoundTripNs"`
+	MinimumRoundTrip        DurationMeasurement      `json:"minimumRoundTrip"`
+	MaximumRoundTrip        DurationMeasurement      `json:"maximumRoundTrip"`
+	MeanRoundTrip           DurationMeasurement      `json:"meanRoundTrip"`
+	ResponseRatePerSecond   *float64                 `json:"observedResponseRatePerSecond,omitempty"`
+	Release                 DurationMeasurement      `json:"release"`
+	TotalRun                DurationMeasurement      `json:"totalRun"`
+	Warmup                  *DurationMeasurement     `json:"warmup,omitempty"`
+	Verification            *DurationMeasurement     `json:"verification,omitempty"`
+	Persistence             *DurationMeasurement     `json:"persistence,omitempty"`
+	Latency                 *LatencyStatistics       `json:"latencyStatistics,omitempty"`
+	AttemptedPerSecond      *float64                 `json:"attemptedRequestsPerSecond,omitempty"`
+	VerifiedPerSecond       *float64                 `json:"verifiedOutcomesPerSecond,omitempty"`
+	ExecutionModel          string                   `json:"executionModel,omitempty"`
+	ProcessLifecycle        string                   `json:"processLifecycle,omitempty"`
+	ScreeningAPIMeasurement *ScreeningAPIMeasurement `json:"screeningApiMeasurement,omitempty"`
+}
+
+type ScreeningAPIMeasurement struct {
+	ExecutionState                    string             `json:"executionState"`
+	ExecutionModel                    string             `json:"executionModel"`
+	MeasurementBoundary               string             `json:"measurementBoundary"`
+	MonotonicClock                    string             `json:"monotonicClock"`
+	CollectionMethod                  string             `json:"collectionMethod"`
+	ProcessLifecycle                  string             `json:"processLifecycle"`
+	Units                             string             `json:"units"`
+	ConfiguredConcurrency             int                `json:"configuredConcurrency"`
+	PeakObservedInFlight              int                `json:"peakObservedInFlight"`
+	WarmupAttemptedRequests           int                `json:"warmupAttemptedRequests"`
+	WarmupVerifiedOutcomes            int                `json:"warmupVerifiedOutcomes"`
+	WarmupElapsedNS                   int64              `json:"warmupElapsedNs"`
+	WarmupLatency                     *LatencyStatistics `json:"warmupRequestLatency,omitempty"`
+	MeasuredElapsedNS                 int64              `json:"measuredElapsedNs"`
+	AttemptedRequests                 int                `json:"attemptedRequests"`
+	CompletedResponses                int                `json:"completedResponses"`
+	ValidOutcomes                     int                `json:"validOutcomes"`
+	VerifiedOutcomes                  int                `json:"verifiedOutcomes"`
+	AttemptedRequestsPerSecond        *float64           `json:"attemptedRequestsPerSecond"`
+	CompletedResponsesPerSecond       *float64           `json:"completedResponsesPerSecond"`
+	ValidOutcomesPerSecond            *float64           `json:"validOutcomesPerSecond"`
+	Latency                           *LatencyStatistics `json:"requestLatency,omitempty"`
+	VerificationDurationNS            *int64             `json:"postMeasurementVerificationNs,omitempty"`
+	PersistenceDurationNS             *int64             `json:"postMeasurementPersistenceNs,omitempty"`
+	EndToEndVerifiedWorkloadElapsedNS *int64             `json:"endToEndVerifiedWorkloadElapsedNs,omitempty"`
+	EndToEndBoundary                  string             `json:"endToEndBoundary,omitempty"`
 }
 
 type LatencyStatistics struct {
