@@ -2,6 +2,7 @@ use crate::normalization::{normalize, permitted_listed_name};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 pub const ENGINE_NAME: &str = "rust-reference-screening-engine";
 pub const ENGINE_VERSION: &str = "1";
@@ -268,7 +269,7 @@ struct PreparedRecord {
 #[derive(Clone)]
 struct PreparedPolicy {
     policy: Policy,
-    records: Vec<Vec<PreparedRecord>>,
+    records: Vec<Arc<Vec<PreparedRecord>>>,
 }
 #[derive(Clone)]
 pub struct PreparedSnapshot {
@@ -364,6 +365,78 @@ fn policy_digest(p: &Policy) -> String {
     w.finish()
 }
 
+fn semantic_fingerprint(datasets: &[Dataset], policies: &[Policy]) -> Result<String, String> {
+    let by_id: HashMap<_, _> = datasets
+        .iter()
+        .map(|dataset| {
+            (
+                (
+                    dataset.identity.id.clone(),
+                    dataset.identity.version.clone(),
+                ),
+                dataset,
+            )
+        })
+        .collect();
+    let mut keys = HashSet::new();
+    for policy in policies {
+        for dataset in &policy.datasets {
+            keys.insert((
+                dataset.id.clone(),
+                dataset.version.clone(),
+                policy.normalization.id.clone(),
+            ));
+        }
+    }
+    let mut dataset_digests = Vec::new();
+    for (id, version, mode) in keys {
+        let dataset = *by_id
+            .get(&(id.clone(), version.clone()))
+            .ok_or("dataset missing")?;
+        dataset_digests.push((Identity { id, version }, dataset_digest(dataset), mode));
+    }
+    dataset_digests.sort_by(|a, b| {
+        java_cmp(&a.0.id, &b.0.id)
+            .then(java_cmp(&a.0.version, &b.0.version))
+            .then(java_cmp(&a.2, &b.2))
+    });
+    let mut policy_digests: Vec<_> = policies
+        .iter()
+        .map(|p| (p.identity.clone(), policy_digest(p)))
+        .collect();
+    policy_digests
+        .sort_by(|a, b| java_cmp(&a.0.id, &b.0.id).then(java_cmp(&a.0.version, &b.0.version)));
+    let mut w = Fingerprint::new();
+    w.text(FINGERPRINT_ALGORITHM);
+    w.int(dataset_digests.len());
+    for (id, digest, mode) in &dataset_digests {
+        w.text(&id.id);
+        w.text(&id.version);
+        w.text(digest);
+        w.text(mode);
+        w.text("1");
+    }
+    w.int(policy_digests.len());
+    for (id, digest) in &policy_digests {
+        w.text(&id.id);
+        w.text(&id.version);
+        w.text(digest);
+    }
+    for (id, _, mode) in &dataset_digests {
+        let dataset = *by_id
+            .get(&(id.id.clone(), id.version.clone()))
+            .ok_or("dataset missing")?;
+        w.int(dataset.records.len());
+        for record in &dataset.records {
+            w.int(record.names.len());
+            for name in &record.names {
+                w.text(&normalize(&name.value, mode).ok_or("normalization failed")?);
+            }
+        }
+    }
+    Ok(w.finish())
+}
+
 pub fn prepare(
     reference: Reference,
     manifest_bytes: &[u8],
@@ -375,6 +448,27 @@ pub fn prepare(
     }
     let manifest: Manifest =
         crate::wire::decode(manifest_bytes).map_err(|e| format!("invalid manifest: {e}"))?;
+    let manifest_value: serde_json::Value =
+        crate::wire::decode(manifest_bytes).map_err(|e| format!("invalid manifest: {e}"))?;
+    let payloads = manifest_value
+        .get("payloads")
+        .and_then(serde_json::Value::as_object)
+        .ok_or("manifest payloads must be an object")?;
+    for (name, count_key) in [
+        ("datasets.json", "datasetCount"),
+        ("policies.json", "policyCount"),
+    ] {
+        let descriptor = payloads
+            .get(name)
+            .and_then(serde_json::Value::as_object)
+            .ok_or("manifest payload descriptor must be an object")?;
+        let expected = ["schemaVersion", "sha256", count_key];
+        if descriptor.len() != expected.len()
+            || expected.iter().any(|key| !descriptor.contains_key(*key))
+        {
+            return Err(format!("invalid {name} payload descriptor schema"));
+        }
+    }
     if manifest.schema_version != MANIFEST_SCHEMA
         || java_blank(&manifest.identity.id)
         || java_blank(&manifest.identity.version)
@@ -475,8 +569,9 @@ pub fn prepare(
         return Err("manifest counts mismatch".into());
     }
     let mut policy_map = HashMap::new();
-    let mut policy_digests = Vec::new();
     let mut prepared_keys = HashSet::new();
+    let mut prepared_datasets: HashMap<(String, String, String), Arc<Vec<PreparedRecord>>> =
+        HashMap::new();
     let mut prepared_name_count = 0usize;
     let mut actual_capabilities = std::collections::BTreeSet::new();
     for p in &policies.policies {
@@ -524,14 +619,13 @@ pub fn prepare(
                 id.version.clone(),
                 p.normalization.id.clone(),
             );
-            if prepared_keys.insert(prepared_key) {
+            if prepared_keys.insert(prepared_key.clone()) {
                 for record in &d.records {
                     prepared_name_count =
                         add_prepared_name_count(prepared_name_count, record.names.len())
                             .map_err(str::to_owned)?;
                 }
             }
-            let mut group = Vec::new();
             for r in &d.records {
                 let key = (
                     r.source_identity.authority.clone(),
@@ -544,22 +638,34 @@ pub fn prepare(
                 if r.names.is_empty() {
                     return Err("selected record has no names".into());
                 }
-                let mut pn = Vec::new();
-                for n in &r.names {
-                    if p.normalization.id == "NFC_LOWER_ROOT" && !permitted_listed_name(&n.value) {
-                        return Err("incompatible NFC listed-name repertoire".into());
-                    }
-                    pn.push(PreparedName {
-                        original: n.clone(),
-                        comparison: normalize(&n.value, &p.normalization.id)
-                            .ok_or("unsupported normalization")?,
-                    })
+                if p.normalization.id == "NFC_LOWER_ROOT"
+                    && r.names.iter().any(|n| !permitted_listed_name(&n.value))
+                {
+                    return Err("incompatible NFC listed-name repertoire".into());
                 }
-                group.push(PreparedRecord {
-                    identity: r.source_identity.clone(),
-                    names: pn,
-                })
             }
+            let group = if let Some(group) = prepared_datasets.get(&prepared_key) {
+                Arc::clone(group)
+            } else {
+                let mut group = Vec::with_capacity(d.records.len());
+                for r in &d.records {
+                    let mut pn = Vec::with_capacity(r.names.len());
+                    for n in &r.names {
+                        pn.push(PreparedName {
+                            original: n.clone(),
+                            comparison: normalize(&n.value, &p.normalization.id)
+                                .ok_or("unsupported normalization")?,
+                        })
+                    }
+                    group.push(PreparedRecord {
+                        identity: r.source_identity.clone(),
+                        names: pn,
+                    });
+                }
+                let group = Arc::new(group);
+                prepared_datasets.insert(prepared_key, Arc::clone(&group));
+                group
+            };
             groups.push(group);
             actual_capabilities.insert((
                 "matching-strategy".to_owned(),
@@ -572,7 +678,6 @@ pub fn prepare(
                 p.normalization.version.clone(),
             ));
         }
-        policy_digests.push((p.identity.clone(), policy_digest(p)));
         policy_map.insert(
             (p.identity.id.clone(), p.identity.version.clone()),
             PreparedPolicy {
@@ -606,56 +711,9 @@ pub fn prepare(
     if declared_capabilities != actual_capabilities {
         return Err("declared semantic capabilities do not match policy requirements".into());
     }
-    let mut dataset_digests = Vec::new();
-    for (id, version, mode) in &prepared_keys {
-        let d = *by_id
-            .get(&(id.clone(), version.clone()))
-            .ok_or("dataset missing")?;
-        dataset_digests.push((
-            Identity {
-                id: id.clone(),
-                version: version.clone(),
-            },
-            dataset_digest(d),
-            mode.clone(),
-        ))
-    }
-    dataset_digests.sort_by(|a, b| {
-        java_cmp(&a.0.id, &b.0.id)
-            .then(java_cmp(&a.0.version, &b.0.version))
-            .then(java_cmp(&a.2, &b.2))
-    });
-    policy_digests
-        .sort_by(|a, b| java_cmp(&a.0.id, &b.0.id).then(java_cmp(&a.0.version, &b.0.version)));
-    let mut w = Fingerprint::new();
-    w.text(FINGERPRINT_ALGORITHM);
-    w.int(dataset_digests.len());
-    for (id, digest, mode) in &dataset_digests {
-        w.text(&id.id);
-        w.text(&id.version);
-        w.text(digest);
-        w.text(mode);
-        w.text("1")
-    }
-    w.int(policy_digests.len());
-    for (id, digest) in &policy_digests {
-        w.text(&id.id);
-        w.text(&id.version);
-        w.text(digest)
-    }
-    for (id, _, mode) in &dataset_digests {
-        let d = *by_id
-            .get(&(id.id.clone(), id.version.clone()))
-            .ok_or("dataset missing")?;
-        w.int(d.records.len());
-        for r in &d.records {
-            w.int(r.names.len());
-            for n in &r.names {
-                w.text(&normalize(&n.value, mode).ok_or("normalization failed")?)
-            }
-        }
-    }
-    if w.finish() != reference.semantic_fingerprint {
+    if semantic_fingerprint(&datasets.datasets, &policies.policies)?
+        != reference.semantic_fingerprint
+    {
         return Err("semantic fingerprint mismatch".into());
     }
     Ok(PreparedSnapshot {
@@ -775,7 +833,7 @@ impl PreparedSnapshot {
         }
         for (subject, names) in normalized {
             for group in &p.records {
-                for record in group {
+                for record in group.iter() {
                     let mut evidence = Vec::new();
                     for (req, cmp) in &names {
                         for listed in &record.names {
@@ -1134,5 +1192,58 @@ mod tests {
             add_prepared_name_count(usize::MAX, 1),
             Err("prepared-name count overflow")
         );
+    }
+
+    #[test]
+    fn rejects_foreign_payload_count_members_including_null_with_recomputed_hashes() {
+        for (descriptor_name, foreign_key) in [
+            ("datasets.json", "policyCount"),
+            ("policies.json", "datasetCount"),
+        ] {
+            for value in [serde_json::Value::Null, serde_json::json!(0)] {
+                let (mut manifest, datasets, policies) = bundle_values();
+                manifest["payloads"][descriptor_name][foreign_key] = value;
+                assert!(
+                    attempt_bundle(manifest, json_bytes(&datasets), json_bytes(&policies)).is_err()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn policies_share_prepared_dataset_storage_for_same_normalization() {
+        let (mut manifest, datasets, mut policies) = bundle_values();
+        let mut duplicate = policies["policies"][0].clone();
+        duplicate["identity"]["id"] = "fixture-identity-copy".into();
+        policies["policies"].as_array_mut().unwrap().push(duplicate);
+        manifest["counts"]["policies"] = 3.into();
+        manifest["payloads"]["policies.json"]["policyCount"] = 3.into();
+        manifest["semanticFingerprint"] = semantic_fingerprint(
+            &serde_json::from_value::<DatasetsPayload>(datasets.clone())
+                .unwrap()
+                .datasets,
+            &serde_json::from_value::<PoliciesPayload>(policies.clone())
+                .unwrap()
+                .policies,
+        )
+        .unwrap()
+        .into();
+        let prepared =
+            attempt_bundle(manifest, json_bytes(&datasets), json_bytes(&policies)).unwrap();
+        let first = &prepared.policies[&(String::from("fixture-identity"), String::from("1"))];
+        let third = &prepared.policies[&(String::from("fixture-identity-copy"), String::from("1"))];
+        assert!(Arc::ptr_eq(&first.records[0], &third.records[0]));
+        let unique_physical_groups: HashSet<_> = prepared
+            .policies
+            .values()
+            .flat_map(|policy| {
+                policy
+                    .records
+                    .iter()
+                    .map(|records| Arc::as_ptr(records) as usize)
+            })
+            .collect();
+        assert_eq!(prepared.policies.len(), 3);
+        assert_eq!(unique_physical_groups.len(), 2);
     }
 }

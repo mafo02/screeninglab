@@ -5,6 +5,7 @@ REPOSITORY_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 LAB_SH=${SCREENINGLAB_LAB_COMMAND:-"$REPOSITORY_ROOT/lab.sh"}
 SESSION_FILE=${SCREENINGLAB_SESSION_FILE:-"$REPOSITORY_ROOT/.lab/session.json"}
 RESULT_DIR=${SCREENINGLAB_RESULTS_DIR:-"$REPOSITORY_ROOT/lab-results"}
+PYTHON3=${SCREENINGLAB_PYTHON:-python3}
 COMPARE_SESSION_ACTIVE=0
 COMPARE_OUTPUT_FILE=
 ARCHIVE_DIR=
@@ -83,7 +84,7 @@ publish_ref06() {
 print_functional_equivalent() {
   eq_baseline=$1 eq_comparison=$2
   if "$LAB_SH" cmp "$eq_baseline" "$eq_comparison" --json >"$COMPARE_OUTPUT_FILE" 2>&1; then
-    if python3 "$REPOSITORY_ROOT/tools/validate-comparison-response.py" "$COMPARE_OUTPUT_FILE"; then
+    if "$PYTHON3" "$REPOSITORY_ROOT/tools/validate-comparison-response.py" "$COMPARE_OUTPUT_FILE"; then
       echo "Functional equivalent: true"
     else
       cat "$COMPARE_OUTPUT_FILE"
@@ -136,6 +137,7 @@ elif [ "$#" -eq 4 ]; then node_a=$2 node_b=$3 node_c=$4 node_count=3
 else usage; exit 2
 fi
 [ ! -e "$SESSION_FILE" ] || die "compare-nodes requires no active or recorded session; inspect ./lab.sh status, then run ./lab.sh down"
+command -v "$PYTHON3" >/dev/null 2>&1 || die "Python 3 is required for strict comparison response validation: $PYTHON3"
 command -v mktemp >/dev/null 2>&1 || die "required command not found: mktemp"
 case "$selected_workload" in handcrafted|REF-06) ;; *) usage; exit 2 ;; esac
 if [ "$node_count" -eq 3 ]; then node_kinds="$node_a $node_b $node_c"; else node_kinds="$node_a $node_b"; fi

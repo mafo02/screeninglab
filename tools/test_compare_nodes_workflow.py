@@ -93,6 +93,31 @@ class CompareNodesWorkflowTest(unittest.TestCase):
         self.assertIn("down", calls)
         self.assertFalse(active)
 
+    def test_missing_python_fails_before_services_start(self):
+        with tempfile.TemporaryDirectory() as directory:
+            temp = pathlib.Path(directory)
+            fake = temp / "fake-lab.sh"
+            session = temp / "session.json"
+            log = temp / "calls.log"
+            fake.write_text(f"#!/bin/sh\necho \"$*\" >> {str(log)!r}\n", encoding="utf-8")
+            fake.chmod(0o755)
+            result = subprocess.run(
+                [str(SCRIPT), "handcrafted", "java", "go"],
+                cwd=ROOT,
+                env=os.environ | {
+                    "SCREENINGLAB_LAB_COMMAND": str(fake),
+                    "SCREENINGLAB_SESSION_FILE": str(session),
+                    "SCREENINGLAB_PYTHON": str(temp / "missing-python3"),
+                },
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Python 3 is required", result.stderr)
+            self.assertFalse(log.exists())
+            self.assertFalse(session.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

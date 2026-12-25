@@ -10,7 +10,8 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, ExitStatus, Stdio},
+    thread,
     time::Instant,
 };
 
@@ -112,15 +113,55 @@ fn expected_projection(mut value: Value, outcome: &Outcome) -> Value {
     }
     value
 }
-fn verify_cases(snapshot: &PreparedSnapshot, cases: &[Case]) -> Result<(), String> {
+struct ConformanceFailure {
+    message: String,
+    cases_checked: usize,
+    mismatch_count: usize,
+    mismatch_examples: Vec<Value>,
+}
+
+impl From<String> for ConformanceFailure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            cases_checked: 0,
+            mismatch_count: 0,
+            mismatch_examples: Vec::new(),
+        }
+    }
+}
+
+fn verify_cases(snapshot: &PreparedSnapshot, cases: &[Case]) -> Result<usize, ConformanceFailure> {
+    let mut cases_checked = 0;
+    let mut mismatch_count = 0;
+    let mut mismatch_examples = Vec::new();
     for case in cases {
         if case.schema_version != "screeninglab-fixture-case-v1"
             || !matches!(case.origin.as_str(), "handcrafted" | "reference-generated")
         {
-            return Err(format!("case {} has unsupported schema", case.ordinal));
+            return Err(ConformanceFailure {
+                message: format!("case {} has unsupported schema", case.ordinal),
+                cases_checked,
+                mismatch_count,
+                mismatch_examples,
+            });
         }
-        let (outcome, _) = snapshot.evaluate(&case.request)?;
-        let mut actual = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
+        cases_checked += 1;
+        let outcome = snapshot
+            .evaluate(&case.request)
+            .map_err(|error| ConformanceFailure {
+                message: format!("case {} evaluation failed: {error}", case.ordinal),
+                cases_checked,
+                mismatch_count,
+                mismatch_examples: mismatch_examples.clone(),
+            })?
+            .0;
+        let mut actual = serde_json::to_value(&outcome).map_err(|error| ConformanceFailure {
+            message: format!("case {} outcome encoding failed: {error}", case.ordinal),
+            cases_checked,
+            mismatch_count,
+            mismatch_examples: mismatch_examples.clone(),
+        })?;
         if let Some(snapshot) = actual
             .get_mut("attribution")
             .and_then(Value::as_object_mut)
@@ -131,13 +172,27 @@ fn verify_cases(snapshot: &PreparedSnapshot, cases: &[Case]) -> Result<(), Strin
         }
         let expected = expected_projection(case.expected.clone(), &outcome);
         if actual != expected {
-            return Err(format!(
-                "case {} full outcome mismatch: actual={} expected={}",
-                case.ordinal, actual, expected
-            ));
+            mismatch_count += 1;
+            if mismatch_examples.len() < 20 {
+                mismatch_examples.push(json!({
+                    "ordinal":case.ordinal,
+                    "field_path":"outcome",
+                    "expected":expected.to_string(),
+                    "actual":actual.to_string()
+                }));
+            }
         }
     }
-    Ok(())
+    if mismatch_count == 0 {
+        Ok(cases_checked)
+    } else {
+        Err(ConformanceFailure {
+            message: format!("{mismatch_count} full outcome mismatch(es)"),
+            cases_checked,
+            mismatch_count,
+            mismatch_examples,
+        })
+    }
 }
 fn config(
     root: &Path,
@@ -201,12 +256,17 @@ fn root() -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .map_err(|_| "SCREENINGLAB_ROOT is required; use bench.sh".into())
 }
-fn conformance(fixture_path: &Path, handcrafted: &Path) -> Result<usize, String> {
+fn conformance(fixture_path: &Path, handcrafted: &Path) -> Result<usize, ConformanceFailure> {
     let (s, c, _, _, _) = fixture(fixture_path)?;
-    verify_cases(&s, &c)?;
+    let reference_checked = verify_cases(&s, &c)?;
     let (h, hc, _, _, _) = fixture(handcrafted)?;
-    verify_cases(&h, &hc)?;
-    Ok(c.len() + hc.len())
+    match verify_cases(&h, &hc) {
+        Ok(handcrafted_checked) => Ok(reference_checked + handcrafted_checked),
+        Err(mut failure) => {
+            failure.cases_checked += reference_checked;
+            Err(failure)
+        }
+    }
 }
 
 pub fn entry() -> Result<(), (i32, String)> {
@@ -217,24 +277,46 @@ pub fn entry() -> Result<(), (i32, String)> {
             return Err((2, "conformance arguments are incomplete".into()));
         }
         println!("{READY}");
-        let n = conformance(Path::new(&args[1]), Path::new(&args[2])).map_err(|e| (5, e))?;
-        println!("{{\"casesChecked\":{n}}}");
-        return Ok(());
+        return match conformance(Path::new(&args[1]), Path::new(&args[2])) {
+            Ok(n) => {
+                println!("{{\"casesChecked\":{n},\"mismatchCount\":0,\"mismatchExamples\":[]}}");
+                Ok(())
+            }
+            Err(failure) => {
+                println!(
+                    "{}",
+                    json!({
+                        "casesChecked":failure.cases_checked,
+                        "mismatchCount":failure.mismatch_count,
+                        "mismatchExamples":failure.mismatch_examples
+                    })
+                );
+                Err((5, failure.message))
+            }
+        };
     }
     if args.first().is_some_and(|x| x == "--worker") {
         if args.len() != 5 {
             return Err((2, "worker arguments are incomplete".into()));
         }
         println!("{READY}");
-        let value = worker(
+        let value = match worker(
             Path::new(&args[1]),
             Path::new(&args[2]),
             Path::new(&args[3]),
             args[4]
                 .parse()
                 .map_err(|_| (2, "invalid repetition index".into()))?,
-        )
-        .map_err(|e| (4, e))?;
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                println!(
+                    "{}",
+                    json!({"workerFailure":{"message":error.message,"partialRepetition":error.partial}})
+                );
+                return Err((4, error.message));
+            }
+        };
         println!(
             "{}",
             serde_json::to_string(&value).map_err(|e| (4, e.to_string()))?
@@ -268,16 +350,62 @@ pub fn entry() -> Result<(), (i32, String)> {
             handcrafted.to_str().unwrap(),
         ],
     );
-    let (conf_elapsed, conformance_error) = match conformance_result {
-        Ok((conf, elapsed)) => match serde_json::from_slice::<Value>(&conf) {
-            Ok(checked) if checked["casesChecked"] == 1010 => (Some(elapsed), None),
-            Ok(_) => (
-                None,
-                Some("independent conformance count differs from 1010".to_owned()),
-            ),
-            Err(error) => (None, Some(format!("invalid conformance response: {error}"))),
-        },
-        Err(error) => (None, Some(error)),
+    let (
+        conf_startup,
+        conf_elapsed,
+        conf_checked,
+        conf_mismatches,
+        conf_examples,
+        conformance_error,
+    ) = match conformance_result {
+        Ok(child) => {
+            let checked = serde_json::from_slice::<Value>(&child.stdout).ok();
+            let count = checked
+                .as_ref()
+                .and_then(|v| v["casesChecked"].as_u64())
+                .unwrap_or(0) as usize;
+            let mismatches = checked
+                .as_ref()
+                .and_then(|v| v["mismatchCount"].as_u64())
+                .unwrap_or(0) as usize;
+            let examples = checked
+                .as_ref()
+                .and_then(|v| v["mismatchExamples"].as_array())
+                .cloned()
+                .unwrap_or_default();
+            let error = if !child.ready {
+                Some(format!(
+                    "conformance child ready marker missing: {}",
+                    child.stderr
+                ))
+            } else if !child.status.success() {
+                Some(format!(
+                    "conformance child failed: {}; cases_checked={count}, mismatches={mismatches}",
+                    child.stderr.trim()
+                ))
+            } else if count != 1010 {
+                Some(format!(
+                    "independent conformance count differs from 1010: {count}"
+                ))
+            } else if mismatches != 0 {
+                Some(format!(
+                    "independent conformance reported {mismatches} mismatches"
+                ))
+            } else if checked.is_none() {
+                Some("invalid conformance response JSON".to_owned())
+            } else {
+                None
+            };
+            (
+                Some(child.startup_ns),
+                Some(child.elapsed_ns),
+                count,
+                mismatches,
+                examples,
+                error,
+            )
+        }
+        Err(error) => (None, None, 0, 0, Vec::new(), Some(error)),
     };
     if let Some(error) = conformance_error {
         let report = make_report(ReportInput {
@@ -289,6 +417,10 @@ pub fn entry() -> Result<(), (i32, String)> {
             repetitions: Vec::new(),
             id,
             conformance_elapsed: conf_elapsed,
+            conformance_startup: conf_startup,
+            conformance_checked: conf_checked,
+            conformance_mismatches: conf_mismatches,
+            conformance_examples: conf_examples,
             state: "failed",
             conformance_state: "failed",
             extra_diagnostics: vec![diagnostic("error", "CONFORMANCE_FAILED", &error)],
@@ -317,9 +449,30 @@ pub fn entry() -> Result<(), (i32, String)> {
                 &index.to_string(),
             ],
         );
-        let (data, startup) = match worker_result {
-            Ok(result) => result,
-            Err(error) => {
+        let child = match worker_result {
+            Ok(result) if result.ready && result.status.success() => result,
+            Ok(result) => {
+                let response = serde_json::from_slice::<Value>(&result.stdout).ok();
+                let failure = response.as_ref().and_then(|v| v.get("workerFailure"));
+                let error = failure
+                    .and_then(|v| v["message"].as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        format!(
+                            "worker ready={}, status={}, stderr={}",
+                            result.ready,
+                            result.status,
+                            result.stderr.trim()
+                        )
+                    });
+                if let Some(partial) = failure
+                    .and_then(|v| v.get("partialRepetition"))
+                    .filter(|v| v.is_object())
+                {
+                    let mut partial = partial.clone();
+                    partial["phase_durations_ns"]["process_startup"] = json!(result.startup_ns);
+                    reps.push(partial);
+                }
                 let report = make_report(ReportInput {
                     root: &root,
                     suite: &suite,
@@ -329,6 +482,10 @@ pub fn entry() -> Result<(), (i32, String)> {
                     repetitions: reps,
                     id,
                     conformance_elapsed: conf_elapsed,
+                    conformance_startup: conf_startup,
+                    conformance_checked: conf_checked,
+                    conformance_mismatches: conf_mismatches,
+                    conformance_examples: conf_examples.clone(),
                     state: "failed",
                     conformance_state: "passed",
                     extra_diagnostics: vec![{
@@ -353,7 +510,43 @@ pub fn entry() -> Result<(), (i32, String)> {
                 );
                 return Err((4, error));
             }
+            Err(error) => {
+                let report = make_report(ReportInput {
+                    root: &root,
+                    suite: &suite,
+                    suite_raw: &bytes,
+                    workload: &w,
+                    fixture: &fixture_path,
+                    repetitions: reps,
+                    id,
+                    conformance_elapsed: conf_elapsed,
+                    conformance_startup: conf_startup,
+                    conformance_checked: conf_checked,
+                    conformance_mismatches: conf_mismatches,
+                    conformance_examples: conf_examples.clone(),
+                    state: "failed",
+                    conformance_state: "passed",
+                    extra_diagnostics: vec![diagnostic(
+                        "error",
+                        "WORKER_FAILED",
+                        &format!("repetition {index} failed to launch: {error}"),
+                    )],
+                });
+                publish_bundle(&stage, &final_path, &report).map_err(|publish_error| {
+                    (
+                        4,
+                        format!("{error}; diagnostic report publication failed: {publish_error}"),
+                    )
+                })?;
+                println!(
+                    "diagnostic report: {}",
+                    final_path.join("report.json").display()
+                );
+                return Err((4, error));
+            }
         };
+        let data = child.stdout;
+        let startup = child.startup_ns;
         let mut result: Value = match serde_json::from_slice(&data) {
             Ok(result) => result,
             Err(error) => {
@@ -367,6 +560,10 @@ pub fn entry() -> Result<(), (i32, String)> {
                     repetitions: reps,
                     id,
                     conformance_elapsed: conf_elapsed,
+                    conformance_startup: conf_startup,
+                    conformance_checked: conf_checked,
+                    conformance_mismatches: conf_mismatches,
+                    conformance_examples: conf_examples.clone(),
                     state: "failed",
                     conformance_state: "passed",
                     extra_diagnostics: vec![diagnostic("error", "WORKER_FAILED", &message)],
@@ -393,6 +590,10 @@ pub fn entry() -> Result<(), (i32, String)> {
         repetitions: reps,
         id,
         conformance_elapsed: conf_elapsed,
+        conformance_startup: conf_startup,
+        conformance_checked: conf_checked,
+        conformance_mismatches: conf_mismatches,
+        conformance_examples: conf_examples,
         state: "complete",
         conformance_state: "passed",
         extra_diagnostics: Vec::new(),
@@ -404,7 +605,16 @@ pub fn entry() -> Result<(), (i32, String)> {
 fn option_value(args: &[String], name: &str) -> Option<String> {
     args.windows(2).find(|p| p[0] == name).map(|p| p[1].clone())
 }
-fn run_child(exe: &Path, args: &[&str]) -> Result<(Vec<u8>, u128), String> {
+struct ChildOutput {
+    stdout: Vec<u8>,
+    stderr: String,
+    status: ExitStatus,
+    ready: bool,
+    startup_ns: u128,
+    elapsed_ns: u128,
+}
+
+fn run_child(exe: &Path, args: &[&str]) -> Result<ChildOutput, String> {
     let start = Instant::now();
     let mut child = Command::new(exe)
         .args(args)
@@ -413,25 +623,121 @@ fn run_child(exe: &Path, args: &[&str]) -> Result<(Vec<u8>, u128), String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().ok_or("child stdout missing")?;
+    let stderr = child.stderr.take().ok_or("child stderr missing")?;
+    let stderr_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = BufReader::new(stderr).read_to_end(&mut bytes);
+        (result, bytes)
+    });
     let mut reader = BufReader::new(stdout);
     let mut marker = String::new();
-    reader.read_line(&mut marker).map_err(|e| e.to_string())?;
+    let marker_read = reader.read_line(&mut marker);
     let startup = start.elapsed().as_nanos();
-    if marker != READY {
+    let ready = marker_read.is_ok() && marker == READY;
+    if !ready {
         let _ = child.kill();
-        return Err(format!("worker ready marker missing: {marker:?}"));
     }
     let mut data = Vec::new();
-    reader.read_to_end(&mut data).map_err(|e| e.to_string())?;
+    let stdout_error = reader
+        .read_to_end(&mut data)
+        .err()
+        .map(|error| error.to_string());
     let status = child.wait().map_err(|e| e.to_string())?;
-    if !status.success() {
-        let mut error = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            let _ = stderr.read_to_string(&mut error);
-        }
-        return Err(format!("child failed: {error}"));
+    let elapsed = start.elapsed().as_nanos();
+    let (stderr_result, stderr_bytes) =
+        stderr_reader.join().map_err(|_| "stderr reader panicked")?;
+    stderr_result.map_err(|error| format!("read child stderr: {error}"))?;
+    if let Some(error) = stdout_error {
+        return Err(format!(
+            "read child stdout: {error}; stderr={}",
+            String::from_utf8_lossy(&stderr_bytes)
+        ));
     }
-    Ok((data, startup))
+    Ok(ChildOutput {
+        stdout: data,
+        stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+        status,
+        ready,
+        startup_ns: startup,
+        elapsed_ns: elapsed,
+    })
+}
+
+#[derive(Debug)]
+struct WorkerFailure {
+    message: String,
+    partial: Option<Value>,
+}
+
+impl From<String> for WorkerFailure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            partial: None,
+        }
+    }
+}
+
+impl From<&str> for WorkerFailure {
+    fn from(message: &str) -> Self {
+        Self {
+            message: message.to_owned(),
+            partial: None,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn failed_repetition(
+    index: usize,
+    stage: &Path,
+    samples: &[u64],
+    attempted: usize,
+    returned: usize,
+    statuses: &BTreeMap<&str, usize>,
+    decisions: &BTreeMap<&str, usize>,
+    submitted: usize,
+    selected: usize,
+    loop_elapsed: u128,
+    phase: Value,
+    measured: Option<&str>,
+    untimed: Option<&str>,
+    message: &str,
+) -> Result<Value, String> {
+    fs::create_dir_all(stage.join("samples")).map_err(|error| error.to_string())?;
+    let path = format!("samples/ref-06-rust-{index:02}-latency-ns.jsonl");
+    let raw = samples
+        .iter()
+        .map(|sample| format!("{sample}\n"))
+        .collect::<String>()
+        .into_bytes();
+    fs::write(stage.join(&path), &raw).map_err(|error| error.to_string())?;
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let rank = |percentile: f64| -> Option<u64> {
+        (!sorted.is_empty())
+            .then(|| sorted[(percentile * sorted.len() as f64).ceil().max(1.0) as usize - 1])
+    };
+    let low = [("p50", 0.5), ("p95", 0.95), ("p99", 0.99), ("p99.9", 0.999)]
+        .into_iter()
+        .filter_map(|(name, percentile)| {
+            (p_value_rank(percentile, sorted.len()) < 20).then_some(name)
+        })
+        .collect::<Vec<_>>();
+    let mean = (!samples.is_empty())
+        .then(|| samples.iter().map(|sample| *sample as f64).sum::<f64>() / samples.len() as f64);
+    Ok(json!({
+        "repetition_id":format!("rust-{index:02}"), "state":"failed", "phase_durations_ns":phase,
+        "attempted_evaluations":attempted,"returned_evaluations":returned,
+        "status_counts":statuses,"decision_counts":decisions,"subjects_submitted":submitted,"subjects_selected":selected,
+        "loop_elapsed_ns":loop_elapsed,"throughput_evaluations_per_second":(loop_elapsed > 0).then(|| returned as f64 * 1e9 / loop_elapsed as f64),
+        "latency":{"sample_count":samples.len(),"minimum_ns":sorted.first(),"maximum_ns":sorted.last(),"mean_ns":mean,
+            "p50_ns":rank(0.5),"p95_ns":rank(0.95),"p99_ns":rank(0.99),"p99_9_ns":rank(0.999),"low_sample_percentiles":low,
+            "samples":{"kind":"sidecar","path":path,"count":samples.len(),"sha256":sha(&raw),"encoding":"utf-8-lf-decimal-nanoseconds-v1","unit":"ns"}},
+        "digest_validation":{"algorithm":"screeninglab-semantic-outcome-checksum-v1","measured_sha256":measured,"untimed_sha256":untimed,
+            "matches_untimed":match (measured,untimed) { (Some(a),Some(b)) => Some(a == b), _ => None }},
+        "resources":resources(),"diagnostics":[{"severity":"error","code":"WORKER_REPETITION_FAILED","message":message}]
+    }))
 }
 
 fn worker(
@@ -439,12 +745,28 @@ fn worker(
     handcrafted: &Path,
     stage: &Path,
     index: usize,
-) -> Result<Value, String> {
+) -> Result<Value, WorkerFailure> {
     let (s, cases, parse, compile, materialized) = fixture(fixture_path)?;
     let (h, hc, _, _, _) = fixture(handcrafted)?;
     let conformance_start = Instant::now();
-    verify_cases(&s, &cases)?;
-    verify_cases(&h, &hc)?;
+    verify_cases(&s, &cases).map_err(|error| {
+        format!(
+            "{}; cases_checked={}, mismatch_count={}, examples={}",
+            error.message,
+            error.cases_checked,
+            error.mismatch_count,
+            serde_json::Value::Array(error.mismatch_examples)
+        )
+    })?;
+    verify_cases(&h, &hc).map_err(|error| {
+        format!(
+            "{}; cases_checked={}, mismatch_count={}, examples={}",
+            error.message,
+            error.cases_checked,
+            error.mismatch_count,
+            serde_json::Value::Array(error.mismatch_examples)
+        )
+    })?;
     let conformance = conformance_start.elapsed().as_nanos();
     let warm = Instant::now();
     for case in &cases {
@@ -467,11 +789,22 @@ fn worker(
     ]);
     let mut submitted = 0usize;
     let mut selected = 0usize;
+    let mut attempted = 0usize;
+    let mut returned = 0usize;
     let loop_start = Instant::now();
     for case in &cases {
+        attempted += 1;
         let begin = Instant::now();
-        let (outcome, category) = s.evaluate(&case.request)?;
+        let (outcome, category) = match s.evaluate(&case.request) {
+            Ok(result) => result,
+            Err(error) => {
+                let message = format!("evaluation failed at ordinal {}: {error}", case.ordinal);
+                let partial = failed_repetition(index, stage, &samples, attempted, returned, &statuses, &decisions, submitted, selected, loop_start.elapsed().as_nanos(), json!({"process_startup":null,"fixture_integrity_parse":parse,"snapshot_compile":compile,"request_materialization":materialized,"semantic_conformance":conformance,"warmup":warmup,"measured_loop":loop_start.elapsed().as_nanos(),"untimed_digest_validation":null,"report_writing":null}), None, None, &message).ok();
+                return Err(WorkerFailure { message, partial });
+            }
+        };
         samples.push(begin.elapsed().as_nanos() as u64);
+        returned += 1;
         *statuses
             .get_mut(outcome.status.as_str())
             .ok_or("unknown outcome status")? += 1;
@@ -480,19 +813,48 @@ fn worker(
             .ok_or("unknown outcome decision")? += 1;
         submitted += case.request.subjects.len();
         selected += s.selected_subject_count(&case.request);
-        digest.accept(case.ordinal, &outcome, category.as_deref())?;
+        if let Err(error) = digest.accept(case.ordinal, &outcome, category.as_deref()) {
+            let message = format!("digest sink failed at ordinal {}: {error}", case.ordinal);
+            let partial = failed_repetition(index, stage, &samples, attempted, returned, &statuses, &decisions, submitted, selected, loop_start.elapsed().as_nanos(), json!({"process_startup":null,"fixture_integrity_parse":parse,"snapshot_compile":compile,"request_materialization":materialized,"semantic_conformance":conformance,"warmup":warmup,"measured_loop":loop_start.elapsed().as_nanos(),"untimed_digest_validation":null,"report_writing":null}), None, None, &message).ok();
+            return Err(WorkerFailure { message, partial });
+        }
     }
     let loop_ns = loop_start.elapsed().as_nanos();
-    let measured = digest.finish()?;
+    let measured = match digest.finish() {
+        Ok(digest) => digest,
+        Err(error) => {
+            let message = format!(
+                "measured digest failed after {returned}/{attempted} evaluations and {} latency samples: {error}",
+                samples.len()
+            );
+            let partial = failed_repetition(index, stage, &samples, attempted, returned, &statuses, &decisions, submitted, selected, loop_ns, json!({"process_startup":null,"fixture_integrity_parse":parse,"snapshot_compile":compile,"request_materialization":materialized,"semantic_conformance":conformance,"warmup":warmup,"measured_loop":loop_ns,"untimed_digest_validation":null,"report_writing":null}), None, None, &message).ok();
+            return Err(WorkerFailure { message, partial });
+        }
+    };
     let requests: Vec<_> = cases
         .iter()
         .map(|c| (c.ordinal, c.request.clone()))
         .collect();
     let validate = Instant::now();
-    let untimed = semantic_digest(&s, &requests)?;
+    let untimed = match semantic_digest(&s, &requests) {
+        Ok(digest) => digest,
+        Err(error) => {
+            let message = format!(
+                "untimed digest validation failed after {returned}/{attempted} evaluations and {} latency samples: {error}",
+                samples.len()
+            );
+            let partial = failed_repetition(index, stage, &samples, attempted, returned, &statuses, &decisions, submitted, selected, loop_ns, json!({"process_startup":null,"fixture_integrity_parse":parse,"snapshot_compile":compile,"request_materialization":materialized,"semantic_conformance":conformance,"warmup":warmup,"measured_loop":loop_ns,"untimed_digest_validation":null,"report_writing":null}), Some(&measured), None, &message).ok();
+            return Err(WorkerFailure { message, partial });
+        }
+    };
     let validation = validate.elapsed().as_nanos();
     if measured != untimed || measured != EXPECTED_DIGEST {
-        return Err("semantic digest differs from the published REF-06 checksum".into());
+        let message = format!(
+            "semantic digest mismatch after {returned}/{attempted} evaluations and {} latency samples: measured={measured}, untimed={untimed}, published={EXPECTED_DIGEST}",
+            samples.len()
+        );
+        let partial = failed_repetition(index, stage, &samples, attempted, returned, &statuses, &decisions, submitted, selected, loop_ns, json!({"process_startup":null,"fixture_integrity_parse":parse,"snapshot_compile":compile,"request_materialization":materialized,"semantic_conformance":conformance,"warmup":warmup,"measured_loop":loop_ns,"untimed_digest_validation":validation,"report_writing":null}), Some(&measured), Some(&untimed), &message).ok();
+        return Err(WorkerFailure { message, partial });
     }
     fs::create_dir_all(stage.join("samples")).map_err(|e| e.to_string())?;
     let sidecar = format!("samples/ref-06-rust-{index:02}-latency-ns.jsonl");
@@ -536,6 +898,10 @@ struct ReportInput<'a> {
     repetitions: Vec<Value>,
     id: String,
     conformance_elapsed: Option<u128>,
+    conformance_startup: Option<u128>,
+    conformance_checked: usize,
+    conformance_mismatches: usize,
+    conformance_examples: Vec<Value>,
     state: &'a str,
     conformance_state: &'a str,
     extra_diagnostics: Vec<Value>,
@@ -550,6 +916,10 @@ fn make_report(input: ReportInput<'_>) -> Value {
         repetitions: reps,
         id,
         conformance_elapsed: conf_elapsed,
+        conformance_startup,
+        conformance_checked,
+        conformance_mismatches,
+        conformance_examples,
         state,
         conformance_state,
         mut extra_diagnostics,
@@ -559,7 +929,6 @@ fn make_report(input: ReportInput<'_>) -> Value {
     let execution = &w["execution"];
     let mut hashes = w["fixture"]["payload_sha256"].clone();
     hashes["manifest.json"] = w["fixture"]["manifest_sha256"].clone();
-    let test_count = 1000 + 10;
     let mut metrics = json!({"state":"not_collected","reason":"synthetic identity truth was kept outside evaluation and was not collected by this runner"});
     for key in [
         "eligible_pairs",
@@ -575,12 +944,7 @@ fn make_report(input: ReportInput<'_>) -> Value {
     ] {
         metrics[key] = Value::Null
     }
-    let checked = if conformance_state == "passed" {
-        test_count
-    } else {
-        0
-    };
-    let workload = json!({"workload_id":"REF-06","state":state,"fixture_hashes":hashes,"snapshot_semantic_fingerprint":w["fixture"]["snapshot"]["semantic_fingerprint"],"policy":r["policy"],"source_record_count":d["source_record_count"],"name_occurrence_count":d["source_record_count"].as_u64().unwrap_or(0)*d["name_occurrences_per_record"].as_u64().unwrap_or(0),"request_count":r["request_count"],"subjects_per_request":r["subjects_per_request"],"case_range":w["case_range"],"worker_count":execution["worker_count"],"ordering":execution["ordering"],"warmup_full_passes":execution["warmup_full_passes"],"measured_full_passes":execution["measured_full_passes"],"configured_repetitions":execution["independent_repetitions"],"conformance":{"status":conformance_state,"expected_origin_counts":{"handcrafted":if conformance_state == "passed" {test_count} else {0},"reference-generated":0},"cases_checked":checked,"mismatch_count":0,"mismatch_examples":[]},"synthetic_identity_metrics":metrics,"repetitions":reps});
+    let workload = json!({"workload_id":"REF-06","state":state,"fixture_hashes":hashes,"snapshot_semantic_fingerprint":w["fixture"]["snapshot"]["semantic_fingerprint"],"policy":r["policy"],"source_record_count":d["source_record_count"],"name_occurrence_count":d["source_record_count"].as_u64().unwrap_or(0)*d["name_occurrences_per_record"].as_u64().unwrap_or(0),"request_count":r["request_count"],"subjects_per_request":r["subjects_per_request"],"case_range":w["case_range"],"worker_count":execution["worker_count"],"ordering":execution["ordering"],"warmup_full_passes":execution["warmup_full_passes"],"measured_full_passes":execution["measured_full_passes"],"configured_repetitions":execution["independent_repetitions"],"conformance":{"status":conformance_state,"expected_origin_counts":{"handcrafted":1010,"reference-generated":0},"cases_checked":conformance_checked,"mismatch_count":conformance_mismatches,"mismatch_examples":conformance_examples},"synthetic_identity_metrics":metrics,"repetitions":reps});
     let commit = Command::new("git")
         .args(["-C", root.to_str().unwrap_or("."), "rev-parse", "HEAD"])
         .output()
@@ -613,6 +977,9 @@ fn make_report(input: ReportInput<'_>) -> Value {
     ]);
     if let Some(elapsed) = conf_elapsed {
         extra_diagnostics.push(json!({"severity":"info","code":"CONFORMANCE_PROCESS_DURATION","message":format!("independent conformance child elapsed {elapsed} ns")}));
+    }
+    if let Some(startup) = conformance_startup {
+        extra_diagnostics.push(json!({"severity":"info","code":"CONFORMANCE_PROCESS_STARTUP","message":format!("independent conformance child ready marker observed after {startup} ns")}));
     }
     json!({"schema_version":"screeninglab-benchmark-report-v1","protocol_version":"screeninglab-benchmark-protocol-v1","report_kind":"measured","run_id":id,"generated_at_utc":generated,"state":state,"implementation":{"language":"rust","engine_id":control_set::ENGINE_NAME,"engine_version":control_set::ENGINE_VERSION,"algorithm_class":"exhaustive","algorithm":{"id":"exhaustive-reference","version":"1","strategy_id":"EXACT_NAME","strategy_version":"1"},"commit":commit,"dirty":dirty,"toolchain_versions":{"rustc":"1.100.1","cargo":"1.100.1","edition":"2024","dependency_lock":"Cargo.lock"},"target_architecture":arch,"optimization_flags":["release"],"build_elapsed_ns":null,"build_measurement_method":"release build performed by bench.sh before runner startup; build timing unavailable"},"environment":{"os_name":os,"os_version":option_env!("SCREENINGLAB_OS_VERSION").unwrap_or("unavailable"),"architecture":arch,"cpu_model":null,"logical_cores":std::thread::available_parallelism().map(|x|x.get()).unwrap_or(1),"physical_cores":null,"ram_bytes":null,"power_mode":null,"affinity_or_limits":null,"timer":{"name":"std::time::Instant","resolution_ns":resolution,"empty_loop_overhead_ns":overhead,"calibration_method":"minimum positive consecutive Instant delta and minimum empty interval over 10000 samples"},"resource_measurement":{"method":"not collected: safe portable Rust process resource API is unavailable","scope":"whole_process"}},"suite":{"suite_id":suite["suite_id"],"suite_version":suite["suite_version"],"suite_sha256":sha(suite_raw),"protocol_profile":"closed-loop-sequential-v1","protocol_version":suite["protocol_version"],"schema_version":suite["schema_version"],"fixture_schema_version":suite["fixture_schema_version"]},"workloads":[workload],"runtime_metrics":runtime,"diagnostics":extra_diagnostics})
 }
@@ -662,47 +1029,106 @@ fn timer_calibration() -> (u128, u128) {
 mod failure_publication_tests {
     use super::*;
 
-    fn publish_and_read(report: &Value, suffix: &str) -> Value {
-        let root = std::env::temp_dir().join(format!(
-            "rust-benchmark-diagnostic-{suffix}-{}",
+    #[cfg(unix)]
+    fn executable_script(contents: &str, suffix: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!(
+            "rust-benchmark-child-{suffix}-{}",
             std::process::id()
         ));
-        let stage = root.join("stage");
-        let destination = root.join("bundle");
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&stage).unwrap();
+        fs::write(&path, contents).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parent_drains_large_child_stderr_and_measures_ready_and_total_duration() {
+        let script = executable_script(
+            "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nhead -c 262144 /dev/zero | tr '\\000' x >&2\nprintf '{\\\"casesChecked\\\":1010}'\n",
+            "large-stderr",
+        );
+        let child = run_child(&script, &[]).unwrap();
+        assert!(child.ready);
+        assert!(child.status.success());
+        assert!(child.stderr.len() >= 262_144);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&child.stdout).unwrap()["casesChecked"],
+            1010
+        );
+        assert!(child.elapsed_ns >= child.startup_ns);
+        fs::remove_file(script).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parent_reaps_failed_conformance_child_and_retains_mismatch_output() {
+        let script = executable_script(
+            "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nprintf '{\\\"casesChecked\\\":7,\\\"mismatchCount\\\":1,\\\"mismatchExamples\\\":[{\\\"ordinal\\\":6,\\\"field_path\\\":\\\"outcome\\\",\\\"expected\\\":\\\"wanted\\\",\\\"actual\\\":\\\"observed\\\"}]}'\necho 'injected mismatch' >&2\nexit 5\n",
+            "mismatch",
+        );
+        let child = run_child(&script, &[]).unwrap();
+        assert!(child.ready);
+        assert_eq!(child.status.code(), Some(5));
+        assert!(child.stderr.contains("injected mismatch"));
+        let response: Value = serde_json::from_slice(&child.stdout).unwrap();
+        assert_eq!(response["casesChecked"], 7);
+        assert_eq!(response["mismatchCount"], 1);
+        assert_eq!(response["mismatchExamples"][0]["ordinal"], 6);
+        fs::remove_file(script).unwrap();
+    }
+
+    #[test]
+    fn conformance_failure_counts_observed_cases_and_keeps_mismatch_example() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fixture_path = root.join("benchmarks/fixtures/m1-baseline/reference-v1/REF-06");
+        let (snapshot, mut cases, _, _, _) = fixture(&fixture_path).unwrap();
+        cases[5].expected = json!({"deliberately":"different"});
+        let failure = verify_cases(&snapshot, &cases).unwrap_err();
+        assert_eq!(failure.cases_checked, cases.len());
+        assert_eq!(failure.mismatch_count, 1);
+        assert_eq!(failure.mismatch_examples[0]["ordinal"], cases[5].ordinal);
+        assert_eq!(failure.mismatch_examples[0]["field_path"], "outcome");
+    }
+
+    fn publish_persistent(report: &Value, suffix: &str) -> PathBuf {
+        let destination = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/m2.7-diagnostic-bundles")
+            .join(suffix);
+        let stage = destination.with_extension("staging");
+        let _ = fs::remove_dir_all(&destination);
+        let _ = fs::remove_dir_all(&stage);
+        fs::create_dir_all(stage.join("samples")).unwrap();
         publish_bundle(&stage, &destination, report).unwrap();
-        let encoded = fs::read(destination.join("report.json")).unwrap();
-        let result = crate::wire::decode(&encoded).unwrap();
-        fs::remove_dir_all(root).unwrap();
-        result
+        destination
     }
 
     fn report(state: &str, conformance: &str, repetitions: Vec<Value>) -> Value {
-        let suite = json!({
-            "suite_id":"m2-compatible-v1", "suite_version":"1",
-            "protocol_version":"screeninglab-benchmark-protocol-v1",
-            "schema_version":"screeninglab-benchmark-suite-v1",
-            "fixture_schema_version":"screeninglab-fixture-bundle-v1"
-        });
-        let workload = json!({
-            "definition":{"dataset":{"source_record_count":1,"name_occurrences_per_record":1},
-                "request":{"policy":{"id":"p","version":"1"},"request_count":1000,"subjects_per_request":1}},
-            "fixture":{"payload_sha256":{"datasets.json":"a","policies.json":"b","cases.jsonl":"c"},
-                "manifest_sha256":"d","snapshot":{"semantic_fingerprint":"e"}},
-            "case_range":{"start":0,"count":1000,"ordering":"ascending-ordinal"},
-            "execution":{"worker_count":1,"ordering":"ascending-ordinal","warmup_full_passes":1,
-                "measured_full_passes":1,"independent_repetitions":3}
-        });
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let suite_path = root.join("benchmarks/suites/m2-compatible-v1.json");
+        let suite_raw = fs::read(&suite_path).unwrap();
+        let suite: Value = crate::wire::decode(&suite_raw).unwrap();
+        let workload = suite["workloads"][0].clone();
+        let fixture = root.join("benchmarks/fixtures/m1-baseline/reference-v1/REF-06");
         make_report(ReportInput {
-            root: Path::new("."),
+            root: &root,
             suite: &suite,
-            suite_raw: b"suite",
+            suite_raw: &suite_raw,
             workload: &workload,
-            fixture: Path::new("fixture"),
+            fixture: &fixture,
             repetitions,
             id: "failure-test".into(),
-            conformance_elapsed: None,
+            conformance_elapsed: Some(100),
+            conformance_startup: Some(30),
+            conformance_checked: if conformance == "passed" { 1010 } else { 6 },
+            conformance_mismatches: usize::from(conformance == "failed"),
+            conformance_examples: if conformance == "failed" {
+                vec![
+                    json!({"ordinal":5,"field_path":"outcome","expected":"expected","actual":"actual"}),
+                ]
+            } else {
+                Vec::new()
+            },
             state,
             conformance_state: conformance,
             extra_diagnostics: vec![diagnostic("error", "TEST_FAILURE", "injected test failure")],
@@ -711,10 +1137,19 @@ mod failure_publication_tests {
 
     #[test]
     fn conformance_failure_publishes_a_failed_report_without_successful_measurements() {
-        let report = publish_and_read(&report("failed", "failed", Vec::new()), "conformance");
+        let destination =
+            publish_persistent(&report("failed", "failed", Vec::new()), "conformance");
+        let report: Value =
+            crate::wire::decode(&fs::read(destination.join("report.json")).unwrap()).unwrap();
         assert_eq!(report["state"], "failed");
         assert_eq!(report["workloads"][0]["state"], "failed");
         assert_eq!(report["workloads"][0]["conformance"]["status"], "failed");
+        assert_eq!(report["workloads"][0]["conformance"]["cases_checked"], 6);
+        assert_eq!(report["workloads"][0]["conformance"]["mismatch_count"], 1);
+        assert_eq!(
+            report["workloads"][0]["conformance"]["mismatch_examples"][0]["ordinal"],
+            5
+        );
         assert!(
             report["workloads"][0]["repetitions"]
                 .as_array()
@@ -722,13 +1157,56 @@ mod failure_publication_tests {
                 .is_empty()
         );
         assert_eq!(report["diagnostics"][0]["code"], "TEST_FAILURE");
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["code"] == "CONFORMANCE_PROCESS_DURATION")
+        );
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["code"] == "CONFORMANCE_PROCESS_STARTUP")
+        );
     }
 
     #[test]
     fn worker_failure_report_retains_completed_repetitions_without_marking_run_complete() {
-        let completed =
-            json!({"repetition_id":"rust-01","state":"complete","attempted_evaluations":1000});
-        let report = publish_and_read(&report("failed", "passed", vec![completed]), "worker");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fixture = root.join("benchmarks/fixtures/m1-baseline/reference-v1/REF-06");
+        let handcrafted = root.join("docs/conformance/handcrafted");
+        let base =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m2.7-diagnostic-bundles/worker");
+        let stage = base.join("stage");
+        let destination = base.join("bundle");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&stage).unwrap();
+        let completed = worker(&fixture, &handcrafted, &stage, 1).unwrap();
+        #[cfg(unix)]
+        {
+            let failed_child = executable_script(
+                "#!/bin/sh\nprintf 'SCREENINGLAB_BENCH_READY_V1\\n'\nprintf '{\\\"workerFailure\\\":{\\\"message\\\":\\\"injected repetition 2 failure\\\",\\\"partialRepetition\\\":null}}'\nexit 4\n",
+                "worker-failure",
+            );
+            let child = run_child(&failed_child, &[]).unwrap();
+            assert!(child.ready);
+            assert_eq!(child.status.code(), Some(4));
+            assert!(
+                String::from_utf8_lossy(&child.stdout).contains("injected repetition 2 failure")
+            );
+            fs::remove_file(failed_child).unwrap();
+        }
+        let encoded_report = report("failed", "passed", vec![completed]);
+        publish_bundle(&stage, &destination, &encoded_report).unwrap();
+        let report: Value =
+            crate::wire::decode(&fs::read(destination.join("report.json")).unwrap()).unwrap();
+        let samples = report["workloads"][0]["repetitions"][0]["latency"]["samples"]["path"]
+            .as_str()
+            .unwrap();
+        assert!(destination.join(samples).exists());
         assert_eq!(report["state"], "failed");
         assert_eq!(
             report["workloads"][0]["repetitions"]
@@ -759,5 +1237,55 @@ mod failure_publication_tests {
         assert_eq!(fs::read(destination.join("marker")).unwrap(), b"preserve");
         assert!(stage.join("report.json").exists());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_repetition_keeps_observed_counts_samples_and_digest_evidence() {
+        let stage = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/m2.7-diagnostic-bundles/partial-staging");
+        let _ = fs::remove_dir_all(&stage);
+        fs::create_dir_all(&stage).unwrap();
+        let statuses = BTreeMap::from([
+            ("COMPLETED", 2),
+            ("INCOMPLETE", 0),
+            ("FAILED", 0),
+            ("REJECTED", 0),
+        ]);
+        let decisions = BTreeMap::from([
+            ("MATCH", 1),
+            ("NO_FINDING", 1),
+            ("UNDETERMINED", 0),
+            ("POTENTIAL_MATCH", 0),
+        ]);
+        let measured = "a".repeat(64);
+        let untimed = "b".repeat(64);
+        let partial = failed_repetition(
+            2,
+            &stage,
+            &[10, 20],
+            3,
+            2,
+            &statuses,
+            &decisions,
+            2,
+            2,
+            30,
+            json!({"process_startup":15,"fixture_integrity_parse":1,"snapshot_compile":1,"request_materialization":1,"semantic_conformance":1,"warmup":1,"measured_loop":30,"untimed_digest_validation":null,"report_writing":null}),
+            Some(&measured),
+            Some(&untimed),
+            "digest mismatch",
+        )
+        .unwrap();
+        let bundle = stage.parent().unwrap().join("partial");
+        let _ = fs::remove_dir_all(&bundle);
+        publish_bundle(&stage, &bundle, &report("failed", "passed", vec![partial])).unwrap();
+        let report: Value =
+            crate::wire::decode(&fs::read(bundle.join("report.json")).unwrap()).unwrap();
+        let rep = &report["workloads"][0]["repetitions"][0];
+        assert_eq!(rep["state"], "failed");
+        assert_eq!(rep["attempted_evaluations"], 3);
+        assert_eq!(rep["returned_evaluations"], 2);
+        assert_eq!(rep["latency"]["sample_count"], 2);
+        assert_eq!(rep["digest_validation"]["matches_untimed"], false);
     }
 }
