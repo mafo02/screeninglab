@@ -482,7 +482,12 @@ func (s *runStore) recoverRunning() error {
 			run.Diagnostic += "; incomplete artifacts retained without fabricated completion metadata"
 		}
 		run.BenchmarkResult.TotalRun.Available = false
-		run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
+		if run.SchemaVersion == RunSchemaVersionV3 && interruptedPhase == "MEASURING_API" {
+			run.FunctionalResult.UnexecutedCases = 0
+			run.FunctionalResult.ExecutionProgress = "UNKNOWN_AFTER_RESTART"
+		} else {
+			run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - run.FunctionalResult.AttemptedCases
+		}
 		switch {
 		case run.PreparationDisposition == "REUSED":
 			run.CleanupDisposition = "NOT_RELEASED_REUSED_PREPARATION"

@@ -672,6 +672,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "executionProgressAttribution": {
+          "enum": ["UNKNOWN_AFTER_RESTART"]
+        },
         "outcomeStatusCounts": {
           "type": "object",
           "additionalProperties": {

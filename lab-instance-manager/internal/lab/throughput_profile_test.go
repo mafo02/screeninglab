@@ -148,7 +148,10 @@ func TestInterruptedThroughputRunIsUnknownAndNeverResumesMeasurements(t *testing
 	}
 	measurement := recovered.BenchmarkResult.ScreeningAPIMeasurement
 	if recovered.Status != "FAILED" || recovered.FailurePhase != "INTERRUPTED" || measurement == nil || measurement.ExecutionState != "UNKNOWN_AFTER_RESTART" ||
-		measurement.AttemptedRequests != 0 || measurement.AttemptedRequestsPerSecond != nil || recovered.FunctionalResult.UnexecutedCases != 1000 {
+		measurement.AttemptedRequests != 0 || measurement.AttemptedRequestsPerSecond != nil {
 		t.Fatalf("interrupted throughput progress was fabricated or resumed: %+v", recovered)
+	}
+	if recovered.FunctionalResult.ExecutionProgress != "UNKNOWN_AFTER_RESTART" || recovered.FunctionalResult.UnexecutedCases != 0 {
+		t.Fatalf("interrupted in-memory progress was attributed as definitely unexecuted: %+v", recovered.FunctionalResult)
 	}
 }

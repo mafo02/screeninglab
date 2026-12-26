@@ -283,6 +283,7 @@ type FunctionalResult struct {
 	MatchingCases         int            `json:"matchingCases"`
 	MismatchingCases      int            `json:"mismatchingCases"`
 	UnexecutedCases       int            `json:"unexecutedCases"`
+	ExecutionProgress     string         `json:"executionProgressAttribution,omitempty"`
 	OutcomeStatusCounts   map[string]int `json:"outcomeStatusCounts"`
 	OutcomeDecisionCounts map[string]int `json:"outcomeDecisionCounts"`
 	DiagnosticSampleCount int            `json:"diagnosticSampleCount,omitempty"`

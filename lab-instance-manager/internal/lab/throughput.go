@@ -161,9 +161,10 @@ func verifyThroughputPass(fixture Fixture, pass *throughputPass, reference Contr
 	for ordinal, fixtureCase := range fixture.Cases {
 		captured := &pass.slots[ordinal]
 		result := CaseResult{Ordinal: ordinal, RequestID: requestID(fixtureCase.Request), State: "UNEXECUTED"}
-		if retain {
+		diagnosticSample := retain && ordinal < DiagnosticEvidenceLimit
+		if diagnosticSample {
 			result.ExpectedOutcome = append(json.RawMessage(nil), fixtureCase.ExpectedOutcome...)
-			result.DiagnosticSample = ordinal < DiagnosticEvidenceLimit
+			result.DiagnosticSample = true
 		}
 		if !captured.attempted {
 			if retain {
@@ -239,18 +240,24 @@ func verifyThroughputPass(fixture Fixture, pass *throughputPass, reference Contr
 		if err := digest.accept(ordinal, response.Outcome, response.RejectionCategory); err != nil && firstFailure == nil {
 			firstFailure = fmt.Errorf("case %d semantic digest: %w", ordinal, err)
 		}
-		result.ActualOutcome = append(json.RawMessage(nil), response.Outcome...)
 		result.RejectionCategory = response.RejectionCategory
 		result.ActualEngine = &engine
 		result.ExpectedEngine = comparison.expectedEngine
 		if comparison.equal {
 			result.State = "MATCHED"
 		} else {
+			result.ExpectedOutcome = append(json.RawMessage(nil), fixtureCase.ExpectedOutcome...)
+			result.ActualOutcome = append(json.RawMessage(nil), response.Outcome...)
+			result.MismatchEvidence = true
 			result.State = "MISMATCHED"
 			result.Diagnostic = limitText(comparison.diagnostic, 2048)
 			if firstFailure == nil {
 				firstFailure = fmt.Errorf("case %d differs from independent expected outcome: %s", ordinal, result.Diagnostic)
 			}
+		}
+		if diagnosticSample {
+			result.ExpectedOutcome = append(json.RawMessage(nil), fixtureCase.ExpectedOutcome...)
+			result.ActualOutcome = append(json.RawMessage(nil), response.Outcome...)
 		}
 		captured.body = nil
 		if retain {
