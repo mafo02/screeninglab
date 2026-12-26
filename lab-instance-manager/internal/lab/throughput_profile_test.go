@@ -155,3 +155,28 @@ func TestInterruptedThroughputRunIsUnknownAndNeverResumesMeasurements(t *testing
 		t.Fatalf("interrupted in-memory progress was attributed as definitely unexecuted: %+v", recovered.FunctionalResult)
 	}
 }
+
+func TestThroughputRecoveryDuringVerificationKeepsCapturedProgress(t *testing.T) {
+	root := t.TempDir()
+	store, err := openRunStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := Run{SchemaVersion: RunSchemaVersionV3, RunID: "12345678-1234-4234-8234-123456789abc", Status: "RUNNING", Phase: "VERIFYING_RESULTS",
+		FunctionalResult: FunctionalResult{PlannedCases: 1000, AttemptedCases: 27, UnexecutedCases: 973},
+		BenchmarkResult:  BenchmarkResult{ScreeningAPIMeasurement: &ScreeningAPIMeasurement{ExecutionState: "PARTIAL", AttemptedRequests: 27, CompletedResponses: 24}}}
+	if err := store.save(run); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openRunStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := reopened.get(run.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "FAILED" || got.FailurePhase != "INTERRUPTED" || got.FunctionalResult.ExecutionProgress != "" || got.FunctionalResult.AttemptedCases != 27 || got.FunctionalResult.UnexecutedCases != 973 || got.BenchmarkResult.ScreeningAPIMeasurement.ExecutionState != "PARTIAL" || got.BenchmarkResult.ScreeningAPIMeasurement.CompletedResponses != 24 {
+		t.Fatalf("capture checkpoint lost on recovery: %+v", got)
+	}
+}

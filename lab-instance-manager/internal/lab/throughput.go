@@ -154,7 +154,8 @@ func captureClosedLoop(ctx context.Context, svc services, envelopes [][]byte, co
 	return pass
 }
 
-func verifyThroughputPass(fixture Fixture, pass *throughputPass, reference ControlSetReference, descriptor NodeDescriptor, retain bool) ([]CaseResult, *semanticDigest, error) {
+func verifyThroughputPass(fixture Fixture, pass *throughputPass, reference ControlSetReference, descriptor NodeDescriptor, functional *FunctionalResult) ([]CaseResult, *semanticDigest, error) {
+	retain := functional != nil
 	digest := newSemanticDigest(len(fixture.Cases), reference.SemanticFingerprint)
 	results := make([]CaseResult, 0, len(fixture.Cases))
 	var firstFailure error
@@ -243,21 +244,39 @@ func verifyThroughputPass(fixture Fixture, pass *throughputPass, reference Contr
 		result.RejectionCategory = response.RejectionCategory
 		result.ActualEngine = &engine
 		result.ExpectedEngine = comparison.expectedEngine
+		if retain {
+			functional.ReceivedValidOutcomes++
+			functional.VerifiedCases++
+			functional.OutcomeStatusCounts[comparison.status]++
+			functional.OutcomeDecisionCounts[comparison.decision]++
+		}
 		if comparison.equal {
 			result.State = "MATCHED"
+			if retain {
+				functional.MatchingCases++
+			}
 		} else {
-			result.ExpectedOutcome = append(json.RawMessage(nil), fixtureCase.ExpectedOutcome...)
-			result.ActualOutcome = append(json.RawMessage(nil), response.Outcome...)
-			result.MismatchEvidence = true
 			result.State = "MISMATCHED"
 			result.Diagnostic = limitText(comparison.diagnostic, 2048)
+			if retain {
+				functional.MismatchingCases++
+				if functional.MismatchEvidenceCount < DiagnosticEvidenceLimit {
+					result.MismatchEvidence = true
+					functional.MismatchEvidenceCount++
+				} else {
+					result.Diagnostic = "mismatch evidence limit reached; semantic discrepancy retained"
+				}
+			}
 			if firstFailure == nil {
-				firstFailure = fmt.Errorf("case %d differs from independent expected outcome: %s", ordinal, result.Diagnostic)
+				firstFailure = fmt.Errorf("case %d differs from independent expected outcome: %s", ordinal, comparison.diagnostic)
 			}
 		}
-		if diagnosticSample {
+		if diagnosticSample || result.MismatchEvidence {
 			result.ExpectedOutcome = append(json.RawMessage(nil), fixtureCase.ExpectedOutcome...)
 			result.ActualOutcome = append(json.RawMessage(nil), response.Outcome...)
+		}
+		if diagnosticSample {
+			functional.DiagnosticSampleCount++
 		}
 		captured.body = nil
 		if retain {
@@ -297,7 +316,7 @@ func latencySummary(samples []int64) *LatencyStatistics {
 	return &LatencyStatistics{Count: len(values), MinimumNS: values[0], MeanNS: total / int64(len(values)), MedianNS: nearest(.50), P95NS: nearest(.95), P99NS: nearest(.99), P999NS: nearest(.999), MaximumNS: values[len(values)-1], Method: "nearest-rank-ceil(p*N); low-sample tail percentiles are descriptive only"}
 }
 
-func (m *Manager) executeThroughput(ctx context.Context, fixture Fixture, reference ControlSetReference, descriptor NodeDescriptor, run *Run, setPhase func(string), setFailure func(string, error)) {
+func (m *Manager) executeThroughput(ctx context.Context, fixture Fixture, reference ControlSetReference, descriptor NodeDescriptor, run *Run, setPhase func(string) error, setFailure func(string, error)) {
 	measurement := run.BenchmarkResult.ScreeningAPIMeasurement
 	if measurement == nil {
 		setFailure("RESOLVING_INPUTS", errors.New("api-throughput measurement was not initialized"))
@@ -312,7 +331,7 @@ func (m *Manager) executeThroughput(ctx context.Context, fixture Fixture, refere
 	concurrency := run.ResolvedInputs.APIExecution.ConfiguredConcurrency
 	warmStart := time.Now()
 	warm := captureClosedLoop(ctx, m.services, envelopes, concurrency, ResultBodyLimit, ThroughputCaptureLimit)
-	_, _, warmVerifyErr := verifyThroughputPass(fixture, &warm, reference, descriptor, false)
+	_, _, warmVerifyErr := verifyThroughputPass(fixture, &warm, reference, descriptor, nil)
 	run.BenchmarkResult.Warmup = &DurationMeasurement{Available: true, DurationNS: time.Since(warmStart).Nanoseconds()}
 	measurement.WarmupAttemptedRequests = warm.attempted
 	measurement.WarmupElapsedNS = run.BenchmarkResult.Warmup.DurationNS
@@ -346,7 +365,10 @@ func (m *Manager) executeThroughput(ctx context.Context, fixture Fixture, refere
 	measurement.ExecutionModel = "closed-loop-concurrent-v1"
 	measurement.ConfiguredConcurrency = concurrency
 	measurement.ExecutionState = "RUNNING"
-	setPhase("MEASURING_API")
+	if err := setPhase("MEASURING_API"); err != nil {
+		measurement.ExecutionState = "NOT_STARTED"
+		return
+	}
 	if telemetry, telemetryErr := m.services.telemetry(ctx); telemetryErr == nil {
 		run.TechnicalPerformanceMetrics.Baseline = telemetry
 		run.TechnicalPerformanceMetrics.Status = "BOUNDARY_OBSERVATIONS"
@@ -366,6 +388,8 @@ func (m *Manager) executeThroughput(ctx context.Context, fixture Fixture, refere
 	if measured.failure != nil {
 		setFailure("MEASURING_API", measured.failure)
 	}
+	run.FunctionalResult.AttemptedCases = measured.attempted
+	run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - measured.attempted
 	setPhase("VERIFYING_RESULTS")
 	if telemetry, telemetryErr := m.services.telemetry(ctx); telemetryErr == nil {
 		run.TechnicalPerformanceMetrics.Final = telemetry
@@ -377,35 +401,7 @@ func (m *Manager) executeThroughput(ctx context.Context, fixture Fixture, refere
 	}
 
 	verifyStarted := time.Now()
-	results, semantic, verifyErr := verifyThroughputPass(fixture, &measured, reference, descriptor, true)
-	run.FunctionalResult.AttemptedCases = measured.attempted
-	run.FunctionalResult.UnexecutedCases = run.FunctionalResult.PlannedCases - measured.attempted
-	for _, result := range results {
-		switch result.State {
-		case "MATCHED", "MISMATCHED":
-			run.FunctionalResult.ReceivedValidOutcomes++
-			run.FunctionalResult.VerifiedCases++
-			outcome := map[string]any{}
-			if err := json.Unmarshal(result.ActualOutcome, &outcome); err == nil {
-				status, _ := outcome["status"].(string)
-				decision, _ := outcome["decision"].(string)
-				if status != "" {
-					run.FunctionalResult.OutcomeStatusCounts[status]++
-				}
-				if decision != "" {
-					run.FunctionalResult.OutcomeDecisionCounts[decision]++
-				}
-			}
-			if result.State == "MATCHED" {
-				run.FunctionalResult.MatchingCases++
-			} else {
-				run.FunctionalResult.MismatchingCases++
-			}
-			if result.DiagnosticSample {
-				run.FunctionalResult.DiagnosticSampleCount++
-			}
-		}
-	}
+	results, semantic, verifyErr := verifyThroughputPass(fixture, &measured, reference, descriptor, &run.FunctionalResult)
 	for i := range measured.slots {
 		if measured.slots[i].validOutcome {
 			measurement.ValidOutcomes++

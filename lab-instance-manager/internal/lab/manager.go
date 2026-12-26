@@ -216,11 +216,13 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 			failure = errors.New(limitText(fmt.Sprintf("%v; %s: %s", failure, phase, message), 8192))
 		}
 	}
-	setPhase := func(phase string) {
+	setPhase := func(phase string) error {
 		run.Phase = phase
 		if err := m.store.save(run); err != nil {
 			setFailure(phase, fmt.Errorf("persist Run phase: %w", err))
+			return err
 		}
+		return nil
 	}
 
 	setPhase("RESOLVING_INPUTS")
