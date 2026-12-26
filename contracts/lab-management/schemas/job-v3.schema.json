@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "job-v3.schema.json",
+  "title": "Lab Job v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "identity",
+    "nodeId",
+    "controlSet",
+    "fixture",
+    "workload",
+    "measurementProfile",
+    "verification",
+    "sourceSuite",
+    "warmupPasses",
+    "retentionProfile"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "screeninglab-lab-job-v3"
+    },
+    "identity": {
+      "$ref": "run-result-v2.schema.json#/$defs/identity"
+    },
+    "nodeId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "controlSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "semanticFingerprint"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "semanticFingerprint": {
+          "$ref": "run-result-v2.schema.json#/$defs/sha256"
+        }
+      }
+    },
+    "fixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "manifestSha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "manifestSha256": {
+          "$ref": "run-result-v2.schema.json#/$defs/sha256"
+        }
+      }
+    },
+    "workload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "passes",
+        "concurrency"
+      ],
+      "properties": {
+        "type": {
+          "const": "closed-loop-concurrent"
+        },
+        "passes": {
+          "const": 1
+        },
+        "concurrency": {
+          "enum": [1, 2, 4]
+        }
+      }
+    },
+    "measurementProfile": {
+      "$ref": "run-result-v2.schema.json#/$defs/identity"
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "const": "full-outcome"
+        }
+      }
+    },
+    "suite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "workloadId",
+        "suiteSha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workloadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "suiteSha256": {
+          "$ref": "run-result-v2.schema.json#/$defs/sha256"
+        }
+      }
+    },
+    "sourceSuite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "workloadId", "suiteSha256"],
+      "properties": {
+        "id": { "const": "m2-compatible-v1" },
+        "version": { "const": "1" },
+        "workloadId": { "const": "REF-06" },
+        "suiteSha256": { "const": "1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee" }
+      }
+    },
+    "warmupPasses": {
+      "const": 1
+    },
+    "retentionProfile": {
+      "$ref": "run-result-v2.schema.json#/$defs/identity"
+    }
+  },
+  "allOf": [
+    { "not": { "required": ["suite"] } },
+    { "properties": { "fixture": { "properties": { "id": { "const": "reference-v1/REF-06" }, "manifestSha256": { "const": "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7" } }, "required": ["id", "manifestSha256"] } } },
+    { "properties": { "controlSet": { "properties": { "id": { "const": "reference-v1-REF-06" }, "version": { "const": "1" }, "semanticFingerprint": { "const": "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d" } }, "required": ["id", "version", "semanticFingerprint"] } } },
+    { "properties": { "measurementProfile": { "properties": { "id": { "const": "api-throughput" }, "version": { "const": "1" } }, "required": ["id", "version"] } } },
+    { "properties": { "retentionProfile": { "properties": { "id": { "const": "verified-digest" }, "version": { "const": "1" } }, "required": ["id", "version"] } } }
+  ]
+}

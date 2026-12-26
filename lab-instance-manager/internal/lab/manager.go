@@ -112,6 +112,15 @@ func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal in
 	if definition.job.SchemaVersion == JobSchemaVersionV2 {
 		run.SchemaVersion = RunSchemaVersionV2
 		run.BenchmarkResult.Warmup = &DurationMeasurement{Available: true, DurationNS: 0}
+	} else if definition.job.SchemaVersion == JobSchemaVersionV3 {
+		run.SchemaVersion = RunSchemaVersionV3
+		run.BenchmarkResult.MeasurementBoundary = "manager-screening-api-throughput"
+		run.BenchmarkResult.ScreeningAPIMeasurement = &ScreeningAPIMeasurement{
+			ExecutionState: "NOT_STARTED",
+			ExecutionModel: "closed-loop-concurrent-v1", MeasurementBoundary: "manager-api-execution-window",
+			MonotonicClock: "Go time.Time monotonic component", CollectionMethod: "per-attempt monotonic timer around HTTP request and complete bounded response-body read",
+			ProcessLifecycle: "process-reused-within-session", Units: "nanoseconds", ConfiguredConcurrency: definition.job.Workload.Concurrency,
+		}
 	}
 	run.RepetitionGroupID, run.RepetitionOrdinal = groupID, ordinal
 	if run.SchemaVersion == RunSchemaVersionV2 {
@@ -130,7 +139,7 @@ func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal in
 	defer cancel()
 	run = m.execute(executionContext, definition, run)
 	finalizationPersistenceStarted := time.Now()
-	if run.SchemaVersion == RunSchemaVersionV2 {
+	if run.SchemaVersion == RunSchemaVersionV2 || run.SchemaVersion == RunSchemaVersionV3 {
 		if err := m.store.finishLatency(&run); err != nil {
 			run.Status = "FAILED"
 			run.FailurePhase = "FINALISING_RESULTS"
@@ -140,10 +149,19 @@ func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal in
 	if run.SchemaVersion == RunSchemaVersionV2 && run.BenchmarkResult.Persistence == nil {
 		run.BenchmarkResult.Persistence = &DurationMeasurement{Available: true}
 	}
-	if run.SchemaVersion == RunSchemaVersionV2 {
+	if run.SchemaVersion == RunSchemaVersionV2 || run.SchemaVersion == RunSchemaVersionV3 {
 		// Raw latency observations live in latency-ns.jsonl; keep the terminal
 		// manifest compact instead of serializing their growing history.
 		run.BenchmarkResult.PerRequestRoundTrip = []int64{}
+	}
+	if run.SchemaVersion == RunSchemaVersionV3 && run.BenchmarkResult.ScreeningAPIMeasurement != nil {
+		measurement := run.BenchmarkResult.ScreeningAPIMeasurement
+		if measurement.PersistenceDurationNS == nil {
+			duration := time.Since(finalizationPersistenceStarted).Nanoseconds()
+			measurement.PersistenceDurationNS = &duration
+		} else {
+			*measurement.PersistenceDurationNS += time.Since(finalizationPersistenceStarted).Nanoseconds()
+		}
 	}
 	if run.Status == "SUCCEEDED" {
 		if err := m.store.validateSuccessfulRun(run); err != nil {
@@ -151,6 +169,11 @@ func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal in
 			run.FailurePhase = "FINALISING_RESULTS"
 			run.Diagnostic = limitText("successful Run evidence validation failed: "+err.Error(), 2048)
 		}
+	}
+	if run.Status != "SUCCEEDED" && run.BenchmarkResult.ScreeningAPIMeasurement != nil {
+		run.BenchmarkResult.ScreeningAPIMeasurement.AttemptedRequestsPerSecond = nil
+		run.BenchmarkResult.ScreeningAPIMeasurement.CompletedResponsesPerSecond = nil
+		run.BenchmarkResult.ScreeningAPIMeasurement.ValidOutcomesPerSecond = nil
 	}
 	if err := m.store.save(run); err != nil {
 		m.mu.Lock()
@@ -211,6 +234,10 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 			setFailure("RESOLVING_INPUTS", errors.New("Job Screening Node identity does not match the manager's configured node"))
 		} else if err := validateFixtureOutcomes(fixture); err != nil {
 			setFailure("RESOLVING_INPUTS", err)
+		} else if definition.job.SchemaVersion == JobSchemaVersionV3 {
+			if err := validateThroughputSourceSuite(m.config.BenchmarkSuiteRoot, definition.job, fixture); err != nil {
+				setFailure("RESOLVING_INPUTS", err)
+			}
 		}
 		setPhase("RESOLVING_INPUTS")
 	}
@@ -241,7 +268,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 		descriptor, err = m.services.nodeDescriptor(ctx)
 		if err == nil {
 			version := "1"
-			if definition.job.SchemaVersion == JobSchemaVersionV2 {
+			if definition.job.SchemaVersion == JobSchemaVersionV2 || definition.job.SchemaVersion == JobSchemaVersionV3 {
 				version = "2"
 			}
 			err = verifyNodeCompatibilityVersion(descriptor, definition.job.NodeID, manifest, version)
@@ -258,7 +285,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 		}
 	}
 	if failure == nil {
-		run.ResolvedInputs = makeResolvedInputs(definition.job, fixture, reference, descriptor, manifest)
+		run.ResolvedInputs = makeResolvedInputs(definition.job, fixture, reference, descriptor, manifest, m.config.RequestTimeout)
 		run.BenchmarkResult.ResolutionAndValidation = DurationMeasurement{Available: true, DurationNS: time.Since(resolutionStarted).Nanoseconds()}
 		exactReady, planErr := preparationPlan(prepared, descriptor, reference)
 		if planErr != nil {
@@ -284,7 +311,10 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 			}
 			run.BenchmarkResult.Preparation = DurationMeasurement{Available: true, DurationNS: time.Since(preparationStarted).Nanoseconds()}
 			if failure == nil {
-				if definition.job.SchemaVersion == JobSchemaVersionV2 && definition.job.WarmupPasses > 0 {
+				if definition.job.SchemaVersion == JobSchemaVersionV3 {
+					setPhase("WARMING_UP")
+					m.executeThroughput(ctx, fixture, reference, descriptor, &run, setPhase, setFailure)
+				} else if definition.job.SchemaVersion == JobSchemaVersionV2 && definition.job.WarmupPasses > 0 {
 					setPhase("WARMING_UP")
 					warmStarted := time.Now()
 					for pass := 0; pass < definition.job.WarmupPasses && failure == nil; pass++ {
@@ -311,7 +341,7 @@ func (m *Manager) execute(ctx context.Context, definition loadedJob, run Run) Ru
 					run.BenchmarkResult.Warmup = &DurationMeasurement{Available: true, DurationNS: time.Since(warmStarted).Nanoseconds()}
 				}
 			}
-			if failure == nil {
+			if failure == nil && definition.job.SchemaVersion != JobSchemaVersionV3 {
 				setPhase("SCREENING_AND_VERIFYING")
 				m.executeCases(ctx, fixture, reference, descriptor, &run, setFailure)
 			}
@@ -881,13 +911,28 @@ func preparationPlan(items []preparedItem, node NodeDescriptor, reference Contro
 	return false, nil
 }
 
-func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference, node NodeDescriptor, manifest controlSetManifest) *ResolvedInputs {
+func makeResolvedInputs(job Job, fixture Fixture, reference ControlSetReference, node NodeDescriptor, manifest controlSetManifest, requestTimeout time.Duration) *ResolvedInputs {
 	result := &ResolvedInputs{ControlSet: reference, Node: node, Workload: job.Workload, MeasurementProfile: job.MeasurementProfile}
 	if job.SchemaVersion == JobSchemaVersionV2 {
 		result.Suite = job.Suite
 		result.VerificationProfile = Identity{ID: job.Verification.Mode, Version: "1"}
 		result.RetentionProfile = job.RetentionProfile
 		result.WarmupPasses = job.WarmupPasses
+	} else if job.SchemaVersion == JobSchemaVersionV3 {
+		result.SourceSuite = job.SourceSuite
+		result.VerificationProfile = Identity{ID: job.Verification.Mode, Version: "1"}
+		result.RetentionProfile = job.RetentionProfile
+		result.WarmupPasses = job.WarmupPasses
+		requestLimit := node.Limits.MaxRequestBytes
+		if requestLimit > RequestBodyLimit {
+			requestLimit = RequestBodyLimit
+		}
+		result.APIExecution = &APIExecutionConditions{
+			ExecutionModel: "closed-loop-concurrent-v1", ConfiguredConcurrency: job.Workload.Concurrency, WarmupPasses: job.WarmupPasses,
+			VerificationProfile: result.VerificationProfile, RetentionProfile: job.RetentionProfile, RequestTimeoutNS: requestTimeout.Nanoseconds(),
+			ConnectionPolicy: "Go net/http default Transport; HTTP keep-alives enabled; MaxConnsPerHost=unbounded; MaxIdleConnsPerHost=2",
+			MaxRequestBytes:  int64(requestLimit), MaxResponseBytes: ResultBodyLimit, AggregateCaptureBytes: ThroughputCaptureLimit,
+		}
 	}
 	result.Fixture = struct {
 		ID             string `json:"id"`

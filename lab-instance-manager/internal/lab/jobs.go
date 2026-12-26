@@ -60,14 +60,26 @@ func LoadJobs(directory string) (*JobCatalog, error) {
 }
 
 func validateJob(job Job) error {
-	if (job.SchemaVersion != JobSchemaVersion && job.SchemaVersion != JobSchemaVersionV2) || !validIdentity(job.Identity) || strings.TrimSpace(job.NodeID) == "" {
+	if (job.SchemaVersion != JobSchemaVersion && job.SchemaVersion != JobSchemaVersionV2 && job.SchemaVersion != JobSchemaVersionV3) || !validIdentity(job.Identity) || strings.TrimSpace(job.NodeID) == "" {
 		return errors.New("Job schema, identity, or node ID is invalid")
 	}
 	if job.ControlSet.ID == "" || job.ControlSet.Version == "" || !validSHA256(job.ControlSet.SemanticFingerprint) ||
 		job.Fixture.ID == "" || !validSHA256(job.Fixture.ManifestSHA256) {
 		return errors.New("Job Control Set or fixture identity is invalid")
 	}
-	if job.Workload.Type != "sequential" || job.Workload.Passes != 1 || job.Verification.Mode != "full-outcome" {
+	if job.SchemaVersion == JobSchemaVersionV3 {
+		if job.Workload.Type != "closed-loop-concurrent" || job.Workload.Passes != 1 ||
+			(job.Workload.Concurrency != 1 && job.Workload.Concurrency != 2 && job.Workload.Concurrency != 4) ||
+			job.MeasurementProfile != (Identity{ID: "api-throughput", Version: "1"}) ||
+			job.Verification.Mode != "full-outcome" || job.RetentionProfile != (Identity{ID: "verified-digest", Version: "1"}) || job.WarmupPasses != 1 ||
+			job.Suite != nil || job.SourceSuite == nil || *job.SourceSuite != (SuiteReference{ID: "m2-compatible-v1", Version: "1", WorkloadID: "REF-06", SuiteSHA256: "1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee"}) ||
+			job.Fixture.ID != "reference-v1/REF-06" || job.Fixture.ManifestSHA256 != "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7" ||
+			job.ControlSet.ID != "reference-v1-REF-06" || job.ControlSet.Version != "1" || job.ControlSet.SemanticFingerprint != "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d" {
+			return errors.New("api-throughput:1 requires the exact REF-06 source suite, Control Set, one pass, warmup and verified-digest retention with concurrency 1, 2, or 4")
+		}
+		return nil
+	}
+	if job.SourceSuite != nil || job.Workload.Type != "sequential" || job.Workload.Passes != 1 || job.Workload.Concurrency != 0 || job.Verification.Mode != "full-outcome" {
 		return errors.New("unsupported workload or verification profile")
 	}
 	if job.SchemaVersion == JobSchemaVersion {
@@ -125,7 +137,7 @@ func loadFixtureRoots(conformanceRoot, corpusRoot string, job Job) (Fixture, err
 		return Fixture{}, errors.New("fixture identity is invalid")
 	}
 	root := conformanceRoot
-	if job.Suite != nil {
+	if job.Suite != nil || job.SourceSuite != nil {
 		root = corpusRoot
 		if root == "" {
 			return Fixture{}, errors.New("M1 corpus is unavailable; materialize the published corpus under the configured corpus root")
@@ -189,6 +201,42 @@ func loadFixtureRoots(conformanceRoot, corpusRoot string, job Job) (Fixture, err
 	return Fixture{Manifest: manifest, ManifestSHA256: manifestDigest,
 		DatasetSHA256: fileDigests["datasets.json"], PolicySHA256: fileDigests["policies.json"],
 		CasesSHA256: fileDigests["cases.jsonl"], PolicyReferences: knownPolicies, Cases: cases}, nil
+}
+
+func validateThroughputSourceSuite(root string, job Job, fixture Fixture) error {
+	if job.SourceSuite == nil || root == "" {
+		return errors.New("api-throughput source suite is unavailable")
+	}
+	data, err := readBounded(filepath.Join(root, job.SourceSuite.ID+".json"), FixtureFileLimit)
+	if err != nil {
+		return fmt.Errorf("read source suite: %w", err)
+	}
+	if digest(data) != job.SourceSuite.SuiteSHA256 {
+		return errors.New("source suite bytes do not match the exact Job SHA-256")
+	}
+	var suite nativeSuite
+	if err := json.Unmarshal(data, &suite); err != nil {
+		return fmt.Errorf("decode source suite: %w", err)
+	}
+	if suite.Schema != "screeninglab-benchmark-suite-v1" || suite.Protocol != "screeninglab-benchmark-protocol-v1" || suite.FixtureSchema != "screeninglab-fixture-bundle-v1" || suite.Status != "published" || suite.ID != job.SourceSuite.ID || suite.Version != job.SourceSuite.Version || len(suite.Workloads) != 1 {
+		return errors.New("source suite identity, status, schema, or workload selection is unsupported")
+	}
+	w := suite.Workloads[0]
+	if w.ID != job.SourceSuite.WorkloadID || w.Fixture.State != "resolved" || w.Fixture.Locator.Root != "fixture_root" || w.Fixture.Locator.Path != job.Fixture.ID ||
+		w.Fixture.ManifestHash != job.Fixture.ManifestSHA256 || w.Fixture.Snapshot.ID != job.ControlSet.ID || w.Fixture.Snapshot.Version != job.ControlSet.Version || w.Fixture.Snapshot.Fingerprint != job.ControlSet.SemanticFingerprint ||
+		w.Range.Start != 0 || w.Range.Count != 1000 || w.Range.Ordering != "ascending-ordinal" || w.Definition.Request.Count != 1000 || w.Definition.Request.SubjectsPerRequest != 4 ||
+		w.Definition.Request.Policy != (Identity{ID: "ref-06-policy", Version: "1"}) {
+		return errors.New("source suite workload, fixture locator, case range, policy, or snapshot attribution differs from the Job")
+	}
+	for _, name := range []string{"datasets.json", "policies.json", "cases.jsonl"} {
+		if w.Fixture.PayloadHashes[name] == "" || w.Fixture.PayloadHashes[name] != map[string]string{"datasets.json": fixture.DatasetSHA256, "policies.json": fixture.PolicySHA256, "cases.jsonl": fixture.CasesSHA256}[name] {
+			return fmt.Errorf("source suite %s hash differs from the loaded fixture", name)
+		}
+	}
+	if fixture.Manifest.CaseCount != 1000 || len(fixture.Cases) != 1000 || fixture.Manifest.OrdinalRange.Start != 0 || fixture.Manifest.OrdinalRange.Count != 1000 {
+		return errors.New("api-throughput fixture does not contain the exact 1,000-case ordinal range")
+	}
+	return nil
 }
 
 func decodeCases(data []byte, expected int) ([]FixtureCase, error) {

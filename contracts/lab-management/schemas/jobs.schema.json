@@ -23,6 +23,9 @@
         },
         {
           "$ref": "job-v2.schema.json"
+        },
+        {
+          "$ref": "job-v3.schema.json"
         }
       ]
     },
