@@ -1,0 +1,238 @@
+[
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": 17,
+      "personCount": 80000,
+      "organisationCount": 20000,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 0,
+    "configurationFingerprint": "33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3",
+    "expected": {
+      "id": "identity-33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3-0",
+      "kind": "person",
+      "primary": "André García 0",
+      "aliases": [
+        "Inés Andersson 0 alias 1",
+        "Inés Müller 0 alias 2"
+      ]
+    }
+  },
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": 17,
+      "personCount": 80000,
+      "organisationCount": 20000,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 1,
+    "configurationFingerprint": "33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3",
+    "expected": {
+      "id": "identity-33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3-1",
+      "kind": "person",
+      "primary": "André García 0",
+      "aliases": [
+        "André García 1 alias 1",
+        "André Andersson 1 alias 2"
+      ]
+    }
+  },
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": 17,
+      "personCount": 80000,
+      "organisationCount": 20000,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 79999,
+    "configurationFingerprint": "33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3",
+    "expected": {
+      "id": "identity-33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3-79999",
+      "kind": "person",
+      "primary": "André Müller 79999",
+      "aliases": [
+        "Élodie Andersson 79999 alias 1",
+        "Élodie Andersson 79999 alias 2"
+      ]
+    }
+  },
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": 17,
+      "personCount": 80000,
+      "organisationCount": 20000,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 80000,
+    "configurationFingerprint": "33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3",
+    "expected": {
+      "id": "identity-33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3-80000",
+      "kind": "organisation",
+      "primary": "Nordvik 80000",
+      "aliases": [
+        "Étoile 80000 alias 1",
+        "Åsen 80000 alias 2"
+      ]
+    }
+  },
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": 17,
+      "personCount": 80000,
+      "organisationCount": 20000,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 99999,
+    "configurationFingerprint": "33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3",
+    "expected": {
+      "id": "identity-33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3-99999",
+      "kind": "organisation",
+      "primary": "Étoile 99999",
+      "aliases": [
+        "Nordvik 99999 alias 1",
+        "Solmar 99999 alias 2"
+      ]
+    }
+  },
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": 17,
+      "personCount": 80000,
+      "organisationCount": 20000,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 100000,
+    "configurationFingerprint": "33e7d595571a824927487dab545408c8fc33956e3e1af1f83ae79b5af91372a3",
+    "expected": null
+  },
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": -17,
+      "personCount": 999999997,
+      "organisationCount": 3,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 999999996,
+    "configurationFingerprint": "315e44780f5d0cb7421baa4f8e735a6dea6e6d71fc53eb94809c43f6410de7c7",
+    "expected": {
+      "id": "identity-315e44780f5d0cb7421baa4f8e735a6dea6e6d71fc53eb94809c43f6410de7c7-999999996",
+      "kind": "person",
+      "primary": "André Andersson 999999996",
+      "aliases": [
+        "André Iversen 999999996 alias 1",
+        "Élodie Andersson 999999996 alias 2"
+      ]
+    }
+  },
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": -17,
+      "personCount": 999999997,
+      "organisationCount": 3,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 999999999,
+    "configurationFingerprint": "315e44780f5d0cb7421baa4f8e735a6dea6e6d71fc53eb94809c43f6410de7c7",
+    "expected": {
+      "id": "identity-315e44780f5d0cb7421baa4f8e735a6dea6e6d71fc53eb94809c43f6410de7c7-999999999",
+      "kind": "organisation",
+      "primary": "Étoile 999999999",
+      "aliases": [
+        "Åsen 999999999 alias 1",
+        "Solmar 999999999 alias 2"
+      ]
+    }
+  },
+  {
+    "config": {
+      "id": "lab-universe",
+      "version": "1",
+      "generator": "synthetic-universe-v1",
+      "derivation": "sha256-counter-v1",
+      "seed": -17,
+      "personCount": 999999997,
+      "organisationCount": 3,
+      "aliasesPerIdentity": 2,
+      "vocabulary": {
+        "id": "compatible-names",
+        "version": "1",
+        "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+      }
+    },
+    "ordinal": 1000000000,
+    "configurationFingerprint": "315e44780f5d0cb7421baa4f8e735a6dea6e6d71fc53eb94809c43f6410de7c7",
+    "expected": null
+  }
+]
