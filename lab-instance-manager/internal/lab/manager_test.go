@@ -277,7 +277,7 @@ func TestLoadJobsAndFixtureIntegrity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(catalog.list()); got != 13 {
+	if got := len(catalog.list()); got != 22 {
 		t.Fatalf("job count=%d", got)
 	}
 	for _, identity := range []Identity{{ID: "handcrafted-go", Version: "1"}, {ID: "handcrafted-go", Version: "2"}, {ID: "reference-compatible-java", Version: "1"}, {ID: "reference-compatible-go", Version: "1"}, {ID: "handcrafted-rust", Version: "1"}, {ID: "handcrafted-rust", Version: "2"}, {ID: "reference-compatible-rust", Version: "1"}} {

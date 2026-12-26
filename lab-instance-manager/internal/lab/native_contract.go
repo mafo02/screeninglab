@@ -40,7 +40,11 @@ type nativeSuite struct {
 type nativeSuiteWorkload struct {
 	ID      string `json:"workload_id"`
 	Fixture struct {
-		State         string            `json:"state"`
+		State   string `json:"state"`
+		Locator struct {
+			Root string `json:"root"`
+			Path string `json:"path"`
+		} `json:"locator"`
 		ManifestHash  string            `json:"manifest_sha256"`
 		PayloadHashes map[string]string `json:"payload_sha256"`
 		Snapshot      struct {

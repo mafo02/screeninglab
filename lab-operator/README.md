@@ -18,4 +18,8 @@ Native report association accepts only a complete M1 report whose exact suite, w
 
 Set `SCREENINGLAB_MANAGER_URL` or pass `--manager-url` to select the manager. A failed experiment is printed with its retained diagnostic and returns a nonzero exit status.
 
+For `api-throughput:1` Runs, `lab run` prints configured concurrency, peak in-flight requests, measured API-window elapsed time, attempted/completed/valid-outcome rates, request latency, and separate verification and persistence durations. API-window throughput, verified workload throughput, and native kernel throughput are distinct scopes. Rates are unavailable for failed Runs, and this finite local REF-06 profile does not estimate saturation capacity.
+
 Run the local laboratory from the repository root with `./lab.sh up [java|go|rust] [--fresh]`, then submit with `./lab.sh run handcrafted [-r N] [-v V]`. The CLI uses the Lab Management API and the manager owns preparation, screening, verification, cleanup and result retention. Results are stored under `lab-results/runs/<runId>/run.json` and remain after `./lab.sh down` or a restart. If there is no persistent session, `./lab.sh run handcrafted` retains the isolated, self-cleaning Java workflow. See the [root laboratory guide](../README.md) for addresses and API examples.
+
+The separate `./lab.sh compare-throughput REF-06` workflow requires Python 3.10+, refuses an active or recorded session, executes the nine immutable Jobs three times each, retains three legacy `benchmark:1` diagnostics and writes Run paths, comparisons and scaling summaries under `lab-results/throughput-matrices/`.

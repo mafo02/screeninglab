@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -151,8 +152,18 @@ def main():
     validate(lab / "schemas/run-result.schema.json", lab / "examples/failed-run.json")
     for name in ("handcrafted", "handcrafted-diagnostics", "reference-compatible"):
         validate(lab / "schemas/job-v2.schema.json", lab / "examples" / (name + "-job-v2.json"))
+    validate(lab / "schemas/job-v3.schema.json", lab / "examples/reference-throughput-job-v3.json")
+    must_reject(lab / "schemas/job-v3.schema.json", lab / "examples/malformed-reference-throughput-job-v3.json")
     validate(lab / "schemas/run-result-v2.schema.json", lab / "examples/succeeded-run-v2.json")
     must_reject(lab / "schemas/run-result-v2.schema.json", lab / "examples/malformed-succeeded-run-v2-missing-evidence.json")
+    retained_run_directory = os.environ.get("SCREENINGLAB_RUN_RESULT_DIRECTORY")
+    if retained_run_directory:
+        for run_path in sorted(Path(retained_run_directory).rglob("run.json")):
+            run = load_json(run_path)
+            if run.get("schemaVersion") == "screeninglab-lab-run-result-v3":
+                validate(lab / "schemas/run-result-v3.schema.json", run_path)
+            elif run.get("schemaVersion") == "screeninglab-lab-run-result-v2":
+                validate(lab / "schemas/run-result-v2.schema.json", run_path)
     validate(lab / "schemas/comparison.schema.json", lab / "examples/comparison.json")
     must_reject(lab / "schemas/comparison.schema.json", lab / "examples/malformed-comparison.json")
     must_reject(lab / "schemas/run-result.schema.json", lab / "examples/malformed-succeeded-run-missing-completion-evidence.json")

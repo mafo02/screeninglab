@@ -40,6 +40,7 @@ paths:
                 oneOf:
                   - { $ref: schemas/run-result.schema.json }
                   - { $ref: schemas/run-result-v2.schema.json }
+                  - { $ref: schemas/run-result-v3.schema.json }
         '400':
           $ref: '#/components/responses/Error'
         '409':
@@ -69,6 +70,7 @@ paths:
                 oneOf:
                   - { $ref: schemas/run-result.schema.json }
                   - { $ref: schemas/run-result-v2.schema.json }
+                  - { $ref: schemas/run-result-v3.schema.json }
         '400':
           $ref: '#/components/responses/Error'
         '404':
