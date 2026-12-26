@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,4 +54,23 @@ func TestStrictPublicationAndLifecycleHTTP(t *testing.T) {
 	sendRequest("POST", path, text, 200)
 	sendRequest("POST", path, strings.Replace(text, `"seed": 29`, `"seed": 30`, 1), 409)
 	sendRequest("GET", "/v1/datasets/artifact?id=synthetic-sanctions&version=1&file=datasets.json", "", 200)
+}
+
+func TestDurabilityUncertainHTTPResponse(t *testing.T) {
+	for _, state := range []string{"PUBLISHED", "RETIRED"} {
+		t.Run(state, func(t *testing.T) {
+			entry := store.Entry{State: state}
+			entry.Reference.ID = "visible"
+			entry.Reference.Version = "1"
+			w := httptest.NewRecorder()
+			storeError(w, &store.DurabilityError{Entry: entry, Cause: errors.New("private path")})
+			var got struct {
+				Code  string
+				Entry store.Entry
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 503 || got.Code != "durability_uncertain" || got.Entry != entry || strings.Contains(w.Body.String(), "private path") {
+				t.Fatalf("unexpected uncertainty response: %d %s", w.Code, w.Body)
+			}
+		})
+	}
 }

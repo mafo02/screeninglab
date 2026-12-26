@@ -59,3 +59,16 @@ Retirement uses an exact reference, is idempotent and preserves historical
 retrievability. Artifact filenames are allowlisted. Invalid wire, configuration,
 version, conflicts, resource ceilings, integrity failures and unavailable
 service have distinct error codes.
+
+## Durability after a visible mutation
+
+Rename makes the publication or retirement visible. The fabric confirms
+success after synchronizing the affected directories. If synchronization
+fails after rename, the response is HTTP 503 with code
+`durability_uncertain` and an `entry` containing the exact reference and
+currently visible state. It does not imply rollback. A repeat of the same
+mutation rechecks or re-synchronizes the visible state before acknowledging
+success. After restart the fabric validates the final directories and
+synchronizes the surviving state before serving it. Staging entries never
+become visible by recovery. A process reopen test checks that behavior;
+actual survival across loss of storage power depends on the filesystem.

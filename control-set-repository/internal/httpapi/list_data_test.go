@@ -17,6 +17,8 @@ func TestDatasetBackedPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The List Data generator applies one explicit designation to every record.
+	dataset = []byte(strings.ReplaceAll(string(dataset), `"designations":[]`, `"designations":[{"programme":"programme-x","value":"listed"}]`))
 	policies, err := os.ReadFile("../../../docs/conformance/handcrafted/policies.json")
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +33,7 @@ func TestDatasetBackedPublication(t *testing.T) {
 	}
 	all.Policies = all.Policies[:1]
 	identityPolicies, _ := json.Marshal(all)
-	for _, mode := range []string{"success", "manifest", "payload", "content", "identity", "missing", "unavailable", "duplicate", "compile", "nfc", "identity-policy"} {
+	for _, mode := range []string{"success", "manifest", "payload", "content", "identity", "missing", "unavailable", "duplicate", "compile", "nfc", "identity-policy", "missing-universe", "missing-seed", "bad-provenance", "contradictory-count", "bad-vocabulary-digest", "missing-membership", "bad-config-fingerprint", "payload-count", "payload-designation"} {
 		t.Run(mode, func(t *testing.T) {
 			base := dataset
 			policy := policies
@@ -54,8 +56,8 @@ func TestDatasetBackedPublication(t *testing.T) {
 			if mode == "content" {
 				ref.ContentFingerprint = strings.Repeat("a", 64)
 			}
-			manifest, _ := json.Marshal(map[string]any{"schemaVersion": "screeninglab-dataset-artifact-v1", "identity": controlset.Identity{ID: ref.ID, Version: ref.Version}, "contentFingerprint": ref.ContentFingerprint,
-				"payloads": []any{map[string]any{"file": "datasets.json", "bytes": len(base), "sha256": hashBytes(base)}}})
+			manifest := mockDatasetManifest(t, ref, base, mode)
+
 			ref.ManifestSHA256 = hashBytes(manifest)
 			if mode == "manifest" {
 				ref.ManifestSHA256 = strings.Repeat("a", 64)
@@ -69,6 +71,10 @@ func TestDatasetBackedPublication(t *testing.T) {
 					}
 					_, _ = w.Write(manifest)
 				case "datasets.json":
+					switch mode {
+					case "missing-universe", "missing-seed", "bad-provenance", "contradictory-count", "bad-vocabulary-digest", "missing-membership", "bad-config-fingerprint":
+						t.Error("contract-invalid manifest reached payload retrieval")
+					}
 					if mode == "payload" {
 						_, _ = w.Write([]byte("{}"))
 						return
@@ -102,6 +108,9 @@ func TestDatasetBackedPublication(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httpReq)
 			want := map[string]int{"success": 201, "manifest": 409, "payload": 409, "content": 409, "identity": 409, "missing": 404, "unavailable": 503, "duplicate": 400, "compile": 409, "nfc": 409, "identity-policy": 201}[mode]
+			if want == 0 {
+				want = 409
+			}
 			if w.Code != want {
 				t.Fatalf("status %d want %d: %s", w.Code, want, w.Body)
 			}
@@ -126,4 +135,68 @@ func TestDatasetBackedPublication(t *testing.T) {
 			}
 		})
 	}
+}
+
+func mockDatasetManifest(t *testing.T, ref datasetReference, payload []byte, mode string) []byte {
+	t.Helper()
+	template, err := os.ReadFile("../../../contracts/list-data/examples/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m datasetManifest
+	if err := controlset.DecodeStrict(template, &m); err != nil {
+		t.Fatal(err)
+	}
+	m.Identity = controlset.Identity{ID: ref.ID, Version: ref.Version}
+	m.ContentFingerprint = ref.ContentFingerprint
+	m.Generation.Authority = "test-authority"
+	m.Generation.Designation.Programme = "programme-x"
+	m.Generation.Designation.Value = "listed"
+	one, zero := uint64(1), uint64(0)
+	m.Generation.SourceARecords, m.Generation.SourceBRecords = &one, &one
+	if mode == "payload-count" {
+		m.Generation.SourceBRecords = &zero
+	}
+	m.Generation.Overlap, m.Generation.AliasesPerRecord = &zero, &one
+	if mode == "payload-designation" {
+		m.Generation.Designation.Value = "other"
+	}
+	total := *m.Generation.SourceARecords + *m.Generation.SourceBRecords
+	m.SourceRecords, m.DistinctIdentities, m.SearchableNames = total, total, 2*total
+	m.Aliases, m.Overlap = &total, &zero
+	m.ConfigurationFingerprint = m.configurationFingerprint()
+	m.Payloads[2].Bytes = int64(len(payload))
+	m.Payloads[2].SHA256 = hashBytes(payload)
+	switch mode {
+	case "bad-provenance":
+		m.Provenance = "unspecified"
+	case "contradictory-count":
+		m.SearchableNames++
+	case "bad-vocabulary-digest":
+		m.Payloads[1].SHA256 = "incorrect"
+	case "missing-membership":
+		m.Payloads = m.Payloads[:3]
+	case "bad-config-fingerprint":
+		m.ConfigurationFingerprint = strings.Repeat("a", 64)
+	}
+	manifest, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == "missing-universe" || mode == "missing-seed" {
+		var fields map[string]any
+		if err := json.Unmarshal(manifest, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "missing-universe" {
+			delete(fields, "universe")
+		} else {
+			delete(fields["generation"].(map[string]any), "seed")
+		}
+		manifest, err = json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return manifest
 }

@@ -26,6 +26,15 @@ func fail(w http.ResponseWriter, status int, code, message string) {
 }
 
 func storeError(w http.ResponseWriter, err error) {
+	var uncertain *store.DurabilityError
+	if errors.As(err, &uncertain) {
+		send(w, 503, struct {
+			Code    string      `json:"code"`
+			Message string      `json:"message"`
+			Entry   store.Entry `json:"entry"`
+		}{"durability_uncertain", "mutation is visible, but crash durability could not be confirmed; retry the same operation", uncertain.Entry})
+		return
+	}
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		fail(w, 409, "reference_conflict", "dataset reference conflicts with the stored publication")

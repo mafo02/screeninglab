@@ -85,36 +85,20 @@ func (f *listDataClient) resolve(r *http.Request, ref datasetReference, limit in
 	if err != nil {
 		return nil, status, err
 	}
-	var manifest struct {
-		SchemaVersion      string              `json:"schemaVersion"`
-		Identity           controlset.Identity `json:"identity"`
-		ContentFingerprint string              `json:"contentFingerprint"`
-		Payloads           []struct {
-			File   string `json:"file"`
-			Bytes  int64  `json:"bytes"`
-			SHA256 string `json:"sha256"`
-		} `json:"payloads"`
-	}
-	var wire map[string]any
-	if hashBytes(data) != ref.ManifestSHA256 || controlset.DecodeStrict(data, &wire) != nil || json.Unmarshal(data, &manifest) != nil || manifest.SchemaVersion != "screeninglab-dataset-artifact-v1" || manifest.Identity != (controlset.Identity{ID: ref.ID, Version: ref.Version}) || manifest.ContentFingerprint != ref.ContentFingerprint {
+	var manifest datasetManifest
+	if hashBytes(data) != ref.ManifestSHA256 {
 		return nil, 409, errors.New("dataset manifest differs from exact reference")
 	}
-	var found bool
-	var size int64
-	var payloadHash string
-	for _, descriptor := range manifest.Payloads {
-		if descriptor.File != "datasets.json" {
-			continue
-		}
-		if found || descriptor.Bytes <= 0 || descriptor.Bytes > limit {
-			return nil, 409, errors.New("dataset payload descriptor is invalid or exceeds repository limit")
-		}
-		found = true
-		size = descriptor.Bytes
-		payloadHash = descriptor.SHA256
+	if err := controlset.DecodeStrict(data, &manifest); err != nil {
+		return nil, 409, errors.New("invalid dataset manifest representation")
 	}
-	if !found {
-		return nil, 409, errors.New("dataset payload descriptor is missing")
+	if err := manifest.validate(ref); err != nil {
+		return nil, 409, err
+	}
+	descriptor := manifest.Payloads[2]
+	size, payloadHash := descriptor.Bytes, descriptor.SHA256
+	if size > limit {
+		return nil, 409, errors.New("dataset payload exceeds repository limit")
 	}
 	data, status, err = f.artifact(r, ref, "datasets.json", size)
 	if err != nil {
@@ -123,6 +107,11 @@ func (f *listDataClient) resolve(r *http.Request, ref datasetReference, limit in
 	if int64(len(data)) != size || hashBytes(data) != payloadHash || hashBytes(append([]byte("screeninglab-dataset-content-v1\x00"), data...)) != ref.ContentFingerprint {
 		return nil, 409, errors.New("canonical dataset bytes differ from verified descriptor")
 	}
+	g := manifest.Generation
+	if err := controlset.ValidateDatasetCounts(data, manifest.Identity, g.Authority, g.SourceA, g.SourceB, *g.SourceARecords, *g.SourceBRecords, *g.AliasesPerRecord, g.Designation.Programme, g.Designation.Value); err != nil {
+		return nil, 409, err
+	}
+
 	return data, 200, nil
 }
 

@@ -140,3 +140,121 @@ func TestFailedPublicationLeavesNoVisibleEntry(t *testing.T) {
 		t.Fatalf("published entry did not survive restart: %v %v", got, err)
 	}
 }
+
+func TestMutationDurabilityAndRestart(t *testing.T) {
+	data, err := os.ReadFile("../../../contracts/list-data/examples/publish.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request generation.Request
+	if err := json.Unmarshal(data, &request); err != nil {
+		t.Fatal(err)
+	}
+	request.Generation.SourceARecords = 2
+	request.Generation.SourceBRecords = 2
+	request.Generation.Overlap = 1
+	injected := errors.New("injected filesystem failure")
+	for _, operation := range []string{"publish", "retire"} {
+		for _, failure := range []string{"staging-sync", "rename", "final-sync"} {
+			t.Run(operation+"/"+failure, func(t *testing.T) {
+				root := t.TempDir()
+				var armed, renamed bool
+				s, err := open(root, func(from, to string) error {
+					if armed && failure == "rename" {
+						return injected
+					}
+					if err := os.Rename(from, to); err != nil {
+						return err
+					}
+					renamed = true
+					return nil
+				}, func(path string) error {
+					if armed && (failure == "final-sync" && renamed || failure == "staging-sync" && !renamed) {
+						return injected
+					}
+					return syncDir(path)
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var before Entry
+				if operation == "retire" {
+					before, _, err = s.Publish(request)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				renamed, armed = false, true
+				var visible Entry
+				if operation == "retire" {
+					visible, err = s.Retire(before.Reference)
+				} else {
+					visible, _, err = s.Publish(request)
+				}
+				var uncertainty *DurabilityError
+				if !errors.Is(err, injected) || errors.As(err, &uncertainty) != (failure == "final-sync") {
+					t.Fatalf("wrong error classification: %v", err)
+				}
+				want := before
+				if failure == "final-sync" {
+					want = visible
+					state := "PUBLISHED"
+					if operation == "retire" {
+						state = "RETIRED"
+					}
+					if uncertainty.Entry != visible || visible.State != state || operation == "retire" && visible.Reference != before.Reference {
+						t.Fatalf("wrong visible result: %+v", visible)
+					}
+					var retryErr error
+					if operation == "retire" {
+						_, retryErr = s.Retire(before.Reference)
+					} else {
+						_, _, retryErr = s.Publish(request)
+					}
+					if !errors.As(retryErr, &uncertainty) {
+						t.Fatalf("retry acknowledged unresolved durability: %v", retryErr)
+					}
+				}
+				check := func(s *Store) {
+					current, e := s.Lookup(request.Identity)
+					if want.State == "" {
+						if !errors.Is(e, ErrNotFound) || len(s.List()) != 0 {
+							t.Fatal("pre-commit failure became visible")
+						}
+						return
+					}
+					if e != nil || current != want || len(s.List()) != 1 {
+						t.Fatalf("wrong visible state: %+v %v", current, e)
+					}
+					metadata, e := os.ReadFile(filepath.Join(s.directory(request.Identity), "metadata.json"))
+					var stored Entry
+					if e != nil || json.Unmarshal(metadata, &stored) != nil || stored != want {
+						t.Fatalf("disk metadata does not match state: %s %v", metadata, e)
+					}
+					if _, e := s.Artifact(request.Identity, "datasets.json"); e != nil {
+						t.Fatal(e)
+					}
+				}
+				check(s)
+				reopened, e := Open(root)
+				if e != nil {
+					t.Fatal(e)
+				}
+				check(reopened)
+				if failure == "final-sync" {
+					if operation == "retire" {
+						got, e := reopened.Retire(want.Reference)
+						if e != nil || got != want {
+							t.Fatalf("retirement retry: %+v %v", got, e)
+						}
+					} else {
+						got, repeat, e := reopened.Publish(request)
+						if e != nil || !repeat || got != want {
+							t.Fatalf("publication retry: %+v %t %v", got, repeat, e)
+						}
+					}
+				}
+			})
+		}
+	}
+}

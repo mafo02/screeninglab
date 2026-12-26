@@ -133,6 +133,53 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Service busy, or mutation visible but crash durability could not be confirmed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "const": "service_busy"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "entry"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "const": "durability_uncertain"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "entry": {
+                          "$ref": "./schemas/entry.schema.json"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -386,6 +433,53 @@
                     "message"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service busy, or mutation visible but crash durability could not be confirmed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "const": "service_busy"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "entry"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "const": "durability_uncertain"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "entry": {
+                          "$ref": "./schemas/entry.schema.json"
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }

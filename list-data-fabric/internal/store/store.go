@@ -72,10 +72,23 @@ func ArtifactName(name string) bool {
 	return false
 }
 
+// DurabilityError indicates a visible mutation whose directory sync failed.
+type DurabilityError struct {
+	Entry Entry
+	Cause error
+}
+
+func (e *DurabilityError) Error() string {
+	return "dataset mutation is visible but durability is uncertain: " + e.Cause.Error()
+}
+func (e *DurabilityError) Unwrap() error { return e.Cause }
+
 type Store struct {
-	root    string
-	mu      sync.Mutex
-	entries map[universe.Identity]Entry
+	root          string
+	mu            sync.Mutex
+	entries       map[universe.Identity]Entry
+	rename        func(string, string) error
+	syncDirectory func(string) error
 }
 
 func key(id universe.Identity) string { return universe.Digest(universe.Frame(id.ID, id.Version)) }
@@ -84,7 +97,11 @@ func (s *Store) directory(id universe.Identity) string {
 }
 
 func Open(root string) (*Store, error) {
-	s := &Store{root: root, entries: make(map[universe.Identity]Entry)}
+	return open(root, os.Rename, syncDir)
+}
+
+func open(root string, rename func(string, string) error, syncDirectory func(string) error) (*Store, error) {
+	s := &Store{root: root, entries: make(map[universe.Identity]Entry), rename: rename, syncDirectory: syncDirectory}
 	for _, name := range []string{"datasets", "staging"} {
 		if err := os.MkdirAll(filepath.Join(root, name), 0700); err != nil {
 			return nil, err
@@ -115,7 +132,15 @@ func Open(root string) (*Store, error) {
 				return nil, err
 			}
 		}
+		// If a previous process stopped after rename, flush the surviving
+		// metadata name before serving it as a stable recovered publication.
+		if err := s.syncDirectory(s.directory(entry.Reference.Identity)); err != nil {
+			return nil, err
+		}
 		s.entries[entry.Reference.Identity] = entry
+	}
+	if err := errors.Join(s.syncDirectory(filepath.Join(root, "datasets")), s.syncDirectory(filepath.Join(root, "staging")), s.syncDirectory(root)); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -182,6 +207,24 @@ func write(path string, data []byte) error {
 	return errors.Join(writeErr, syncErr, f.Close())
 }
 
+// flushMutation persists the target and staging parent directory entries.
+func (s *Store) flushMutation(entry Entry, target string) error {
+	if err := errors.Join(s.syncDirectory(target), s.syncDirectory(filepath.Join(s.root, "staging"))); err != nil {
+		return &DurabilityError{Entry: entry, Cause: err}
+	}
+	return nil
+}
+
+func (s *Store) flushExisting(entry Entry) error {
+	if err := s.flushMutation(entry, filepath.Join(s.root, "datasets")); err != nil {
+		return err
+	}
+	if entry.State == "RETIRED" {
+		return s.flushMutation(entry, s.directory(entry.Reference.Identity))
+	}
+	return nil
+}
+
 func (s *Store) Publish(request generation.Request) (Entry, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -209,7 +252,7 @@ func (s *Store) Publish(request generation.Request) (Entry, bool, error) {
 				return Entry{}, false, err
 			}
 		}
-		return existing, true, nil
+		return existing, true, s.flushExisting(existing)
 	}
 	c := request.Generation
 	total := c.SourceARecords + c.SourceBRecords
@@ -262,7 +305,7 @@ func (s *Store) Publish(request generation.Request) (Entry, bool, error) {
 	if err := write(filepath.Join(staging, "metadata.json"), metadata); err != nil {
 		return Entry{}, false, err
 	}
-	if err := errors.Join(syncDir(artifact), syncDir(staging)); err != nil {
+	if err := errors.Join(s.syncDirectory(artifact), s.syncDirectory(staging)); err != nil {
 		return Entry{}, false, err
 	}
 	target := s.directory(request.Identity)
@@ -272,14 +315,11 @@ func (s *Store) Publish(request generation.Request) (Entry, bool, error) {
 		}
 		return Entry{}, false, err
 	}
-	if err := os.Rename(staging, target); err != nil {
+	if err := s.rename(staging, target); err != nil {
 		return Entry{}, false, err
 	}
 	s.entries[request.Identity] = entry
-	if err := syncDir(filepath.Join(s.root, "datasets")); err != nil {
-		return Entry{}, false, err
-	}
-	return entry, false, nil
+	return entry, false, s.flushMutation(entry, filepath.Join(s.root, "datasets"))
 }
 
 func (s *Store) Lookup(id universe.Identity) (Entry, error) {
@@ -340,7 +380,7 @@ func (s *Store) Retire(ref Reference) (Entry, error) {
 		return Entry{}, ErrConflict
 	}
 	if entry.State == "RETIRED" {
-		return entry, nil
+		return entry, s.flushExisting(entry)
 	}
 	entry.State = "RETIRED"
 	data, err := json.Marshal(entry)
@@ -357,12 +397,12 @@ func (s *Store) Retire(ref Reference) (Entry, error) {
 	if err := write(path, data); err != nil {
 		return Entry{}, err
 	}
-	if err := os.Rename(path, filepath.Join(dir, "metadata.json")); err != nil {
+	if err := s.syncDirectory(temp); err != nil {
+		return Entry{}, err
+	}
+	if err := s.rename(path, filepath.Join(dir, "metadata.json")); err != nil {
 		return Entry{}, err
 	}
 	s.entries[ref.Identity] = entry
-	if err := syncDir(dir); err != nil {
-		return Entry{}, err
-	}
-	return entry, nil
+	return entry, s.flushExisting(entry)
 }

@@ -34,3 +34,29 @@ func AssembleDatasetInputs(identities []Identity, inputs [][]byte, limit int64) 
 	}
 	return data, err
 }
+
+// ValidateDatasetCounts checks the independently observable manifest claims
+// without consulting the membership artifact.
+func ValidateDatasetCounts(data []byte, id Identity, authority, sourceA, sourceB string, a, b, aliases uint64, programme, value string) error {
+	var payload datasetsPayload
+	if err := DecodeStrict(data, &payload); err != nil || payload.SchemaVersion != DatasetSchema || len(payload.Datasets) != 1 || payload.Datasets[0].Identity != id {
+		return errors.New("canonical dataset representation differs from manifest")
+	}
+	records := payload.Datasets[0].Records
+	if uint64(len(records)) != a+b {
+		return errors.New("canonical record count differs from manifest")
+	}
+	for i, row := range records {
+		source := sourceA
+		if uint64(i) >= a {
+			source = sourceB
+		}
+		if row.SourceIdentity.Authority != authority || row.SourceIdentity.Source != source || uint64(len(row.Names)) != 1+aliases {
+			return errors.New("canonical source or alias counts differ from manifest")
+		}
+		if len(row.Designations) != 1 || row.Designations[0] != (designation{Programme: programme, Value: value}) {
+			return errors.New("canonical designation differs from manifest")
+		}
+	}
+	return nil
+}
