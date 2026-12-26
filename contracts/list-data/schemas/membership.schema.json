@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "screeninglab-synthetic-membership-v1"
+    },
+    "universe": {
+      "$ref": "../../synthetic-universe/schemas/reference.schema.json"
+    },
+    "dataset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "contentFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "associations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "identityId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "../../screening/schemas/common.schema.json#/$defs/sourceIdentity"
+            },
+            "minItems": 1,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "identityId",
+          "sources"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 100000
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "universe",
+    "dataset",
+    "contentFingerprint",
+    "associations"
+  ],
+  "additionalProperties": false
+}

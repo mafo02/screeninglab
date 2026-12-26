@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "generator": {
+      "const": "two-source-v1"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": -9223372036854775808,
+      "maximum": 9223372036854775807
+    },
+    "authority": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sourceA": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sourceB": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sourceARecords": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "sourceBRecords": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "overlap": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "aliasesPerRecord": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8
+    },
+    "designation": {
+      "type": "object",
+      "properties": {
+        "programme": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "programme",
+        "value"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "generator",
+    "seed",
+    "authority",
+    "sourceA",
+    "sourceB",
+    "sourceARecords",
+    "sourceBRecords",
+    "overlap",
+    "aliasesPerRecord",
+    "designation"
+  ],
+  "additionalProperties": false
+}

@@ -192,3 +192,13 @@ No migration silently changes M1 decisions, evidence or completeness semantics. 
 M2 adds no parallel `AP-M2-*` catalogue. Existing project principles cover the target: AP-01 plane independence; AP-02/03 canonical and deployment independence; AP-05/07 immutable state and request binding; AP-08 traceability; AP-09 effectiveness and decision integrity; AP-11 reproducible measurement; AP-12 essential complexity; AP-13 functional determinism; AP-14 bounded semantic composition. Declarative operation, result separation and capability checks are component/contract rules above and do not require new global principle identifiers.
 
 ADR disposition is recorded in the [decision register](../adr/README.md); the proposed M2 architecture decision is [ADR-0008](../adr/0008-component-architecture-and-transition.md). Existing ADR texts remain historical and unchanged.
+
+### M2.8 implementation boundary
+
+The List Data Fabric now generates and publishes immutable synthetic
+canonical sanctions datasets. The shared Synthetic Universe is a portable
+contract and Go module for ordinal access. The Repository resolves exact
+dataset references during logical publication and retains canonical bytes.
+Membership truth stays in a separate artifact and is never fetched by the
+Repository. A prepared Control Set remains local to its Screening Node.
+The Payment Data Fabric remains an M2.9 target.

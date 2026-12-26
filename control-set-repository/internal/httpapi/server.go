@@ -20,6 +20,7 @@ const MaxRequestBytes int64 = 64 << 20
 const maxConcurrentCompilations = 2
 
 type API struct {
+	listData     *listDataClient
 	repository   *repository.Repository
 	compileSlots chan struct{}
 }
@@ -52,6 +53,7 @@ func newAPI(repo *repository.Repository) *API {
 
 func (a *API) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/v2/control-sets/publish", requireMethod(http.MethodPost, a.publishFromDatasets))
 	mux.HandleFunc("/health", requireMethod(http.MethodGet, a.health))
 	mux.HandleFunc("/v1/control-sets/publish", requireMethod(http.MethodPost, a.publish))
 	mux.HandleFunc("/v1/control-sets", requireMethod(http.MethodGet, a.list))

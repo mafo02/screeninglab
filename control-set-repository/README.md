@@ -63,3 +63,14 @@ The published artifact is exactly `manifest.json`, `datasets.json` and `policies
 `smoke.sh` builds the current Go service and packages the Java executable from source. Its Go orchestration client creates temporary storage and ports, starts both services, publishes the handcrafted M1 Control Set, verifies the fingerprint and exact bytes, prepares the Java node, and compares all existing handcrafted outcomes using the M1 comparator rules: engine identity is reported separately and unavailable-attribution diagnostics are compared by their established reason category. It then stops the repository, verifies that the prepared Java node still screens, releases the exact reference, terminates both services and removes temporary state.
 
 The repository uses local filesystem storage and has no authentication, authorization, TLS, distributed coordination, database, multi-process locking or production high-availability behavior. Repository metadata and artifacts are validated on startup; incomplete staging directories are not listed or served.
+
+## Dataset-backed publication
+
+Configure `--list-data-url http://127.0.0.1:8083` or use the opt-in lab
+launcher. POST ordered exact DatasetReferences and policies to
+`/v2/control-sets/publish`. The Repository fetches only manifests and canonical
+datasets from that configured service, verifies their hashes and identities
+and runs the same compiler as inline publication. The node-facing manifest
+retains the source references in versioned publication provenance. Published
+Control Sets retain canonical bytes locally and can be retrieved and prepared
+while the fabric is offline. See the [request schema](../contracts/control-set/schemas/publish-from-datasets.schema.json).

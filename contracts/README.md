@@ -25,3 +25,7 @@ PYTHON=/tmp/screeninglab-contract-validator/bin/python ./tools/validate-contract
 The validator checks OpenAPI documents and local references, checks all schemas, validates positive and negative Lab Management API examples, confirms malformed requests are rejected, and checks Control Set artifact hashes/counts/fingerprint references. It performs no network access at validation time.
 
 IDs and versions are opaque strings. A schema version identifies wire shape; a semantic capability or policy version identifies behavior. Exact artifact bytes are protected by SHA-256. A transport binding does not change semantic meaning.
+
+M2.8 adds the [Synthetic Universe contract](synthetic-universe/README.md) and
+[List Data API and artifact contracts](list-data/README.md). The Repository
+management API resolves exact DatasetReferences during versioned publication.

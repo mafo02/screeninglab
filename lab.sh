@@ -21,16 +21,18 @@ SESSION_LOG_DIR=
 NODE_KIND=java
 NODE_ID=
 REQUIRE_NEW_SESSION=0
+WITH_LIST_DATA=0
+FABRIC_PID= FABRIC_START= FABRIC_MARKER= FABRIC_PORT=
 
 usage() {
   cat <<'EOF'
 ScreeningLab local laboratory
 
 Usage:
-  ./lab.sh up [java|go|rust] [--fresh]
+  ./lab.sh up [java|go|rust] [--fresh] [--list-data]
   ./lab.sh status
   ./lab.sh run <job-id> [-r N] [-v V]
-  ./lab.sh logs [repository|node|manager|all] [-f]
+  ./lab.sh logs [repository|node|manager|fabric|all] [-f]
   ./lab.sh cmp <baseline-run-id> <comparison-run-id> [--json]
   ./lab.sh assoc <run-id> <report-path> <sha256>
   ./lab.sh pair handcrafted|REF-06 [node-a] [node-b]
@@ -132,6 +134,7 @@ on_exit() {
     [ -n "$MANAGER_PID" ] && stop_owned "$MANAGER_PID" "$MANAGER_MARKER" "$MANAGER_START" "Instance Manager" || true
     [ -n "$NODE_PID" ] && stop_owned "$NODE_PID" "$NODE_MARKER" "$NODE_START" "Screening Node" || true
     [ -n "$REPOSITORY_PID" ] && stop_owned "$REPOSITORY_PID" "$REPOSITORY_MARKER" "$REPOSITORY_START" "Repository" || true
+    [ -n "$FABRIC_PID" ] && stop_owned "$FABRIC_PID" "$FABRIC_MARKER" "$FABRIC_START" "List Data Fabric" || true
     echo "Startup diagnostics remain in $LAB_DIR/logs" >&2
   fi
   release_lock
@@ -163,6 +166,13 @@ load_session() {
   NODE_MARKER=$(session_value nodeMarker)
   MANAGER_MARKER=$(session_value managerMarker)
   SESSION_LOG_DIR=$(session_value logsDirectory)
+  FABRIC_PID=$(session_value fabricPid)
+  FABRIC_START=$(session_value fabricStart)
+  FABRIC_MARKER=$(session_value fabricMarker)
+  FABRIC_PORT=$(session_value fabricPort)
+  if [ -n "$FABRIC_PID" ]; then
+    [ -n "$FABRIC_START" ] && [ -n "$FABRIC_MARKER" ] && [ -n "$FABRIC_PORT" ] || return 1
+  fi
   [ -n "$SESSION_ID" ] && [ -n "$REPOSITORY_PID" ] && [ -n "$NODE_PID" ] && [ -n "$MANAGER_PID" ] &&
     [ -n "$REPOSITORY_START" ] && [ -n "$NODE_START" ] && [ -n "$MANAGER_START" ] &&
     [ -n "$REPOSITORY_MARKER" ] && [ -n "$NODE_MARKER" ] && [ -n "$MANAGER_MARKER" ] && [ -n "$SESSION_LOG_DIR" ] || return 1
@@ -178,7 +188,8 @@ session_healthy() {
   process_owned "$REPOSITORY_PID" "$REPOSITORY_MARKER" "$REPOSITORY_START" &&
     process_owned "$NODE_PID" "$NODE_MARKER" "$NODE_START" &&
     process_owned "$MANAGER_PID" "$MANAGER_MARKER" "$MANAGER_START" &&
-    http_ok "$(repository_url)/health" && http_ok "$(node_url)/v1/node" && http_ok "$(manager_url)/health"
+    http_ok "$(repository_url)/health" && http_ok "$(node_url)/v1/node" && http_ok "$(manager_url)/health" &&
+    { [ -z "$FABRIC_PID" ] || { process_owned "$FABRIC_PID" "$FABRIC_MARKER" "$FABRIC_START" && http_ok "http://127.0.0.1:$FABRIC_PORT/health"; }; }
 }
 
 port_value() {
@@ -241,7 +252,7 @@ write_session() {
   session_tmp="$SESSION_FILE.tmp.$$"
   umask 077
   cat >"$session_tmp" <<EOF
-{"sessionId":"$SESSION_ID","nodeKind":"$NODE_KIND","repositoryPid":$REPOSITORY_PID,"repositoryStart":"$REPOSITORY_START","repositoryMarker":"$REPOSITORY_MARKER","repositoryPort":$REPOSITORY_PORT,"nodePid":$NODE_PID,"nodeStart":"$NODE_START","nodeMarker":"$NODE_MARKER","nodePort":$NODE_PORT,"managerPid":$MANAGER_PID,"managerStart":"$MANAGER_START","managerMarker":"$MANAGER_MARKER","managerPort":$MANAGER_PORT,"logsDirectory":"$LAB_DIR/logs"}
+{"sessionId":"$SESSION_ID","nodeKind":"$NODE_KIND","repositoryPid":$REPOSITORY_PID,"repositoryStart":"$REPOSITORY_START","repositoryMarker":"$REPOSITORY_MARKER","repositoryPort":$REPOSITORY_PORT,"nodePid":$NODE_PID,"nodeStart":"$NODE_START","nodeMarker":"$NODE_MARKER","nodePort":$NODE_PORT,"managerPid":$MANAGER_PID,"managerStart":"$MANAGER_START","managerMarker":"$MANAGER_MARKER","managerPort":$MANAGER_PORT,"fabricPid":"$FABRIC_PID","fabricStart":"$FABRIC_START","fabricMarker":"$FABRIC_MARKER","fabricPort":"$FABRIC_PORT","logsDirectory":"$LAB_DIR/logs"}
 EOF
   mv "$session_tmp" "$SESSION_FILE"
 }
@@ -255,6 +266,12 @@ validate_ports() {
   port_value SCREENINGLAB_MANAGER_PORT "$MANAGER_PORT"
   [ "$NODE_PORT" != "$REPOSITORY_PORT" ] && [ "$NODE_PORT" != "$MANAGER_PORT" ] && [ "$REPOSITORY_PORT" != "$MANAGER_PORT" ] ||
     die "persistent service ports must be distinct"
+  if [ "$WITH_LIST_DATA" -eq 1 ]; then
+    FABRIC_PORT=${SCREENINGLAB_LIST_DATA_PORT:-8083}
+    port_value SCREENINGLAB_LIST_DATA_PORT "$FABRIC_PORT"
+    [ "$FABRIC_PORT" != "$NODE_PORT" ] && [ "$FABRIC_PORT" != "$MANAGER_PORT" ] && [ "$FABRIC_PORT" != "$REPOSITORY_PORT" ] ||
+      die "persistent service ports must be distinct"
+  fi
 }
 
 # Node-kind registry: adding an implementation touches only these small helpers.
@@ -302,6 +319,7 @@ launch_service() {
   svc_slot=$1 svc_name=$2 svc_log=$3; shift 3
   case "$svc_slot" in
     repository) svc_prefix=REPOSITORY ;;
+    fabric) svc_prefix=FABRIC ;;
     node) svc_prefix=NODE ;;
     manager) svc_prefix=MANAGER ;;
     *) die "unknown service slot '$svc_slot'" ;;
@@ -340,6 +358,7 @@ up() {
     load_session || die "session metadata is malformed or incomplete; inspect $SESSION_FILE and logs before manual recovery"
     [ "$REQUIRE_NEW_SESSION" -eq 0 ] || die "a persistent session already exists; run ./lab.sh down before starting a new one"
     [ "$SESSION_NODE_KIND" = "$NODE_KIND" ] || die "session uses $SESSION_NODE_KIND node; run ./lab.sh down before selecting $NODE_KIND"
+    [ "$WITH_LIST_DATA" -eq 0 ] || [ -n "$FABRIC_PID" ] || die "existing session has no List Data Fabric; run ./lab.sh down first"
     if session_healthy; then
       echo "ScreeningLab session $SESSION_ID is already running; services were not rebuilt or restarted."
       status
@@ -358,8 +377,17 @@ up() {
   build_components
   mkdir -p "$LAB_DIR/data/repository"
 
+  fabric_url=
+  if [ "$WITH_LIST_DATA" -eq 1 ]; then
+    FABRIC_MARKER="$LAB_DIR/bin/list-data-fabric"
+    (cd "$REPOSITORY_ROOT/list-data-fabric" && go build -o "$FABRIC_MARKER" ./cmd/list-data-fabric)
+    fabric_url="http://127.0.0.1:$FABRIC_PORT"
+    launch_service fabric "List Data Fabric at 127.0.0.1:$FABRIC_PORT" "$LAB_DIR/logs/fabric.log" \
+      "$FABRIC_MARKER" --listen "127.0.0.1:$FABRIC_PORT" --data-dir "${SCREENINGLAB_LIST_DATA_DIR:-$LAB_DIR/data/list-data-fabric}"
+    wait_ready "$fabric_url/health" "$FABRIC_PID" "$FABRIC_MARKER" "$FABRIC_START" "List Data Fabric" || die "List Data Fabric startup failed"
+  fi
   launch_service repository "Control Set Repository at 127.0.0.1:$REPOSITORY_PORT" "$LAB_DIR/logs/repository.log" \
-    "$LAB_DIR/bin/control-set-repository" --listen "127.0.0.1:$REPOSITORY_PORT" --data-dir "$LAB_DIR/data/repository"
+    "$LAB_DIR/bin/control-set-repository" --listen "127.0.0.1:$REPOSITORY_PORT" --data-dir "$LAB_DIR/data/repository" --list-data-url "$fabric_url"
   wait_ready "http://127.0.0.1:$REPOSITORY_PORT/health" "$REPOSITORY_PID" "$REPOSITORY_MARKER" "$REPOSITORY_START" Repository || die "Repository startup failed"
   "$LAB_DIR/bin/publish-handcrafted" --root "$REPOSITORY_ROOT" --repository-url "http://127.0.0.1:$REPOSITORY_PORT"
 
@@ -381,6 +409,7 @@ up() {
   echo "  Screening Node          http://127.0.0.1:$NODE_PORT"
   echo "  Control Set Repository  http://127.0.0.1:$REPOSITORY_PORT"
   echo "  Lab Instance Manager   http://127.0.0.1:$MANAGER_PORT"
+  [ -z "$FABRIC_PID" ] || echo "  List Data Fabric        http://127.0.0.1:$FABRIC_PORT"
   echo "  Logs                    $LAB_DIR/logs/"
 }
 
@@ -407,6 +436,9 @@ status() {
   status_row Repository "$REPOSITORY_PID" "$REPOSITORY_START" "$REPOSITORY_MARKER" "$REPOSITORY_PORT" "http://127.0.0.1:$REPOSITORY_PORT/health"
   status_row "Screening Node" "$NODE_PID" "$NODE_START" "$NODE_MARKER" "$NODE_PORT" "http://127.0.0.1:$NODE_PORT/v1/node"
   status_row "Instance Manager" "$MANAGER_PID" "$MANAGER_START" "$MANAGER_MARKER" "$MANAGER_PORT" "http://127.0.0.1:$MANAGER_PORT/health"
+  if [ -n "$FABRIC_PID" ]; then
+    status_row "List Data Fabric" "$FABRIC_PID" "$FABRIC_START" "$FABRIC_MARKER" "$FABRIC_PORT" "http://127.0.0.1:$FABRIC_PORT/health"
+  fi
   if process_owned "$NODE_PID" "$NODE_MARKER" "$NODE_START" && http_ok "http://127.0.0.1:$NODE_PORT/v1/node"; then
     node_json=$(curl --silent --fail --max-time 2 "http://127.0.0.1:$NODE_PORT/v1/node")
     case "$node_json" in *'"ready":true'*) node_ready=true ;; *'"ready":false'*) node_ready=false ;; *) node_ready=unknown ;; esac
@@ -441,6 +473,11 @@ down() {
   if stop_owned "$REPOSITORY_PID" "$REPOSITORY_MARKER" "$REPOSITORY_START" Repository; then :; else
     stop_result=$?; down_failed=1; [ "$stop_result" -ne 1 ] || down_retry=1
   fi
+  if [ -n "$FABRIC_PID" ]; then
+    if stop_owned "$FABRIC_PID" "$FABRIC_MARKER" "$FABRIC_START" "List Data Fabric"; then :; else
+      stop_result=$?; down_failed=1; [ "$stop_result" -ne 1 ] || down_retry=1
+    fi
+  fi
   if [ "$down_retry" -eq 0 ]; then
     rm -f "$SESSION_FILE"
     echo "Session metadata removed; logs, repository data and Run Results were retained."
@@ -456,24 +493,26 @@ logs() {
   for log_arg do
     case "$log_arg" in
       -f|--follow) follow=1 ;;
-      repository|node|manager|all)
-        [ "$component_set" -eq 0 ] || die "usage: ./lab.sh logs [repository|node|manager|all] [-f]"
+      repository|node|manager|fabric|all)
+        [ "$component_set" -eq 0 ] || die "usage: ./lab.sh logs [repository|node|manager|fabric|all] [-f]"
         component=$log_arg component_set=1 ;;
-      *) die "usage: ./lab.sh logs [repository|node|manager|all] [-f]; unknown argument '$log_arg'" ;;
+      *) die "usage: ./lab.sh logs [repository|node|manager|fabric|all] [-f]; unknown argument '$log_arg'" ;;
     esac
   done
   [ -d "$LAB_DIR/logs" ] || { echo "No session logs are available; start the lab with ./lab.sh up" >&2; return 1; }
   if [ "$follow" -eq 1 ]; then
     if [ "$component" = all ]; then
       for log_component in repository node manager; do [ -f "$LAB_DIR/logs/$log_component.log" ] || : >"$LAB_DIR/logs/$log_component.log"; done
-      tail -f "$LAB_DIR/logs/repository.log" "$LAB_DIR/logs/node.log" "$LAB_DIR/logs/manager.log"
+      set -- "$LAB_DIR/logs/repository.log" "$LAB_DIR/logs/node.log" "$LAB_DIR/logs/manager.log"
+      [ ! -f "$LAB_DIR/logs/fabric.log" ] || set -- "$@" "$LAB_DIR/logs/fabric.log"
+      tail -f "$@"
     else
       [ -f "$LAB_DIR/logs/$component.log" ] || : >"$LAB_DIR/logs/$component.log"
       tail -f "$LAB_DIR/logs/$component.log"
     fi
     return 0
   fi
-  for selected_file in repository node manager; do
+  for selected_file in repository node manager fabric; do
     [ "$component" = all ] || [ "$component" = "$selected_file" ] || continue
     log_file="$LAB_DIR/logs/$selected_file.log"
     [ -f "$log_file" ] || continue
@@ -564,7 +603,8 @@ cmd_up() {
       java|go|rust) selected_kind=$1 ;;
       --node|-n) [ "$#" -ge 2 ] || die "option $1 needs a value"; selected_kind=$2; shift ;;
       --new|--fresh|-f) REQUIRE_NEW_SESSION=1; shift; continue ;;
-      *) die "usage: ./lab.sh up [java|go|rust] [--fresh]; unknown option '$1'" ;;
+      --list-data) WITH_LIST_DATA=1; shift; continue ;;
+      *) die "usage: ./lab.sh up [java|go|rust] [--fresh] [--list-data]; unknown option '$1'" ;;
     esac
     case "$selected_kind" in java|go|rust) ;; *) die "node must be java, go or rust" ;; esac
     if [ "$node_set" -eq 1 ] && [ "$NODE_KIND" != "$selected_kind" ]; then
