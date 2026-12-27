@@ -47,6 +47,37 @@ paths:
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '500': { $ref: '#/components/responses/InternalFailure' }
         '503': { $ref: '#/components/responses/Unavailable' }
+  /v2/control-sets/publish:
+    post:
+      operationId: publishControlSetFromDatasets
+      description: Resolve ordered exact List Data Fabric references before logical compilation. The repository retains canonical payloads and references.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: ./schemas/publish-from-datasets.schema.json }
+      responses:
+        '200':
+          description: Identical publication exists.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/publish-response.schema.json }
+        '201':
+          description: Complete immutable Control Set was published.
+          content:
+            application/json:
+              schema: { $ref: ./schemas/publish-response.schema.json }
+        default:
+          description: Publication, resolution or integrity failure.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                additionalProperties: false
   /v1/control-sets:
     get:
       operationId: listControlSets

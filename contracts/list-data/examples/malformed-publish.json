@@ -1,0 +1,36 @@
+{
+  "identity": {
+    "id": "synthetic-sanctions",
+    "version": "1"
+  },
+  "universe": {
+    "id": "lab-universe",
+    "version": "1",
+    "generator": "synthetic-universe-v1",
+    "derivation": "sha256-counter-v1",
+    "seed": 17,
+    "personCount": 80000,
+    "organisationCount": 20000,
+    "aliasesPerIdentity": 2,
+    "vocabulary": {
+      "id": "compatible-names",
+      "version": "1",
+      "sha256": "0f7ddc656bff4995e6e46731ea7c2e26d1fa6ecaed617769a2845bb3581216d8"
+    }
+  },
+  "generation": {
+    "generator": "two-source-v1",
+    "seed": 29,
+    "authority": "SYNTHETIC",
+    "sourceA": "source-a",
+    "sourceB": "source-b",
+    "sourceARecords": 6000,
+    "sourceBRecords": 4000,
+    "overlap": 2000,
+    "aliasesPerRecord": -1,
+    "designation": {
+      "programme": "LAB",
+      "value": "SYNTHETIC"
+    }
+  }
+}

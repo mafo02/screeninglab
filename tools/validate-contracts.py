@@ -181,6 +181,25 @@ def main():
     must_reject(control / "schemas/publish-request.schema.json", control / "examples/malformed-publish-request.json")
     validate(control / "schemas/semantic-vectors.schema.json", control / "examples/semantic-vectors.json")
 
+    list_data = CONTRACTS / "list-data"
+    validate(list_data / "schemas/publish.schema.json", list_data / "examples/publish.json")
+    must_reject(list_data / "schemas/publish.schema.json", list_data / "examples/malformed-publish.json")
+    validate(CONTRACTS / "synthetic-universe/schemas/vocabulary.schema.json",
+             ROOT / "synthetic-universe/vocabulary/compatible-v1.json")
+
+    for artifact in ("manifest", "entry"):
+        validate(list_data / f"schemas/{artifact}.schema.json", list_data / f"examples/{artifact}.json")
+    example_manifest_path = list_data / "examples/manifest.json"
+    example_manifest = load_json(example_manifest_path)
+    example_ref = load_json(list_data / "examples/entry.json")["reference"]
+    check(example_ref["manifestSha256"] == hashlib.sha256(example_manifest_path.read_bytes()).hexdigest(),
+          "List Data example manifest digest differs from its reference")
+    check(example_ref["contentFingerprint"] == example_manifest["contentFingerprint"] and
+          all(example_ref[key] == example_manifest["identity"][key] for key in ("id", "version")),
+          "List Data example manifest identity differs from its reference")
+    validate(control / "schemas/publish-from-datasets.schema.json",
+             control / "examples/publish-from-datasets.json")
+
     print(
         f"Validated {openapi_count} OpenAPI documents, {len(schema_paths)} JSON Schemas, "
         f"{example_count} positive examples and rejection of {rejected_example_count} negative examples; "

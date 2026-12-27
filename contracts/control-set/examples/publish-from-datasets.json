@@ -1,0 +1,19 @@
+{
+  "identity": {
+    "id": "fabric-control",
+    "version": "1"
+  },
+  "datasets": [
+    {
+      "id": "synthetic-sanctions",
+      "version": "1",
+      "contentFingerprint": "4976e0731c8a5317fd0c89eee90ded82cb72f4163ab91c0f19ba1cab1f7d67d6",
+      "manifestSha256": "5e8fedba4dd39506e14559bda9e98749abdd50477a3da611dc5d91165321422b"
+    }
+  ],
+  "policiesJson": "{\"schemaVersion\":\"screeninglab-fixture-policies-v1\",\"policies\":[{\"identity\":{\"id\":\"fixture-identity\",\"version\":\"1\"},\"applicableRoles\":[\"creditor\",\"debtor\"],\"requiredRoles\":[\"debtor\"],\"datasets\":[{\"id\":\"synthetic-sanctions\",\"version\":\"1\"}],\"strategies\":[{\"id\":\"EXACT_NAME\",\"version\":\"1\"}],\"normalization\":{\"id\":\"IDENTITY\",\"version\":\"1\"}},{\"identity\":{\"id\":\"fixture-unicode\",\"version\":\"1\"},\"applicableRoles\":[\"debtor\"],\"requiredRoles\":[\"debtor\"],\"datasets\":[{\"id\":\"synthetic-sanctions\",\"version\":\"1\"}],\"strategies\":[{\"id\":\"EXACT_NAME\",\"version\":\"1\"}],\"normalization\":{\"id\":\"NFC_LOWER_ROOT\",\"version\":\"1\"}}]}\n",
+  "publicationProvenance": {
+    "kind": "fixture-example",
+    "sourceReference": "M2.8"
+  }
+}

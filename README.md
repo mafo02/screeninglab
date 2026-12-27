@@ -195,3 +195,11 @@ Run the native benchmark for each implementation separately:
 ```
 
 Use `./lab.sh assoc <run-id> <report-path> <sha256>` (`associate-kernel-report` alias) to associate an exact retained native report bundle with its corresponding Java, Go or Rust HTTP Run. The manager validates the complete suite and sidecars before association. These native measurements are collected separately from HTTP Runs. The [Rust node guide](screening-nodes/rust/README.md), [Go node guide](screening-nodes/go/README.md) and [benchmark guide](benchmarks/README.md) describe limits, verification and report interpretation.
+
+### List Data Fabric
+
+M2.8 adds deterministic canonical sanctions dataset publication. Run
+`./lab.sh up go --list-data` for a persistent opt-in lab or
+`./list-data-fabric/run.sh` for the standalone fabric. Use
+`./list-data-fabric/smoke.sh` for the Java, Go and Rust interoperability
+demonstration. See [List Data Fabric](list-data-fabric/README.md).

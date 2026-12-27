@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "screeninglab-dataset-artifact-v1"
+    },
+    "identity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "universe": {
+      "$ref": "../../synthetic-universe/schemas/reference.schema.json"
+    },
+    "generation": {
+      "$ref": "generation.schema.json"
+    },
+    "configurationFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "contentFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "provenance": {
+      "const": "synthetic-generation"
+    },
+    "sourceRecords": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000
+    },
+    "distinctIdentities": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000
+    },
+    "searchableNames": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300000
+    },
+    "aliases": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 300000
+    },
+    "overlap": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50000
+    },
+    "payloads": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "file": {
+              "const": "universe.json"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 201326592
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "file",
+            "bytes",
+            "sha256"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "file": {
+              "const": "vocabulary.json"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 201326592
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "file",
+            "bytes",
+            "sha256"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "file": {
+              "const": "datasets.json"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 201326592
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "file",
+            "bytes",
+            "sha256"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "file": {
+              "const": "membership.json"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 201326592
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "file",
+            "bytes",
+            "sha256"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "identity",
+    "universe",
+    "generation",
+    "configurationFingerprint",
+    "contentFingerprint",
+    "provenance",
+    "sourceRecords",
+    "distinctIdentities",
+    "searchableNames",
+    "aliases",
+    "overlap",
+    "payloads"
+  ],
+  "additionalProperties": false
+}
