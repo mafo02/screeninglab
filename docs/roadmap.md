@@ -15,7 +15,7 @@ M1 is the integrated, tagged experimental reference baseline. M2 milestones belo
 | M2.6 — Go Screening Node | Independently implement and evaluate the shared screening contract. | Closed; integrated at merge commit `61ee97ae76c3db4cb67acea7f99db50f611188bb`. See the [review report](reviews/M2.6-go-screening-node.md). |
 | M2.7 — Rust Screening Node | Independently implement and evaluate the shared screening contract in Rust. | Accepted and integrated at `2e451c7`; see the [review report](reviews/M2.7-rust-screening-node.md). |
 | M2.7.1 — Screening API Throughput | Add bounded closed-loop API throughput measurement, post-measurement verification and retained comparisons. | Closed. Integrated in `c0f82190ea3765cbe2380c94fec0ea8014e1ee9f`. See the [specification](milestones/M2.7.1-screening-api-throughput.md) and [review report](reviews/M2.7.1-screening-api-throughput.md). |
-| M2.8 — List Data Fabric | Establish versioned canonical sanctions datasets using the shared Synthetic Universe. | Implemented for independent review. See the [specification](milestones/M2.8-list-data-fabric.md). |
+| M2.8 — List Data Fabric | Establish versioned canonical sanctions datasets using the shared Synthetic Universe. | Closed. Integrated in `3fb804cd7c410e5880879b9a19c1b68112df6f67`. See the [specification](milestones/M2.8-list-data-fabric.md) and [review report](reviews/M2.8-list-data-fabric.md). |
 | M2.9 — Payment Data Fabric | Establish versioned canonical payment datasets using the shared Synthetic Universe. | Planned; deferred until after M2.8. |
 | M2.10 — Operator TUI | Add a terminal operator interface over the shared contracts. | Planned; not started. |
 
