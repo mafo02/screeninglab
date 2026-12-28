@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -244,6 +245,11 @@ func (s *Store) Publish(pub generation.Publication) (Entry, bool, error) {
 	if err != nil {
 		return Entry{}, false, fmt.Errorf("%w: %w", ErrConfiguration, err)
 	}
+	paymentLine, truthLine, _, _ := workload.StreamBounds()
+	if paymentLine > MaxRecord || truthLine > MaxRecord {
+		return Entry{}, false, ErrLimit
+	}
+
 	spec := pub.Specification
 	if previous, err := s.Lookup(spec.Identity); err == nil {
 		if previous.Reference.ConfigurationFingerprint != workload.Fingerprint() {
@@ -438,11 +444,10 @@ func (s *Store) LogicalArtifact(id universe.Identity, name string) ([]byte, erro
 
 type stream struct {
 	f      *os.File
-	h      io.Writer
+	h      hash.Hash
 	buffer *bufio.Writer
 	bytes  int64
 	name   string
-	digest func() string
 }
 
 func createStream(dir, name string) (*stream, error) {
@@ -451,7 +456,7 @@ func createStream(dir, name string) (*stream, error) {
 		return nil, err
 	}
 	h := sha256.New()
-	return &stream{f, h, bufio.NewWriterSize(io.MultiWriter(f, h), 64<<10), 0, name, func() string { return hex.EncodeToString(h.Sum(nil)) }}, nil
+	return &stream{f, h, bufio.NewWriterSize(io.MultiWriter(f, h), 64<<10), 0, name}, nil
 }
 func (s *stream) append(value any) error {
 	b, err := json.Marshal(value)
@@ -472,7 +477,7 @@ func (s *stream) append(value any) error {
 }
 func (s *stream) finish() (Descriptor, error) {
 	err := errors.Join(s.buffer.Flush(), s.f.Sync(), s.f.Close())
-	return Descriptor{s.name, s.bytes, s.digest()}, err
+	return Descriptor{s.name, s.bytes, hex.EncodeToString(s.h.Sum(nil))}, err
 }
 
 func (s *Store) Materialize(ref Reference, format universe.Identity) (Representation, bool, error) {

@@ -362,7 +362,7 @@ func (w *Workload) StreamBounds() (paymentLine, truthLine, paymentStream, truthS
 	}
 	width := uint64(len(w.spec.Roles))
 	paymentLine = 512 + width*(640+roleBytes)
-	truthLine = 256 + width*(512+roleBytes+associationBytes)
+	truthLine = 256 + width*(512+roleBytes) + min(width, w.ListedOccurrences())*associationBytes
 	paymentStream = w.PaymentCount() * paymentLine
 	truthStream = w.PaymentCount()*(256+width*(512+roleBytes)) + w.ListedOccurrences()*associationBytes
 	return
