@@ -1,0 +1,374 @@
+{
+  "configurationFingerprint": "3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba",
+  "cases": [
+    {
+      "ordinal": 0,
+      "payment": {
+        "ordinal": 0,
+        "request": {
+          "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0",
+          "sourceReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0",
+          "context": {
+            "evaluatedAt": "2026-01-01T00:00:00Z"
+          },
+          "purpose": "EXECUTION",
+          "policy": {
+            "id": "vector",
+            "version": "1"
+          },
+          "subjects": [
+            {
+              "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0-subject-0",
+              "type": "PERSON",
+              "role": "debtor",
+              "names": [
+                {
+                  "value": "Zoë Müller 1026 alias 2",
+                  "provenance": {
+                    "source": "payment-fabric",
+                    "recordReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0",
+                    "attributeReference": "subject-0-name-0"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0-subject-1",
+              "type": "PERSON",
+              "role": "creditor",
+              "names": [
+                {
+                  "value": "André Iversen 1024",
+                  "provenance": {
+                    "source": "payment-fabric",
+                    "recordReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0",
+                    "attributeReference": "subject-1-name-0"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "truth": {
+        "schemaVersion": "screeninglab-payment-truth-v1",
+        "ordinal": 0,
+        "paymentId": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0",
+        "subjects": [
+          {
+            "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0-subject-0",
+            "role": "debtor",
+            "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-1026",
+            "identityOrdinal": 1026,
+            "presentation": "listed-alias",
+            "collision": "ordinary",
+            "repeatedFrom": null,
+            "listed": true,
+            "membership": [
+              {
+                "dataset": {
+                  "id": "payment-vector-list",
+                  "version": "1",
+                  "contentFingerprint": "56894828d9f3b79014a343feefa33cc32e86a6fdf00d3f27fae02d00aaf8d4df",
+                  "manifestSha256": "e8899d162d990a8eb3aa43ce08c0b77de4375cdf8d858a4d0bdcd10ff25b0c7b"
+                },
+                "sources": [
+                  {
+                    "authority": "VECTOR",
+                    "source": "a",
+                    "recordId": "record-1"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-0-subject-1",
+            "role": "creditor",
+            "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-1024",
+            "identityOrdinal": 1024,
+            "presentation": "collision",
+            "collision": "cross-boundary",
+            "repeatedFrom": null,
+            "listed": false,
+            "membership": []
+          }
+        ]
+      }
+    },
+    {
+      "ordinal": 1,
+      "payment": {
+        "ordinal": 1,
+        "request": {
+          "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1",
+          "sourceReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1",
+          "context": {
+            "evaluatedAt": "2026-01-01T00:00:00Z"
+          },
+          "purpose": "EXECUTION",
+          "policy": {
+            "id": "vector",
+            "version": "1"
+          },
+          "subjects": [
+            {
+              "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1-subject-0",
+              "type": "PERSON",
+              "role": "debtor",
+              "names": [
+                {
+                  "value": "André García 1026 alias 3",
+                  "provenance": {
+                    "source": "payment-fabric",
+                    "recordReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1",
+                    "attributeReference": "subject-0-name-0"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1-subject-1",
+              "type": "PERSON",
+              "role": "creditor",
+              "names": [
+                {
+                  "value": "Inés Andersson 79",
+                  "provenance": {
+                    "source": "payment-fabric",
+                    "recordReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1",
+                    "attributeReference": "subject-1-name-0"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "truth": {
+        "schemaVersion": "screeninglab-payment-truth-v1",
+        "ordinal": 1,
+        "paymentId": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1",
+        "subjects": [
+          {
+            "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1-subject-0",
+            "role": "debtor",
+            "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-1026",
+            "identityOrdinal": 1026,
+            "presentation": "unlisted-alias",
+            "collision": "ordinary",
+            "repeatedFrom": 0,
+            "listed": true,
+            "membership": [
+              {
+                "dataset": {
+                  "id": "payment-vector-list",
+                  "version": "1",
+                  "contentFingerprint": "56894828d9f3b79014a343feefa33cc32e86a6fdf00d3f27fae02d00aaf8d4df",
+                  "manifestSha256": "e8899d162d990a8eb3aa43ce08c0b77de4375cdf8d858a4d0bdcd10ff25b0c7b"
+                },
+                "sources": [
+                  {
+                    "authority": "VECTOR",
+                    "source": "a",
+                    "recordId": "record-1"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-1-subject-1",
+            "role": "creditor",
+            "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-79",
+            "identityOrdinal": 79,
+            "presentation": "primary",
+            "collision": "ordinary",
+            "repeatedFrom": null,
+            "listed": false,
+            "membership": []
+          }
+        ]
+      }
+    },
+    {
+      "ordinal": 2,
+      "payment": {
+        "ordinal": 2,
+        "request": {
+          "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2",
+          "sourceReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2",
+          "context": {
+            "evaluatedAt": "2026-01-01T00:00:00Z"
+          },
+          "purpose": "EXECUTION",
+          "policy": {
+            "id": "vector",
+            "version": "1"
+          },
+          "subjects": [
+            {
+              "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2-subject-0",
+              "type": "PERSON",
+              "role": "debtor",
+              "names": [
+                {
+                  "value": "Élodie Müller 1026",
+                  "provenance": {
+                    "source": "payment-fabric",
+                    "recordReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2",
+                    "attributeReference": "subject-0-name-0"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2-subject-1",
+              "type": "PERSON",
+              "role": "creditor",
+              "names": [
+                {
+                  "value": "Zoë García 797",
+                  "provenance": {
+                    "source": "payment-fabric",
+                    "recordReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2",
+                    "attributeReference": "subject-1-name-0"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "truth": {
+        "schemaVersion": "screeninglab-payment-truth-v1",
+        "ordinal": 2,
+        "paymentId": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2",
+        "subjects": [
+          {
+            "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2-subject-0",
+            "role": "debtor",
+            "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-1026",
+            "identityOrdinal": 1026,
+            "presentation": "primary",
+            "collision": "ordinary",
+            "repeatedFrom": null,
+            "listed": true,
+            "membership": [
+              {
+                "dataset": {
+                  "id": "payment-vector-list",
+                  "version": "1",
+                  "contentFingerprint": "56894828d9f3b79014a343feefa33cc32e86a6fdf00d3f27fae02d00aaf8d4df",
+                  "manifestSha256": "e8899d162d990a8eb3aa43ce08c0b77de4375cdf8d858a4d0bdcd10ff25b0c7b"
+                },
+                "sources": [
+                  {
+                    "authority": "VECTOR",
+                    "source": "a",
+                    "recordId": "record-1"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-2-subject-1",
+            "role": "creditor",
+            "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-797",
+            "identityOrdinal": 797,
+            "presentation": "primary",
+            "collision": "ordinary",
+            "repeatedFrom": null,
+            "listed": false,
+            "membership": []
+          }
+        ]
+      }
+    },
+    {
+      "ordinal": 3,
+      "payment": {
+        "ordinal": 3,
+        "request": {
+          "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3",
+          "sourceReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3",
+          "context": {
+            "evaluatedAt": "2026-01-01T00:00:00Z"
+          },
+          "purpose": "EXECUTION",
+          "policy": {
+            "id": "vector",
+            "version": "1"
+          },
+          "subjects": [
+            {
+              "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3-subject-0",
+              "type": "PERSON",
+              "role": "debtor",
+              "names": [
+                {
+                  "value": "Zoë Müller 1356",
+                  "provenance": {
+                    "source": "payment-fabric",
+                    "recordReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3",
+                    "attributeReference": "subject-0-name-0"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3-subject-1",
+              "type": "PERSON",
+              "role": "creditor",
+              "names": [
+                {
+                  "value": "Zoë García 781",
+                  "provenance": {
+                    "source": "payment-fabric",
+                    "recordReference": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3",
+                    "attributeReference": "subject-1-name-0"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "truth": {
+        "schemaVersion": "screeninglab-payment-truth-v1",
+        "ordinal": 3,
+        "paymentId": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3",
+        "subjects": [
+          {
+            "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3-subject-0",
+            "role": "debtor",
+            "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-1356",
+            "identityOrdinal": 1356,
+            "presentation": "primary",
+            "collision": "ordinary",
+            "repeatedFrom": null,
+            "listed": false,
+            "membership": []
+          },
+          {
+            "id": "payment-3831d31b1f63937d0a6f88aa24cd92d82b43d42cacd44688943b3cf23d496fba-3-subject-1",
+            "role": "creditor",
+            "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-781",
+            "identityOrdinal": 781,
+            "presentation": "primary",
+            "collision": "ordinary",
+            "repeatedFrom": null,
+            "listed": false,
+            "membership": []
+          }
+        ]
+      }
+    },
+    {
+      "ordinal": 4,
+      "payment": null,
+      "truth": null
+    }
+  ]
+}

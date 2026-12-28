@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "screeninglab-payment-materialization-v1"
+    },
+    "workload": {
+      "$ref": "workload-reference.schema.json"
+    },
+    "format": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "const": "payment-jsonl"
+        },
+        "version": {
+          "const": "1"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "paymentCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "totalSubjects": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 8000000
+    },
+    "listedOccurrences": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8000000
+    },
+    "unlistedOccurrences": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8000000
+    },
+    "truthCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "provenance": {
+      "const": "synthetic-generation"
+    },
+    "payments": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8589934592
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "file",
+        "bytes",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "truth": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8589934592
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "file",
+        "bytes",
+        "sha256"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "workload",
+    "format",
+    "paymentCount",
+    "totalSubjects",
+    "listedOccurrences",
+    "unlistedOccurrences",
+    "truthCount",
+    "provenance",
+    "payments",
+    "truth"
+  ],
+  "additionalProperties": false
+}

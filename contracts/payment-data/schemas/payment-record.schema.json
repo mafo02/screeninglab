@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999
+    },
+    "request": {
+      "$ref": "../../screening/schemas/screening-request.schema.json"
+    }
+  },
+  "required": [
+    "ordinal",
+    "request"
+  ],
+  "additionalProperties": false
+}

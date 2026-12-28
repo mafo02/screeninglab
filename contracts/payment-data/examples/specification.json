@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "screeninglab-payment-workload-v1",
+  "identity": {
+    "id": "correlated-vector",
+    "version": "1"
+  },
+  "generator": {
+    "id": "correlated",
+    "version": "1"
+  },
+  "derivation": {
+    "id": "sha256-counter-v1",
+    "version": "1"
+  },
+  "seed": 9,
+  "universe": {
+    "id": "payment-vector-universe",
+    "version": "1",
+    "configurationFingerprint": "27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869"
+  },
+  "correlation": [
+    {
+      "dataset": {
+        "id": "payment-vector-list",
+        "version": "1",
+        "contentFingerprint": "56894828d9f3b79014a343feefa33cc32e86a6fdf00d3f27fae02d00aaf8d4df",
+        "manifestSha256": "e8899d162d990a8eb3aa43ce08c0b77de4375cdf8d858a4d0bdcd10ff25b0c7b"
+      },
+      "membershipSha256": "486cd45ab5f79cec099b34fc7b4e04cd2449120e85def45c60668ac95a900f59"
+    }
+  ],
+  "paymentCount": 4,
+  "roles": [
+    "debtor",
+    "creditor"
+  ],
+  "listedOccurrences": 3,
+  "ordinaryPresentation": "primary",
+  "scenarios": [],
+  "requestSchema": "screening-request:1",
+  "policy": {
+    "id": "vector",
+    "version": "1"
+  },
+  "evaluatedAt": "2026-01-01T00:00:00Z"
+}
