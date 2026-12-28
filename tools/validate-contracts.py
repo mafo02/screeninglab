@@ -162,6 +162,8 @@ def main():
             run = load_json(run_path)
             if run.get("schemaVersion") == "screeninglab-lab-run-result-v3":
                 validate(lab / "schemas/run-result-v3.schema.json", run_path)
+            elif run.get("schemaVersion") == "screeninglab-lab-run-result-v4":
+                validate(lab / "schemas/run-result-v4.schema.json", run_path)
             elif run.get("schemaVersion") == "screeninglab-lab-run-result-v2":
                 validate(lab / "schemas/run-result-v2.schema.json", run_path)
     validate(lab / "schemas/comparison.schema.json", lab / "examples/comparison.json")
@@ -199,6 +201,13 @@ def main():
           "List Data example manifest identity differs from its reference")
     validate(control / "schemas/publish-from-datasets.schema.json",
              control / "examples/publish-from-datasets.json")
+
+    payment = CONTRACTS / "payment-data"
+    for name in ("specification", "publish", "payment-record", "truth-record"):
+        validate(payment / "schemas" / f"{name}.schema.json", payment / "examples" / f"{name}.json")
+    must_reject(payment / "schemas/specification.schema.json", payment / "examples/malformed-specification.json")
+    validate(lab / "schemas/job-v4.schema.json", lab / "examples/generated-job-v4.json")
+    must_reject(lab / "schemas/job-v4.schema.json", lab / "examples/malformed-generated-job-v4.json")
 
     print(
         f"Validated {openapi_count} OpenAPI documents, {len(schema_paths)} JSON Schemas, "

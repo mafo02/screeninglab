@@ -60,8 +60,14 @@ func LoadJobs(directory string) (*JobCatalog, error) {
 }
 
 func validateJob(job Job) error {
-	if (job.SchemaVersion != JobSchemaVersion && job.SchemaVersion != JobSchemaVersionV2 && job.SchemaVersion != JobSchemaVersionV3) || !validIdentity(job.Identity) || strings.TrimSpace(job.NodeID) == "" {
+	if (job.SchemaVersion != JobSchemaVersion && job.SchemaVersion != JobSchemaVersionV2 && job.SchemaVersion != JobSchemaVersionV3 && job.SchemaVersion != JobSchemaVersionV4) || !validIdentity(job.Identity) || strings.TrimSpace(job.NodeID) == "" {
 		return errors.New("Job schema, identity, or node ID is invalid")
+	}
+	if job.SchemaVersion == JobSchemaVersionV4 {
+		return validatePaymentJob(job)
+	}
+	if job.PaymentSource != nil {
+		return errors.New("generated workload source requires Job v4")
 	}
 	if job.ControlSet.ID == "" || job.ControlSet.Version == "" || !validSHA256(job.ControlSet.SemanticFingerprint) ||
 		job.Fixture.ID == "" || !validSHA256(job.Fixture.ManifestSHA256) {

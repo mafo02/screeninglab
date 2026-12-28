@@ -178,13 +178,20 @@ func (s *runStore) save(run Run) error {
 }
 
 func (s *runStore) validateSuccessfulRun(run Run) error {
-	if run.SchemaVersion != RunSchemaVersionV2 && run.SchemaVersion != RunSchemaVersionV3 {
+	if !sequentialEvidence(run.SchemaVersion) && run.SchemaVersion != RunSchemaVersionV3 {
 		return nil // historical v1 publication retains its established contract
 	}
 	result := run.FunctionalResult
 	if run.CompletedAt == nil || run.ResolvedInputs == nil || run.CleanupDisposition != "RELEASED" && run.CleanupDisposition != "NOT_RELEASED_REUSED_PREPARATION" {
 		return errors.New("terminal attribution or cleanup disposition is missing")
 	}
+	if run.SchemaVersion == RunSchemaVersionV4 {
+		p := run.ResolvedInputs.PaymentSource
+		if p == nil || p.Selection.Count != result.PlannedCases || !validSHA256(p.ConsumedSHA256) || !validSHA256(p.TruthSHA256) || !validIdentity(p.Oracle) {
+			return errors.New("generated workload attribution is incomplete")
+		}
+	}
+
 	if result.PlannedCases < 1 || result.AttemptedCases != result.PlannedCases || result.ReceivedValidOutcomes != result.PlannedCases || result.VerifiedCases != result.PlannedCases || result.MatchingCases != result.PlannedCases || result.MismatchingCases != 0 || result.UnexecutedCases != 0 {
 		return errors.New("functional counters do not reconcile to a complete successful workload")
 	}

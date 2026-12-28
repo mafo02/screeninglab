@@ -28,6 +28,7 @@ const (
 type Config struct {
 	ListenAddress       string
 	RepositoryURL       *url.URL
+	PaymentURL          *url.URL
 	NodeURL             *url.URL
 	NodeID              string
 	JobDirectory        string
@@ -46,7 +47,11 @@ func (c Config) Validate() error {
 		c.JobDirectory == "" || c.FixtureRoot == "" || c.ResultDirectory == "" {
 		return errors.New("manager configuration has an empty required value")
 	}
-	for _, endpoint := range []*url.URL{c.RepositoryURL, c.NodeURL} {
+	endpoints := []*url.URL{c.RepositoryURL, c.NodeURL}
+	if c.PaymentURL != nil {
+		endpoints = append(endpoints, c.PaymentURL)
+	}
+	for _, endpoint := range endpoints {
 		if endpoint.Scheme != "http" && endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
 			return errors.New("service endpoints must be absolute HTTP(S) base URLs without credentials, query, or fragment")
 		}

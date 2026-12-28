@@ -15,18 +15,19 @@ type ControlSetReference struct {
 }
 
 type Job struct {
-	SchemaVersion      string          `json:"schemaVersion"`
-	Identity           Identity        `json:"identity"`
-	NodeID             string          `json:"nodeId"`
-	ControlSet         JobControlSet   `json:"controlSet"`
-	Fixture            JobFixture      `json:"fixture"`
-	Workload           Workload        `json:"workload"`
-	MeasurementProfile Identity        `json:"measurementProfile"`
-	Verification       Verification    `json:"verification"`
-	Suite              *SuiteReference `json:"suite,omitempty"`
-	SourceSuite        *SuiteReference `json:"sourceSuite,omitempty"`
-	WarmupPasses       int             `json:"warmupPasses,omitempty"`
-	RetentionProfile   Identity        `json:"retentionProfile,omitempty"`
+	PaymentSource      *PaymentSelection `json:"paymentSource,omitempty"`
+	SchemaVersion      string            `json:"schemaVersion"`
+	Identity           Identity          `json:"identity"`
+	NodeID             string            `json:"nodeId"`
+	ControlSet         JobControlSet     `json:"controlSet"`
+	Fixture            JobFixture        `json:"fixture"`
+	Workload           Workload          `json:"workload"`
+	MeasurementProfile Identity          `json:"measurementProfile"`
+	Verification       Verification      `json:"verification"`
+	Suite              *SuiteReference   `json:"suite,omitempty"`
+	SourceSuite        *SuiteReference   `json:"sourceSuite,omitempty"`
+	WarmupPasses       int               `json:"warmupPasses,omitempty"`
+	RetentionProfile   Identity          `json:"retentionProfile,omitempty"`
 }
 
 func (job Job) MarshalJSON() ([]byte, error) {
@@ -39,7 +40,9 @@ func (job Job) MarshalJSON() ([]byte, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return nil, err
 	}
-	if job.SchemaVersion == JobSchemaVersion {
+	if job.SchemaVersion == JobSchemaVersionV4 {
+		delete(fields, "fixture")
+	} else if job.SchemaVersion == JobSchemaVersion {
 		delete(fields, "suite")
 		delete(fields, "sourceSuite")
 		delete(fields, "warmupPasses")
@@ -216,8 +219,9 @@ type ArtifactReference struct {
 }
 
 type ResolvedInputs struct {
-	ControlSet ControlSetReference `json:"controlSet"`
-	Fixture    struct {
+	PaymentSource *PaymentAttribution `json:"paymentSource,omitempty"`
+	ControlSet    ControlSetReference `json:"controlSet"`
+	Fixture       struct {
 		ID             string `json:"id"`
 		ManifestSHA256 string `json:"manifestSha256"`
 		DatasetSHA256  string `json:"datasetSha256"`
@@ -264,6 +268,9 @@ func (inputs ResolvedInputs) MarshalJSON() ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return nil, err
+	}
+	if inputs.PaymentSource != nil {
+		delete(fields, "fixture")
 	}
 	if inputs.VerificationProfile.ID == "" {
 		for _, key := range []string{"suite", "verificationProfile", "retentionProfile", "warmupPasses", "datasetCount", "policyCount", "sourceRecordCount", "nameOccurrenceCount", "requestCount", "subjectsPerRequest"} {

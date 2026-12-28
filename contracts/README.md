@@ -29,3 +29,8 @@ IDs and versions are opaque strings. A schema version identifies wire shape; a s
 M2.8 adds the [Synthetic Universe contract](synthetic-universe/README.md) and
 [List Data API and artifact contracts](list-data/README.md). The Repository
 management API resolves exact DatasetReferences during versioned publication.
+
+M2.9 adds [Payment Data API and workload contracts](payment-data/README.md),
+including separate logical, materialization and truth representations. The
+Lab Management API accepts exact generated workload references in Job v4
+and retains their attribution in Run Result v4.

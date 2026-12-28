@@ -202,3 +202,13 @@ dataset references during logical publication and retains canonical bytes.
 Membership truth stays in a separate artifact and is never fetched by the
 Repository. A prepared Control Set remains local to its Screening Node.
 The Payment Data Fabric remains an M2.9 target.
+
+### M2.9 implementation boundary
+
+The Payment Data Fabric publishes immutable virtual workloads and optional
+JSONL representations under separate exact references. It retains verified
+Synthetic Universe and List Data artifacts transferred at publication.
+Canonical requests and identity truth remain separate. The Manager resolves
+bounded exact ranges, verifies Control Set provenance, independently
+evaluates expected outcomes and retains both functional evidence and truth
+attribution. Existing prepared nodes need neither fabric during screening.

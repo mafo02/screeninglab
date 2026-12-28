@@ -11,3 +11,15 @@ A single Run can be active at a time. The manager does not compile Control Sets 
 For `api-throughput:1`, request envelopes are materialized before timing; the measured wall window covers worker release through the last bounded raw response capture. Workers admit ordinals in order, keep one outstanding request each, and cancel/drain after the first observed failure. Raw bodies are capped at 16 MiB each and 64 MiB retained per pass, with at most four transient response bodies in addition. Decoding, independent full-outcome verification, semantic digest calculation and durable artifact writes happen after the API window. Successful Runs require the exact REF-06 digest and retain all latency samples plus full outcome records. Its `sourceSuite` is provenance only and does not change native benchmark eligibility.
 
 For a complete isolated experiment using the Go repository and packaged Java node, run `./lab.sh run handcrafted` from the repository root. See the [operator guide](../lab-operator/README.md).
+
+## Generated payment workloads
+
+Set `--payment-data-url` to the explicitly configured fabric. Job v4
+selects a validated exact workload reference, representation, range, Control
+Set manifest and policy. Submit an immutable Job through the catalog or
+POST its complete definition to `/v2/generated-runs`. Generated Jobs use
+`conformance:1`, sequential execution and `verified-digest:1`. Artifact
+retrieval and independent expected outcomes are resolved before screening.
+Run v4 retains separate canonical workload and identity truth digests,
+effectiveness counters and representation provenance. The existing
+`api-throughput:1` profile remains restricted to its pinned REF-06 workload.

@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "screeninglab-lab-job-v4",
+  "identity": {
+    "id": "conformance-go-0-materialized",
+    "version": "1"
+  },
+  "nodeId": "go-reference-01",
+  "controlSet": {
+    "id": "controlled-control",
+    "version": "1",
+    "semanticFingerprint": "4b06ee0dc1f9752151b4e7af85c5dacda57cb50e381987a5edb266201985d8a0"
+  },
+  "workload": {
+    "type": "sequential",
+    "passes": 1
+  },
+  "measurementProfile": {
+    "id": "api-throughput",
+    "version": "1"
+  },
+  "verification": {
+    "mode": "full-outcome"
+  },
+  "retentionProfile": {
+    "id": "verified-digest",
+    "version": "1"
+  },
+  "paymentSource": {
+    "reference": {
+      "id": "conformance",
+      "version": "1",
+      "configurationFingerprint": "11362b4a8d5079b4fee00508b54acadf5ce54131fd27971dc28fc36b4217f829",
+      "manifestSha256": "1f9977dc908554b2b500652e907b5dfc3172fb30e09a01a28a12b9a570d86957"
+    },
+    "representation": "materialized",
+    "start": 0,
+    "count": 100,
+    "controlSetManifestSha256": "6d3bc2a6551d732af0df3c4b61d86c06b8a4233b2d85e2329f2d14500ba53de7",
+    "policy": {
+      "id": "payment-exact",
+      "version": "1"
+    },
+    "requiredCapabilities": [
+      {
+        "kind": "matching-strategy",
+        "id": "EXACT_NAME",
+        "version": "1"
+      },
+      {
+        "kind": "normalization",
+        "id": "NFC_LOWER_ROOT",
+        "version": "1"
+      }
+    ],
+    "materialization": {
+      "workload": {
+        "id": "conformance",
+        "version": "1",
+        "configurationFingerprint": "11362b4a8d5079b4fee00508b54acadf5ce54131fd27971dc28fc36b4217f829",
+        "manifestSha256": "1f9977dc908554b2b500652e907b5dfc3172fb30e09a01a28a12b9a570d86957"
+      },
+      "format": {
+        "id": "payment-jsonl",
+        "version": "1"
+      },
+      "manifestSha256": "8c96d5ed77253e69efdf6d5f6999ffdadaf0c47ea0a3a2214722d3ee2a34ae2d"
+    }
+  }
+}
