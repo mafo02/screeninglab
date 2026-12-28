@@ -101,6 +101,10 @@ associations is unlisted truth. Screening policy is evaluated independently.
 Logical descriptors are ordered specification, universe, vocabulary, and
 then manifest, membership and canonical dataset for each correlation index.
 Names for the latter are `correlation-{index}-{manifest|membership|datasets}.json`.
+The canonical `specification.json` artifact is limited to 256 KiB. The limit
+applies to its compact canonical encoding. Publications above it return HTTP
+413 `resource_limit`. Logical and materialization manifests retain their
+separate 64 KiB limits.
 Each descriptor pins exact bytes. The separately hashed logical manifest
 supplies the workload manifest SHA-256. A materialization keeps its own
 manifest, which pins JSONL content and counts. Use compact JSON in schema

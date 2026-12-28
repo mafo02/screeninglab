@@ -18,6 +18,9 @@ const JobSchemaVersionV4 = "screeninglab-lab-job-v4"
 const RunSchemaVersionV4 = "screeninglab-lab-run-result-v4"
 const generatedCaseLimit = 1000
 
+// Payment Data API v1 canonical specification.json artifact limit.
+const maxPaymentSpecificationBytes = 256 << 10
+
 type PaymentWorkloadReference struct {
 	ID                       string `json:"id"`
 	Version                  string `json:"version"`
@@ -224,12 +227,16 @@ func (m *Manager) resolvePayment(ctx context.Context, job Job, ref ControlSetRef
 			return result, nil, errors.New("invalid workload payload descriptor")
 		}
 	}
+	specification := manifest.Payloads[0]
+	if specification.Bytes > maxPaymentSpecificationBytes {
+		return result, nil, errors.New("payment specification exceeds the 256 KiB artifact limit")
+	}
 	q.Set("file", "specification.json")
-	raw, err = m.paymentGet(ctx, "/v1/workloads/artifact", q, 65536)
+	raw, err = m.paymentGet(ctx, "/v1/workloads/artifact", q, int64(specification.Bytes))
 	if err != nil {
 		return result, nil, err
 	}
-	if len(raw) != manifest.Payloads[0].Bytes || digest(raw) != manifest.Payloads[0].SHA256 || digest(append([]byte("screeninglab-payment-config-v1\x00"), raw...)) != manifest.ConfigurationFingerprint {
+	if len(raw) != specification.Bytes || digest(raw) != specification.SHA256 || digest(append([]byte("screeninglab-payment-config-v1\x00"), raw...)) != manifest.ConfigurationFingerprint {
 		return result, nil, errors.New("payment logical specification hash differs")
 	}
 	var spec struct {

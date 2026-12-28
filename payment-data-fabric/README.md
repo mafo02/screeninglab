@@ -39,6 +39,7 @@ its diagnostic log and `./lab.sh down` stops the owned service.
 | Resource | Bound |
 |---|---:|
 | Publication HTTP body | 48 MiB |
+| Canonical workload specification | 256 KiB |
 | Canonical correlation payload | 16 MiB per artifact, 32 MiB aggregate decoded inputs |
 | Correlation count | Four exact datasets |
 | Population | One billion virtual identities |

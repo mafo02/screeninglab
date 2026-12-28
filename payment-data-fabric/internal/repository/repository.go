@@ -368,7 +368,11 @@ func (s *Store) manifest(e Entry) (Manifest, []byte, error) {
 	return m, b, nil
 }
 func (s *Store) payload(e Entry, d Descriptor) ([]byte, error) {
-	if d.Bytes <= 0 || d.Bytes > generation.MaxInputArtifactBytes || filepath.Base(d.File) != d.File || d.File == "." || d.File == ".." {
+	limit := int64(generation.MaxInputArtifactBytes)
+	if d.File == "specification.json" {
+		limit = generation.MaxSpecificationBytes
+	}
+	if d.Bytes <= 0 || d.Bytes > limit || filepath.Base(d.File) != d.File || d.File == "." || d.File == ".." {
 		return nil, ErrIntegrity
 	}
 	b, err := read(filepath.Join(s.directory(e.Reference.Identity), "logical", d.File), d.Bytes)
@@ -395,7 +399,7 @@ func (s *Store) load(e Entry) (Manifest, *generation.Workload, error) {
 			return m, nil, ErrIntegrity
 		}
 		size += d.Bytes
-		if size > generation.MaxInputBytes+65536 {
+		if size > generation.MaxInputBytes+generation.MaxSpecificationBytes {
 			return m, nil, ErrIntegrity
 		}
 		data[i], err = s.payload(e, d)

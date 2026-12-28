@@ -333,6 +333,19 @@ def demonstrations(lab,evidence,large,skip_nodes=False,conformance_only=False):
     commands=dict(java=["java","-jar",str(ROOT/"screening-nodes/java/target/screening-lab-0.1.0-SNAPSHOT.jar"),"node"],
                   go=[go_node],rust=[str(ROOT/"screening-nodes/rust/target/release/rust-screening-node")])
     addresses={kind:node_and_manager(lab,kind,cmd,repo,base)[2] for kind,cmd in commands.items()}
+    wide=workload("wide-conformance",controlled,175,700,True)
+    wide["specification"]["scenarios"]=[
+        dict(occurrence=i,listed=True,presentation="primary",collision="ordinary",repeatOf=0 if i else None)
+        for i in range(700)
+    ]
+    wide_ref=publish(base,wide)
+    wide_key=urlencode(dict(id=wide_ref["id"],version=wide_ref["version"],file="specification.json"))
+    wide_bytes=call(base,"/v1/workloads/artifact?"+wide_key)
+    assert 65536<len(wide_bytes)<=256*1024
+    wide_run=submit(addresses["go"],job("go",wide_ref,ccs,170,5),evidence)
+    retain_artifacts(lab,"go",wide_run,evidence)
+    print(f"700-scenario specification resolved by Manager: {len(wide_bytes)} bytes, Run {wide_run['runId']}",flush=True)
+
     v=submit(addresses["go"],job("go",cref,ccs,0,100),evidence)
     m=submit(addresses["go"],job("go",cref,ccs,0,100,crep),evidence)
     retain_artifacts(lab,"go",v,evidence)

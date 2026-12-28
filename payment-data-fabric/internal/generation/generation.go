@@ -45,6 +45,9 @@ func New(pub Publication) (*Workload, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(canonical) > MaxSpecificationBytes {
+		return nil, fmt.Errorf("%w: canonical specification exceeds %d bytes", ErrResources, MaxSpecificationBytes)
+	}
 	var spec Specification
 	if err := wire.Decode(canonical, &spec); err != nil {
 		return nil, err

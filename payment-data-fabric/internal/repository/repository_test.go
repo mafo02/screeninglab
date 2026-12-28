@@ -223,3 +223,42 @@ func TestConcurrentPublicationAndMaterializationAreIdempotent(t *testing.T) {
 		t.Fatal("representation was overwritten or duplicated")
 	}
 }
+
+func TestLargeControlledSpecificationSurvivesReopen(t *testing.T) {
+	p := fixture(t)
+	p.Specification.Generator.ID = "controlled-conformance"
+	p.Specification.PaymentCount = 350
+	p.Specification.ListedOccurrences = 700
+	first := uint64(0)
+	for i := uint64(0); i < 700; i++ {
+		item := generation.Scenario{Occurrence: i, Listed: true, Presentation: "primary", Collision: "ordinary"}
+		if i != 0 {
+			item.RepeatOf = &first
+		}
+		p.Specification.Scenarios = append(p.Specification.Scenarios, item)
+	}
+	root := t.TempDir()
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _, err := s.Publish(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.LogicalArtifact(e.Reference.Identity, "specification.json")
+	if err != nil || len(before) <= 64<<10 || len(before) > generation.MaxSpecificationBytes {
+		t.Fatalf("unexpected canonical size %d: %v", len(before), err)
+	}
+	s, err = Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.LogicalArtifact(e.Reference.Identity, "specification.json")
+	if err != nil || string(before) != string(after) {
+		t.Fatalf("reopened specification differs: %v", err)
+	}
+	if ref, _, records, err := s.Range(e.Reference.Identity, "virtual", 349, 1, false); err != nil || ref != e.Reference || len(records) != 1 {
+		t.Fatalf("reopened range unavailable: %v", err)
+	}
+}

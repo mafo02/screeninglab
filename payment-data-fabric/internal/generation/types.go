@@ -5,6 +5,10 @@ import universe "screeninglab/synthetic-universe"
 const MaxPayments = 1_000_000
 const MaxCorrelations = 4
 const MaxInputBytes = 32 << 20
+
+// MaxSpecificationBytes bounds the canonical specification.json artifact.
+const MaxSpecificationBytes = 256 << 10
+
 const MaxInputArtifactBytes = 16 << 20
 
 type DatasetReference struct {
