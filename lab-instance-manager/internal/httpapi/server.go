@@ -21,6 +21,7 @@ func New(manager *lab.Manager) http.Handler {
 	mux.HandleFunc("/health", api.health)
 	mux.HandleFunc("/v1/jobs", api.jobs)
 	mux.HandleFunc("/v1/runs", api.runs)
+	mux.HandleFunc("/v2/generated-runs", api.generatedRun)
 	mux.HandleFunc("/v1/runs/", api.run)
 	mux.HandleFunc("/v1/comparisons", api.compare)
 	mux.HandleFunc("/", api.notFound)
@@ -203,4 +204,40 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, map[string]string{"code": code, "message": message})
+}
+
+func (a *API) generatedRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "invalid_wire_representation", "POST required")
+		return
+	}
+	if !isJSON(r.Header.Get("Content-Type")) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_content_type", "application/json required")
+		return
+	}
+	if r.URL.RawQuery != "" {
+		writeError(w, http.StatusBadRequest, "invalid_wire_representation", "query parameters are not supported")
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, lab.RequestBodyLimit))
+	if err != nil {
+		var oversized *http.MaxBytesError
+		if errors.As(err, &oversized) {
+			writeError(w, 413, "request_too_large", "request exceeds manager limit")
+		} else {
+			writeError(w, 400, "invalid_wire_representation", "request could not be read")
+		}
+		return
+	}
+	run, err := a.manager.SubmitGenerated(raw)
+	if err != nil {
+		var apiError *lab.APIError
+		if errors.As(err, &apiError) {
+			writeError(w, apiError.Status, apiError.Code, apiError.Message)
+		} else {
+			writeError(w, 500, "internal_service_error", "manager operation failed")
+		}
+		return
+	}
+	writeJSON(w, http.StatusCreated, run)
 }

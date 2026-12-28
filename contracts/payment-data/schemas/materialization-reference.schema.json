@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "workload": {
+      "$ref": "workload-reference.schema.json"
+    },
+    "format": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "const": "payment-jsonl"
+        },
+        "version": {
+          "const": "1"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "manifestSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "workload",
+    "format",
+    "manifestSha256"
+  ],
+  "additionalProperties": false
+}

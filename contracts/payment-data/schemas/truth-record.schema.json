@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "screeninglab-payment-truth-v1"
+    },
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999
+    },
+    "paymentId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "identityId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "identityOrdinal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999999999
+          },
+          "presentation": {
+            "enum": [
+              "primary",
+              "listed-alias",
+              "unlisted-alias",
+              "case-variation",
+              "collision"
+            ]
+          },
+          "collision": {
+            "enum": [
+              "ordinary",
+              "cross-boundary",
+              "multiple-listed",
+              "cross-source"
+            ]
+          },
+          "repeatedFrom": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7999999
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listed": {
+            "type": "boolean"
+          },
+          "membership": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "dataset": {
+                  "$ref": "../../list-data/schemas/reference.schema.json"
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "../../screening/schemas/common.schema.json#/$defs/sourceIdentity"
+                  },
+                  "minItems": 1,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "dataset",
+                "sources"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 4
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "identityId",
+          "identityOrdinal",
+          "presentation",
+          "collision",
+          "repeatedFrom",
+          "listed",
+          "membership"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 2,
+      "maxItems": 8
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "ordinal",
+    "paymentId",
+    "subjects"
+  ],
+  "additionalProperties": false
+}

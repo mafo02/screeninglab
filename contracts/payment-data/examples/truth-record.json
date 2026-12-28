@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "screeninglab-payment-truth-v1",
+  "ordinal": 0,
+  "paymentId": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0",
+  "subjects": [
+    {
+      "id": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0-subject-0",
+      "role": "debtor",
+      "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-605",
+      "identityOrdinal": 605,
+      "presentation": "primary",
+      "collision": "ordinary",
+      "repeatedFrom": null,
+      "listed": false,
+      "membership": []
+    },
+    {
+      "id": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0-subject-1",
+      "role": "creditor",
+      "identityId": "identity-27d82b344556f561e796bd1e8b688f9d85c12d6395e3f1a2579a23aa1cd5d869-1029",
+      "identityOrdinal": 1029,
+      "presentation": "primary",
+      "collision": "ordinary",
+      "repeatedFrom": null,
+      "listed": true,
+      "membership": [
+        {
+          "dataset": {
+            "id": "payment-vector-list",
+            "version": "1",
+            "contentFingerprint": "56894828d9f3b79014a343feefa33cc32e86a6fdf00d3f27fae02d00aaf8d4df",
+            "manifestSha256": "e8899d162d990a8eb3aa43ce08c0b77de4375cdf8d858a4d0bdcd10ff25b0c7b"
+          },
+          "sources": [
+            {
+              "authority": "VECTOR",
+              "source": "b",
+              "recordId": "record-2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

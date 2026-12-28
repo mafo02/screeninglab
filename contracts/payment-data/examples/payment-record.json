@@ -1,0 +1,47 @@
+{
+  "ordinal": 0,
+  "request": {
+    "id": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0",
+    "sourceReference": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0",
+    "context": {
+      "evaluatedAt": "2026-01-01T00:00:00Z"
+    },
+    "purpose": "EXECUTION",
+    "policy": {
+      "id": "vector",
+      "version": "1"
+    },
+    "subjects": [
+      {
+        "id": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0-subject-0",
+        "type": "PERSON",
+        "role": "debtor",
+        "names": [
+          {
+            "value": "Élodie Iversen 605",
+            "provenance": {
+              "source": "payment-fabric",
+              "recordReference": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0",
+              "attributeReference": "subject-0-name-0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0-subject-1",
+        "type": "PERSON",
+        "role": "creditor",
+        "names": [
+          {
+            "value": "André Andersson 1029",
+            "provenance": {
+              "source": "payment-fabric",
+              "recordReference": "payment-329aaabc23ac6e27ab026b84949bfe9b86874ab41c1d3b59ad29970e30e7a27f-0",
+              "attributeReference": "subject-1-name-0"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

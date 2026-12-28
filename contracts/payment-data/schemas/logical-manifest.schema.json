@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "screeninglab-payment-logical-manifest-v1"
+    },
+    "identity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "configurationFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "generator": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "derivation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "universe": {
+      "$ref": "../../synthetic-universe/schemas/reference.schema.json"
+    },
+    "correlation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "dataset": {
+            "$ref": "../../list-data/schemas/reference.schema.json"
+          },
+          "membershipSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "dataset",
+          "membershipSha256"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 4
+    },
+    "paymentCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "totalSubjects": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 8000000
+    },
+    "listedOccurrences": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8000000
+    },
+    "unlistedOccurrences": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8000000
+    },
+    "provenance": {
+      "const": "synthetic-generation"
+    },
+    "payloads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8589934592
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "file",
+          "bytes",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 6,
+      "maxItems": 15
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "identity",
+    "configurationFingerprint",
+    "generator",
+    "derivation",
+    "universe",
+    "correlation",
+    "paymentCount",
+    "totalSubjects",
+    "listedOccurrences",
+    "unlistedOccurrences",
+    "provenance",
+    "payloads"
+  ],
+  "additionalProperties": false
+}

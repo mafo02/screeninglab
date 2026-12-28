@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "workload": {
+      "$ref": "workload-reference.schema.json"
+    },
+    "format": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "const": "payment-jsonl"
+        },
+        "version": {
+          "const": "1"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "workload",
+    "format"
+  ],
+  "additionalProperties": false
+}

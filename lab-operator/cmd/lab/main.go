@@ -50,6 +50,59 @@ func run(arguments []string, output, errorOutput io.Writer) error {
 	}
 	client := &http.Client{Timeout: 3 * time.Minute}
 	switch args[0] {
+	case "run-generated":
+		if len(args) != 2 {
+			return errors.New("usage: lab run-generated <job-v4.json>")
+		}
+		raw, err := readOperatorInput(args[1], 1<<20)
+		if err != nil {
+			return err
+		}
+		var result map[string]any
+		if err := requestJSON(client, http.MethodPost, base, "/v2/generated-runs", raw, &result); err != nil {
+			return err
+		}
+		printRun(output, errorOutput, result)
+		return requireSuccessfulRun(result)
+	case "workload":
+		endpoint := os.Getenv("SCREENINGLAB_PAYMENT_DATA_URL")
+		if endpoint == "" {
+			endpoint = "http://127.0.0.1:8084"
+		}
+		service, err := url.Parse(endpoint)
+		if err != nil || service.Host == "" || (service.Scheme != "http" && service.Scheme != "https") || service.User != nil {
+			return errors.New("invalid Payment Data Fabric URL")
+		}
+		client.Timeout = 20 * time.Minute
+		if len(args) < 2 {
+			return errors.New("usage: lab workload publish|show|materialize ...")
+		}
+		var result map[string]any
+		switch args[1] {
+		case "publish", "materialize":
+			if len(args) != 3 {
+				return errors.New("publication and materialization require a request JSON file")
+			}
+			raw, err := readOperatorInput(args[2], 48<<20)
+			if err != nil {
+				return err
+			}
+			if err := requestJSON(client, http.MethodPost, service, "/v1/workloads/"+args[1], raw, &result); err != nil {
+				return err
+			}
+		case "show":
+			if len(args) != 4 {
+				return errors.New("usage: lab workload show <id> <version>")
+			}
+			service.RawQuery = url.Values{"id": {args[2]}, "version": {args[3]}}.Encode()
+			if err := requestJSON(client, http.MethodGet, service, "/v1/workloads/reference", nil, &result); err != nil {
+				return err
+			}
+		default:
+			return errors.New("unsupported workload command")
+		}
+		return json.NewEncoder(output).Encode(result)
+
 	case "jobs":
 		if len(args) != 1 {
 			return errors.New("usage: lab jobs")
@@ -425,6 +478,13 @@ func printRun(output, errorOutput io.Writer, run map[string]any) {
 		fmt.Fprintf(output, "Node          %v\n", node["nodeId"])
 		fmt.Fprintf(output, "Control Set   %v / %v\n", controlSet["id"], controlSet["version"])
 	}
+	if generated := nestedMap(run, "resolvedInputs", "paymentSource"); generated != nil {
+		selection := nestedMap(generated, "selection")
+		reference := nestedMap(selection, "reference")
+		fmt.Fprintf(output, "Workload      %v / %v (%v, start %v, count %v)\n", reference["id"], reference["version"], selection["representation"], selection["start"], selection["count"])
+		fmt.Fprintf(output, "Payment bytes %v\n", generated["consumedSha256"])
+	}
+
 	fmt.Fprintf(output, "Run           %v\n", run["runId"])
 	fmt.Fprintln(output, "\nFunctional verification")
 	fmt.Fprintf(output, "  Planned cases       %v\n", functional["plannedCases"])
@@ -506,4 +566,20 @@ func writePretty(output io.Writer, value any) error {
 	encoder := json.NewEncoder(output)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(value)
+}
+
+func readOperatorInput(path string, limit int64) (json.RawMessage, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit || !json.Valid(raw) {
+		return nil, errors.New("invalid or oversized JSON input")
+	}
+	return raw, nil
 }

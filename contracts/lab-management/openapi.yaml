@@ -41,6 +41,7 @@ paths:
                   - { $ref: schemas/run-result.schema.json }
                   - { $ref: schemas/run-result-v2.schema.json }
                   - { $ref: schemas/run-result-v3.schema.json }
+                  - { $ref: schemas/run-result-v4.schema.json }
         '400':
           $ref: '#/components/responses/Error'
         '409':
@@ -51,6 +52,21 @@ paths:
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
+  /v2/generated-runs:
+    post:
+      operationId: submitGeneratedRun
+      description: Execute a bounded exact generated workload using a Job v4 definition.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: schemas/job-v4.schema.json }
+      responses:
+        '201':
+          description: A terminal Run record, including failed execution.
+          content:
+            application/json:
+              schema: { $ref: schemas/run-result-v4.schema.json }
   /v1/runs/{runId}:
     get:
       operationId: getRun
@@ -71,6 +87,7 @@ paths:
                   - { $ref: schemas/run-result.schema.json }
                   - { $ref: schemas/run-result-v2.schema.json }
                   - { $ref: schemas/run-result-v3.schema.json }
+                  - { $ref: schemas/run-result-v4.schema.json }
         '400':
           $ref: '#/components/responses/Error'
         '404':

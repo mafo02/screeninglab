@@ -23,3 +23,12 @@ For `api-throughput:1` Runs, `lab run` prints configured concurrency, peak in-fl
 Run the local laboratory from the repository root with `./lab.sh up [java|go|rust] [--fresh]`, then submit with `./lab.sh run handcrafted [-r N] [-v V]`. The CLI uses the Lab Management API and the manager owns preparation, screening, verification, cleanup and result retention. Results are stored under `lab-results/runs/<runId>/run.json` and remain after `./lab.sh down` or a restart. If there is no persistent session, `./lab.sh run handcrafted` retains the isolated, self-cleaning Java workflow. See the [root laboratory guide](../README.md) for addresses and API examples.
 
 The separate `./lab.sh compare-throughput REF-06` workflow requires Python 3.10+, refuses an active or recorded session, executes the nine immutable Jobs three times each, retains three legacy `benchmark:1` diagnostics and writes Run paths, comparisons and scaling summaries under `lab-results/throughput-matrices/`.
+
+## Payment Data Fabric
+
+With `SCREENINGLAB_PAYMENT_DATA_URL` (default loopback 8084), use
+`lab workload publish <request.json>`, `lab workload show <id> <version>`
+and `lab workload materialize <request.json>`. Use
+`lab run-generated <job-v4.json>` for Manager submission, then the existing
+`show` and `compare` commands for Run evidence. The launcher exposes these
+commands for sessions started with `--payment-data`.

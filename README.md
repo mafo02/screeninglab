@@ -203,3 +203,12 @@ M2.8 adds deterministic canonical sanctions dataset publication. Run
 `./list-data-fabric/run.sh` for the standalone fabric. Use
 `./list-data-fabric/smoke.sh` for the Java, Go and Rust interoperability
 demonstration. See [List Data Fabric](list-data-fabric/README.md).
+
+### Payment Data Fabric
+
+Use `./lab.sh up go --payment-data` to opt into the Payment Data Fabric,
+or combine it with `--list-data`. The standalone entry point is
+`./payment-data-fabric/run.sh`. The reproducibility, conformance and
+cross-language demonstration runs with `./payment-data-fabric/smoke.sh`.
+See [Payment Data Fabric](payment-data-fabric/README.md) for publication,
+streaming, generated Jobs and resource bounds.

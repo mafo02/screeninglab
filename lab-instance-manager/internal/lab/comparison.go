@@ -55,7 +55,7 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 		result.Functional = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"RUN_NOT_SUCCESSFUL"}}
 	} else if baseline.ResolvedInputs == nil || comparison.ResolvedInputs == nil {
 		result.Functional = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"RESOLVED_INPUTS_UNAVAILABLE"}}
-	} else if baseline.ResolvedInputs.Fixture.CasesSHA256 != comparison.ResolvedInputs.Fixture.CasesSHA256 || baseline.ResolvedInputs.ControlSet.SemanticFingerprint != comparison.ResolvedInputs.ControlSet.SemanticFingerprint {
+	} else if !sameFunctionalInputs(baseline.ResolvedInputs, comparison.ResolvedInputs) {
 		result.Functional = Assessment{Classification: "NOT_COMPARABLE", Reasons: []string{"FUNCTIONAL_INPUTS_DIFFER"}}
 	} else if baseline.FunctionalDigest == "" || comparison.FunctionalDigest == "" {
 		result.Functional = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"FUNCTIONAL_DIGEST_UNAVAILABLE"}}
@@ -85,6 +85,13 @@ func (m *Manager) Compare(baselineID, comparisonID string) (Comparison, error) {
 		apiInsufficient = true
 		result.APIPerformance = Assessment{Classification: "INSUFFICIENT_EVIDENCE", Reasons: []string{"RESOLVED_INPUTS_UNAVAILABLE"}}
 	} else {
+		left, right := baseline.ResolvedInputs.PaymentSource, comparison.ResolvedInputs.PaymentSource
+		if (left != nil || right != nil) && (left == nil || right == nil || !sameFunctionalInputs(baseline.ResolvedInputs, comparison.ResolvedInputs) ||
+			left.Selection.Representation != right.Selection.Representation || !reflect.DeepEqual(left.Selection.Materialization, right.Selection.Materialization)) {
+			compatible = false
+			result.APIPerformance.Reasons = append(result.APIPerformance.Reasons, "WORKLOAD_FINGERPRINT_DIFFERENT")
+		}
+
 		if baseline.ResolvedInputs.Fixture != comparison.ResolvedInputs.Fixture {
 			compatible = false
 			result.APIPerformance.Reasons = append(result.APIPerformance.Reasons, "WORKLOAD_FINGERPRINT_DIFFERENT")
@@ -226,8 +233,14 @@ func telemetryMetricDifferences(baseline, comparison map[string]any) []MetricDif
 
 func completeMeasuredRun(run Run) bool {
 	r := run.FunctionalResult
-	return run.Status == "SUCCEEDED" && run.CompletedAt != nil && run.ResolvedInputs != nil &&
-		r.PlannedCases > 0 && r.PlannedCases == run.ResolvedInputs.Fixture.CaseCount &&
+	if run.Status != "SUCCEEDED" || run.CompletedAt == nil || run.ResolvedInputs == nil {
+		return false
+	}
+	count := run.ResolvedInputs.Fixture.CaseCount
+	if run.ResolvedInputs.PaymentSource != nil {
+		count = run.ResolvedInputs.PaymentSource.Selection.Count
+	}
+	return r.PlannedCases > 0 && r.PlannedCases == count &&
 		r.AttemptedCases == r.PlannedCases && r.ReceivedValidOutcomes == r.PlannedCases && r.VerifiedCases == r.PlannedCases &&
 		r.MatchingCases == r.PlannedCases && r.UnexecutedCases == 0 && r.MismatchingCases == 0
 }
@@ -401,4 +414,17 @@ func sameNativeEnvironment(a, b map[string]any) (bool, bool) {
 		}
 	}
 	return same, true
+}
+
+func sameFunctionalInputs(a, b *ResolvedInputs) bool {
+	if a.ControlSet.SemanticFingerprint != b.ControlSet.SemanticFingerprint {
+		return false
+	}
+	x, y := a.PaymentSource, b.PaymentSource
+	if x == nil && y == nil {
+		return a.Fixture.CasesSHA256 == b.Fixture.CasesSHA256
+	}
+	return x != nil && y != nil && a.ControlSet == b.ControlSet && x.Selection.Reference.ConfigurationFingerprint == y.Selection.Reference.ConfigurationFingerprint &&
+		x.Selection.Start == y.Selection.Start && x.Selection.Count == y.Selection.Count && x.Selection.Policy == y.Selection.Policy &&
+		x.ConsumedSHA256 == y.ConsumedSHA256 && x.Oracle == y.Oracle && x.TruthSHA256 == y.TruthSHA256
 }

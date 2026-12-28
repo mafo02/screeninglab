@@ -21,6 +21,7 @@ import (
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8082", "Lab Management API bind address")
 	repository := flag.String("repository-url", "http://127.0.0.1:8081", "Control Set Repository base URL")
+	payment := flag.String("payment-data-url", "", "optional Payment Data Fabric base URL")
 	node := flag.String("node-url", "http://127.0.0.1:8080", "configured Screening Node base URL")
 	nodeID := flag.String("node-id", "java-reference-01", "configured Screening Node identity")
 	jobs := flag.String("jobs", "jobs", "immutable Job definition directory")
@@ -43,7 +44,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid node URL: %v", err)
 	}
-	manager, err := lab.NewManager(lab.Config{ListenAddress: *listen, RepositoryURL: repositoryURL, NodeURL: nodeURL,
+	var paymentURL *url.URL
+	if *payment != "" {
+		paymentURL, err = url.Parse(*payment)
+		if err != nil {
+			log.Fatalf("invalid payment data URL: %v", err)
+		}
+	}
+	manager, err := lab.NewManager(lab.Config{ListenAddress: *listen, RepositoryURL: repositoryURL, NodeURL: nodeURL, PaymentURL: paymentURL,
 		NodeID: *nodeID, JobDirectory: *jobs, FixtureRoot: *fixtures, CorpusRoot: *corpus, BenchmarkReportRoot: *reports, BenchmarkSuiteRoot: filepath.Join(filepath.Dir(*reports), "suites"), ResultDirectory: *results,
 		OperationTimeout: *operationTimeout, ExecutionTimeout: *executionTimeout, RequestTimeout: *requestTimeout})
 	if err != nil {

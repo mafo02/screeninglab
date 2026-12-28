@@ -22,6 +22,8 @@ NODE_KIND=java
 NODE_ID=
 REQUIRE_NEW_SESSION=0
 WITH_LIST_DATA=0
+WITH_PAYMENT_DATA=0
+PAYMENT_PID= PAYMENT_START= PAYMENT_MARKER= PAYMENT_PORT=
 FABRIC_PID= FABRIC_START= FABRIC_MARKER= FABRIC_PORT=
 
 usage() {
@@ -29,10 +31,12 @@ usage() {
 ScreeningLab local laboratory
 
 Usage:
-  ./lab.sh up [java|go|rust] [--fresh] [--list-data]
+  ./lab.sh up [java|go|rust] [--fresh] [--list-data] [--payment-data]
   ./lab.sh status
   ./lab.sh run <job-id> [-r N] [-v V]
-  ./lab.sh logs [repository|node|manager|fabric|all] [-f]
+  ./lab.sh run-generated <job-v4.json>
+  ./lab.sh workload publish|show|materialize ...
+  ./lab.sh logs [repository|node|manager|fabric|payment|all] [-f]
   ./lab.sh cmp <baseline-run-id> <comparison-run-id> [--json]
   ./lab.sh assoc <run-id> <report-path> <sha256>
   ./lab.sh pair handcrafted|REF-06 [node-a] [node-b]
@@ -135,6 +139,7 @@ on_exit() {
     [ -n "$NODE_PID" ] && stop_owned "$NODE_PID" "$NODE_MARKER" "$NODE_START" "Screening Node" || true
     [ -n "$REPOSITORY_PID" ] && stop_owned "$REPOSITORY_PID" "$REPOSITORY_MARKER" "$REPOSITORY_START" "Repository" || true
     [ -n "$FABRIC_PID" ] && stop_owned "$FABRIC_PID" "$FABRIC_MARKER" "$FABRIC_START" "List Data Fabric" || true
+    [ -n "$PAYMENT_PID" ] && stop_owned "$PAYMENT_PID" "$PAYMENT_MARKER" "$PAYMENT_START" "Payment Data Fabric" || true
     echo "Startup diagnostics remain in $LAB_DIR/logs" >&2
   fi
   release_lock
@@ -170,6 +175,13 @@ load_session() {
   FABRIC_START=$(session_value fabricStart)
   FABRIC_MARKER=$(session_value fabricMarker)
   FABRIC_PORT=$(session_value fabricPort)
+  PAYMENT_PID=$(session_value paymentPid)
+  PAYMENT_START=$(session_value paymentStart)
+  PAYMENT_MARKER=$(session_value paymentMarker)
+  PAYMENT_PORT=$(session_value paymentPort)
+  if [ -n "$PAYMENT_PID" ]; then
+    [ -n "$PAYMENT_START" ] && [ -n "$PAYMENT_MARKER" ] && [ -n "$PAYMENT_PORT" ] || return 1
+  fi
   if [ -n "$FABRIC_PID" ]; then
     [ -n "$FABRIC_START" ] && [ -n "$FABRIC_MARKER" ] && [ -n "$FABRIC_PORT" ] || return 1
   fi
@@ -189,7 +201,8 @@ session_healthy() {
     process_owned "$NODE_PID" "$NODE_MARKER" "$NODE_START" &&
     process_owned "$MANAGER_PID" "$MANAGER_MARKER" "$MANAGER_START" &&
     http_ok "$(repository_url)/health" && http_ok "$(node_url)/v1/node" && http_ok "$(manager_url)/health" &&
-    { [ -z "$FABRIC_PID" ] || { process_owned "$FABRIC_PID" "$FABRIC_MARKER" "$FABRIC_START" && http_ok "http://127.0.0.1:$FABRIC_PORT/health"; }; }
+    { [ -z "$FABRIC_PID" ] || { process_owned "$FABRIC_PID" "$FABRIC_MARKER" "$FABRIC_START" && http_ok "http://127.0.0.1:$FABRIC_PORT/health"; }; } &&
+    { [ -z "$PAYMENT_PID" ] || { process_owned "$PAYMENT_PID" "$PAYMENT_MARKER" "$PAYMENT_START" && http_ok "http://127.0.0.1:$PAYMENT_PORT/health"; }; }
 }
 
 port_value() {
@@ -252,7 +265,7 @@ write_session() {
   session_tmp="$SESSION_FILE.tmp.$$"
   umask 077
   cat >"$session_tmp" <<EOF
-{"sessionId":"$SESSION_ID","nodeKind":"$NODE_KIND","repositoryPid":$REPOSITORY_PID,"repositoryStart":"$REPOSITORY_START","repositoryMarker":"$REPOSITORY_MARKER","repositoryPort":$REPOSITORY_PORT,"nodePid":$NODE_PID,"nodeStart":"$NODE_START","nodeMarker":"$NODE_MARKER","nodePort":$NODE_PORT,"managerPid":$MANAGER_PID,"managerStart":"$MANAGER_START","managerMarker":"$MANAGER_MARKER","managerPort":$MANAGER_PORT,"fabricPid":"$FABRIC_PID","fabricStart":"$FABRIC_START","fabricMarker":"$FABRIC_MARKER","fabricPort":"$FABRIC_PORT","logsDirectory":"$LAB_DIR/logs"}
+{"sessionId":"$SESSION_ID","nodeKind":"$NODE_KIND","repositoryPid":$REPOSITORY_PID,"repositoryStart":"$REPOSITORY_START","repositoryMarker":"$REPOSITORY_MARKER","repositoryPort":$REPOSITORY_PORT,"nodePid":$NODE_PID,"nodeStart":"$NODE_START","nodeMarker":"$NODE_MARKER","nodePort":$NODE_PORT,"managerPid":$MANAGER_PID,"managerStart":"$MANAGER_START","managerMarker":"$MANAGER_MARKER","managerPort":$MANAGER_PORT,"fabricPid":"$FABRIC_PID","fabricStart":"$FABRIC_START","fabricMarker":"$FABRIC_MARKER","fabricPort":"$FABRIC_PORT","paymentPid":"$PAYMENT_PID","paymentStart":"$PAYMENT_START","paymentMarker":"$PAYMENT_MARKER","paymentPort":"$PAYMENT_PORT","logsDirectory":"$LAB_DIR/logs"}
 EOF
   mv "$session_tmp" "$SESSION_FILE"
 }
@@ -270,6 +283,13 @@ validate_ports() {
     FABRIC_PORT=${SCREENINGLAB_LIST_DATA_PORT:-8083}
     port_value SCREENINGLAB_LIST_DATA_PORT "$FABRIC_PORT"
     [ "$FABRIC_PORT" != "$NODE_PORT" ] && [ "$FABRIC_PORT" != "$MANAGER_PORT" ] && [ "$FABRIC_PORT" != "$REPOSITORY_PORT" ] ||
+      die "persistent service ports must be distinct"
+  fi
+  if [ "$WITH_PAYMENT_DATA" -eq 1 ]; then
+    PAYMENT_PORT=${SCREENINGLAB_PAYMENT_DATA_PORT:-8084}
+    port_value SCREENINGLAB_PAYMENT_DATA_PORT "$PAYMENT_PORT"
+    [ "$PAYMENT_PORT" != "$NODE_PORT" ] && [ "$PAYMENT_PORT" != "$MANAGER_PORT" ] &&
+      [ "$PAYMENT_PORT" != "$REPOSITORY_PORT" ] && [ "$PAYMENT_PORT" != "$FABRIC_PORT" ] ||
       die "persistent service ports must be distinct"
   fi
 }
@@ -320,6 +340,7 @@ launch_service() {
   case "$svc_slot" in
     repository) svc_prefix=REPOSITORY ;;
     fabric) svc_prefix=FABRIC ;;
+    payment) svc_prefix=PAYMENT ;;
     node) svc_prefix=NODE ;;
     manager) svc_prefix=MANAGER ;;
     *) die "unknown service slot '$svc_slot'" ;;
@@ -359,6 +380,7 @@ up() {
     [ "$REQUIRE_NEW_SESSION" -eq 0 ] || die "a persistent session already exists; run ./lab.sh down before starting a new one"
     [ "$SESSION_NODE_KIND" = "$NODE_KIND" ] || die "session uses $SESSION_NODE_KIND node; run ./lab.sh down before selecting $NODE_KIND"
     [ "$WITH_LIST_DATA" -eq 0 ] || [ -n "$FABRIC_PID" ] || die "existing session has no List Data Fabric; run ./lab.sh down first"
+    [ "$WITH_PAYMENT_DATA" -eq 0 ] || [ -n "$PAYMENT_PID" ] || die "existing session has no Payment Data Fabric; run ./lab.sh down first"
     if session_healthy; then
       echo "ScreeningLab session $SESSION_ID is already running; services were not rebuilt or restarted."
       status
@@ -394,10 +416,20 @@ up() {
   launch_node "$NODE_PORT" "$REPOSITORY_PORT"
   wait_ready "http://127.0.0.1:$NODE_PORT/v1/node" "$NODE_PID" "$NODE_MARKER" "$NODE_START" "Screening Node" || die "Screening Node startup failed"
 
+  payment_url=
+  if [ "$WITH_PAYMENT_DATA" -eq 1 ]; then
+    PAYMENT_MARKER="$LAB_DIR/bin/payment-data-fabric"
+    (cd "$REPOSITORY_ROOT/payment-data-fabric" && go build -o "$PAYMENT_MARKER" ./cmd/payment-data-fabric)
+    payment_url="http://127.0.0.1:$PAYMENT_PORT"
+    launch_service payment "Payment Data Fabric at 127.0.0.1:$PAYMENT_PORT" "$LAB_DIR/logs/payment.log" \
+      "$PAYMENT_MARKER" --listen "127.0.0.1:$PAYMENT_PORT" --data-dir "${SCREENINGLAB_PAYMENT_DATA_DIR:-$LAB_DIR/data/payment-data-fabric}"
+    wait_ready "$payment_url/health" "$PAYMENT_PID" "$PAYMENT_MARKER" "$PAYMENT_START" "Payment Data Fabric" || die "Payment Data Fabric startup failed"
+  fi
+
   launch_service manager "Lab Instance Manager at 127.0.0.1:$MANAGER_PORT" "$LAB_DIR/logs/manager.log" \
     "$LAB_DIR/bin/lab-instance-manager" --listen "127.0.0.1:$MANAGER_PORT" \
     --repository-url "http://127.0.0.1:$REPOSITORY_PORT" --node-url "http://127.0.0.1:$NODE_PORT" \
-    --node-id "$NODE_ID" --jobs "$REPOSITORY_ROOT/lab-instance-manager/jobs" \
+    --payment-data-url "$payment_url" --node-id "$NODE_ID" --jobs "$REPOSITORY_ROOT/lab-instance-manager/jobs" \
     --fixtures "$REPOSITORY_ROOT/docs/conformance" --corpus "$REPOSITORY_ROOT/benchmarks/fixtures/m1-baseline" \
     --benchmark-reports "$REPOSITORY_ROOT/benchmarks/results" --results "$RESULT_DIR"
   wait_ready "http://127.0.0.1:$MANAGER_PORT/health" "$MANAGER_PID" "$MANAGER_MARKER" "$MANAGER_START" "Instance Manager" || die "Instance Manager startup failed"
@@ -410,6 +442,7 @@ up() {
   echo "  Control Set Repository  http://127.0.0.1:$REPOSITORY_PORT"
   echo "  Lab Instance Manager   http://127.0.0.1:$MANAGER_PORT"
   [ -z "$FABRIC_PID" ] || echo "  List Data Fabric        http://127.0.0.1:$FABRIC_PORT"
+  [ -z "$PAYMENT_PID" ] || echo "  Payment Data Fabric     http://127.0.0.1:$PAYMENT_PORT"
   echo "  Logs                    $LAB_DIR/logs/"
 }
 
@@ -438,6 +471,9 @@ status() {
   status_row "Instance Manager" "$MANAGER_PID" "$MANAGER_START" "$MANAGER_MARKER" "$MANAGER_PORT" "http://127.0.0.1:$MANAGER_PORT/health"
   if [ -n "$FABRIC_PID" ]; then
     status_row "List Data Fabric" "$FABRIC_PID" "$FABRIC_START" "$FABRIC_MARKER" "$FABRIC_PORT" "http://127.0.0.1:$FABRIC_PORT/health"
+  fi
+  if [ -n "$PAYMENT_PID" ]; then
+    status_row "Payment Data Fabric" "$PAYMENT_PID" "$PAYMENT_START" "$PAYMENT_MARKER" "$PAYMENT_PORT" "http://127.0.0.1:$PAYMENT_PORT/health"
   fi
   if process_owned "$NODE_PID" "$NODE_MARKER" "$NODE_START" && http_ok "http://127.0.0.1:$NODE_PORT/v1/node"; then
     node_json=$(curl --silent --fail --max-time 2 "http://127.0.0.1:$NODE_PORT/v1/node")
@@ -478,6 +514,11 @@ down() {
       stop_result=$?; down_failed=1; [ "$stop_result" -ne 1 ] || down_retry=1
     fi
   fi
+  if [ -n "$PAYMENT_PID" ]; then
+    if stop_owned "$PAYMENT_PID" "$PAYMENT_MARKER" "$PAYMENT_START" "Payment Data Fabric"; then :; else
+      stop_result=$?; down_failed=1; [ "$stop_result" -ne 1 ] || down_retry=1
+    fi
+  fi
   if [ "$down_retry" -eq 0 ]; then
     rm -f "$SESSION_FILE"
     echo "Session metadata removed; logs, repository data and Run Results were retained."
@@ -493,10 +534,10 @@ logs() {
   for log_arg do
     case "$log_arg" in
       -f|--follow) follow=1 ;;
-      repository|node|manager|fabric|all)
-        [ "$component_set" -eq 0 ] || die "usage: ./lab.sh logs [repository|node|manager|fabric|all] [-f]"
+      repository|node|manager|fabric|payment|all)
+        [ "$component_set" -eq 0 ] || die "usage: ./lab.sh logs [repository|node|manager|fabric|payment|all] [-f]"
         component=$log_arg component_set=1 ;;
-      *) die "usage: ./lab.sh logs [repository|node|manager|fabric|all] [-f]; unknown argument '$log_arg'" ;;
+      *) die "usage: ./lab.sh logs [repository|node|manager|fabric|payment|all] [-f]; unknown argument '$log_arg'" ;;
     esac
   done
   [ -d "$LAB_DIR/logs" ] || { echo "No session logs are available; start the lab with ./lab.sh up" >&2; return 1; }
@@ -505,6 +546,7 @@ logs() {
       for log_component in repository node manager; do [ -f "$LAB_DIR/logs/$log_component.log" ] || : >"$LAB_DIR/logs/$log_component.log"; done
       set -- "$LAB_DIR/logs/repository.log" "$LAB_DIR/logs/node.log" "$LAB_DIR/logs/manager.log"
       [ ! -f "$LAB_DIR/logs/fabric.log" ] || set -- "$@" "$LAB_DIR/logs/fabric.log"
+      [ ! -f "$LAB_DIR/logs/payment.log" ] || set -- "$@" "$LAB_DIR/logs/payment.log"
       tail -f "$@"
     else
       [ -f "$LAB_DIR/logs/$component.log" ] || : >"$LAB_DIR/logs/$component.log"
@@ -512,7 +554,7 @@ logs() {
     fi
     return 0
   fi
-  for selected_file in repository node manager fabric; do
+  for selected_file in repository node manager fabric payment; do
     [ "$component" = all ] || [ "$component" = "$selected_file" ] || continue
     log_file="$LAB_DIR/logs/$selected_file.log"
     [ -f "$log_file" ] || continue
@@ -604,7 +646,8 @@ cmd_up() {
       --node|-n) [ "$#" -ge 2 ] || die "option $1 needs a value"; selected_kind=$2; shift ;;
       --new|--fresh|-f) REQUIRE_NEW_SESSION=1; shift; continue ;;
       --list-data) WITH_LIST_DATA=1; shift; continue ;;
-      *) die "usage: ./lab.sh up [java|go|rust] [--fresh] [--list-data]; unknown option '$1'" ;;
+      --payment-data) WITH_PAYMENT_DATA=1; shift; continue ;;
+      *) die "usage: ./lab.sh up [java|go|rust] [--fresh] [--list-data] [--payment-data]; unknown option '$1'" ;;
     esac
     case "$selected_kind" in java|go|rust) ;; *) die "node must be java, go or rust" ;; esac
     if [ "$node_set" -eq 1 ] && [ "$NODE_KIND" != "$selected_kind" ]; then
@@ -643,6 +686,11 @@ case "$command" in
   status|ps) [ "$#" -eq 0 ] || die "usage: ./lab.sh status"; status ;;
   down|stop) [ "$#" -eq 0 ] || die "usage: ./lab.sh down"; down ;;
   run) cmd_run "$@" ;;
+  run-generated|workload)
+    require_healthy_session "$command"
+    [ -n "$PAYMENT_PID" ] || die "$command needs a lab session with --payment-data"
+    SCREENINGLAB_PAYMENT_DATA_URL="http://127.0.0.1:$PAYMENT_PORT" operator_cli "$command" "$@"
+    ;;
   compare|cmp)
     [ "$#" -ge 2 ] && [ "$#" -le 3 ] || die "usage: ./lab.sh cmp <baseline-run-id> <comparison-run-id> [--json]"
     [ "$#" -eq 2 ] || [ "$3" = --json ] || die "usage: ./lab.sh cmp <baseline-run-id> <comparison-run-id> [--json]"

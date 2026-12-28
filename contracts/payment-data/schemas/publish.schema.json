@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "specification": {
+      "$ref": "specification.schema.json"
+    },
+    "universe": {
+      "type": "string",
+      "contentEncoding": "base64"
+    },
+    "vocabulary": {
+      "type": "string",
+      "contentEncoding": "base64"
+    },
+    "correlation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "manifest": {
+            "type": "string",
+            "contentEncoding": "base64"
+          },
+          "membership": {
+            "type": "string",
+            "contentEncoding": "base64"
+          },
+          "datasets": {
+            "type": "string",
+            "contentEncoding": "base64"
+          }
+        },
+        "required": [
+          "manifest",
+          "membership",
+          "datasets"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 4
+    }
+  },
+  "required": [
+    "specification",
+    "universe",
+    "vocabulary",
+    "correlation"
+  ],
+  "additionalProperties": false
+}
