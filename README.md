@@ -4,7 +4,7 @@ ScreeningLab is an experimental, multi-component laboratory for developing and c
 
 ## Components
 
-- **Lab Operator** — a thin command-line client of the Lab Management API ([guide](lab-operator/README.md)).
+- **Lab Operator** — the existing CLI and standalone experiment TUI over the management APIs ([CLI guide](lab-operator/README.md), [TUI guide](lab-operator/TUI.md)).
 - **Lab Instance Manager** — owns Job resolution, preparation, screening, independent outcome verification and Run Result retention ([guide](lab-instance-manager/README.md)).
 - **Control Set Repository** — publishes and serves portable immutable Control Sets ([guide](control-set-repository/README.md)).
 - **Java reference Screening Node** — the M1 reference engine behind the Node Management and Screening APIs ([guide](screening-nodes/java/README.md)).
