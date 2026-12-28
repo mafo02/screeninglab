@@ -97,14 +97,13 @@ func (m *Manager) SubmitRepetition(identity Identity, groupID string, ordinal in
 // and digest are retained with the Run, just as for catalog Jobs.
 func (m *Manager) SubmitGenerated(raw []byte) (Run, error) {
 	var job Job
-	if len(raw) == 0 || len(raw) > RequestBodyLimit || decodeStrict(raw, &job) != nil || job.SchemaVersion != JobSchemaVersionV4 || validateJob(job) != nil {
+	if len(raw) == 0 || len(raw) > RequestBodyLimit || decodeJob(raw, &job) != nil || job.SchemaVersion != JobSchemaVersionV4 || validateJob(job) != nil {
 		return Run{}, &APIError{Code: "invalid_wire_representation", Message: "valid generated Job v4 definition required", Status: http.StatusBadRequest}
 	}
 	return m.submitDefinition(loadedJob{job: job, bytes: raw, digest: digest(raw)}, "", 0)
 }
 
 func (m *Manager) submitDefinition(definition loadedJob, groupID string, ordinal int) (Run, error) {
-
 	m.mu.Lock()
 	if m.active {
 		m.mu.Unlock()

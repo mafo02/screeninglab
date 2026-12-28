@@ -40,7 +40,7 @@ func LoadJobs(directory string) (*JobCatalog, error) {
 			return nil, fmt.Errorf("read Job %q: %w", entry.Name(), err)
 		}
 		var job Job
-		if err := decodeStrict(data, &job); err != nil {
+		if err := decodeJob(data, &job); err != nil {
 			return nil, fmt.Errorf("decode Job %q: %w", entry.Name(), err)
 		}
 		if err := validateJob(job); err != nil {

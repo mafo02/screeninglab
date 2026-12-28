@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"screeninglab/payment-data-fabric/internal/generation"
@@ -181,5 +183,43 @@ func TestFaultInjectionAndReopen(t *testing.T) {
 				verify(reopened)
 			})
 		}
+	}
+}
+
+func TestConcurrentPublicationAndMaterializationAreIdempotent(t *testing.T) {
+	p := fixture(t)
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var group sync.WaitGroup
+	var newPublications atomic.Int32
+	for i := 0; i < 4; i++ {
+		group.Go(func() {
+			if _, repeat, err := s.Publish(p); err != nil {
+				t.Error(err)
+			} else if !repeat {
+				newPublications.Add(1)
+			}
+		})
+	}
+	group.Wait()
+	if newPublications.Load() != 1 || len(s.List()) != 1 {
+		t.Fatal("publication was overwritten or duplicated")
+	}
+	entry := s.List()[0]
+	var newRepresentations atomic.Int32
+	for i := 0; i < 4; i++ {
+		group.Go(func() {
+			if ref, repeat, err := s.Materialize(entry.Reference, Format()); err != nil || ref.Workload != entry.Reference {
+				t.Errorf("%+v %v", ref, err)
+			} else if !repeat {
+				newRepresentations.Add(1)
+			}
+		})
+	}
+	group.Wait()
+	if newRepresentations.Load() != 1 {
+		t.Fatal("representation was overwritten or duplicated")
 	}
 }
