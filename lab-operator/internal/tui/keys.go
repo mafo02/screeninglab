@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -342,6 +343,8 @@ func (m *Model) enterKey() (tea.Model, tea.Cmd) {
 		m.message = "There is no selectable row."
 		return m, nil
 	}
+	m.cancelDetailWork()
+	m.cancelEvidenceWork()
 	if m.view == RunsView && m.runsMode == "jobs" {
 		m.setDetail(row.Title, "job", strings.Split(prettyJSON(row.Raw), "\n"))
 		return m, nil
@@ -351,11 +354,7 @@ func (m *Model) enterKey() (tea.Model, tea.Cmd) {
 		m.selection[RunsView] = runKey(run)
 		m.activeRun = &run
 		m.activeArtifacts = nil
-		m.evidenceID++
-		m.evidenceInFlight = false
-		m.activeArtifactKey = ""
 		m.activeArtifactStatus = ""
-		m.activeArtifactText = ""
 		m.setDetail("Loading Run "+run.ID+" · bounded local read", "run", []string{"Reading and validating the selected retained record…"})
 		return m, m.runDetailCommand(run)
 	}
@@ -364,18 +363,22 @@ func (m *Model) enterKey() (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
+	if m.detail == nil {
+		return m, nil
+	}
 	if key == "esc" {
-		if m.detail.kind == "evidence" || m.detail.kind == "artifacts" {
-			m.evidenceID++
-			m.evidenceInFlight = false
-			m.activeArtifactKey = ""
-			m.activeArtifactText = ""
-			if m.activeRun != nil {
-				m.setDetail("Run "+m.activeRun.ID+" · "+m.activeRun.Status, "run", []string{"Reloading retained Run detail…"})
-				return m, m.runDetailCommand(*m.activeRun)
-			}
+		returnToRun := m.detail.kind == "evidence" || m.detail.kind == "artifacts"
+		m.cancelDetailWork()
+		m.cancelEvidenceWork()
+		if returnToRun && m.activeRun != nil {
+			run := *m.activeRun
+			m.setDetail("Run "+run.ID+" · "+run.Status, "run", []string{"Reloading retained Run detail…"})
+			return m, m.runDetailCommand(run)
 		}
 		m.detail = nil
+		m.activeRun = nil
+		m.activeArtifacts = nil
+		m.activeArtifactStatus = ""
 		return m, nil
 	}
 	if m.detail.kind == "artifacts" && (key == "up" || key == "k" || key == "down" || key == "j") {
@@ -385,10 +388,7 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 		if (key == "down" || key == "j") && m.activeArtifact+1 < len(m.activeArtifacts) {
 			m.activeArtifact++
 		}
-		m.evidenceID++
-		m.evidenceInFlight = false
-		m.activeArtifactKey = ""
-		m.activeArtifactText = ""
+		m.cancelEvidenceWork()
 		m.detail.offset = max(0, m.activeArtifact-1)
 		return m, nil
 	}
@@ -463,11 +463,11 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 		}
 		if line != m.activeArtifactLine {
 			if m.activeRun != nil {
-				if m.evidenceInFlight {
-					m.message = "Evidence record read is already in flight."
-					return m, nil
-				}
-				m.evidenceID++
+				// Supersede and cancel any in-flight evidence read so navigation
+				// never queues overlapping unbounded workers or drops input.
+				m.cancelEvidenceWork()
+				m.activeArtifactKey = runKey(*m.activeRun) + "|" + m.activeArtifacts[m.activeArtifact].Path
+				m.activeArtifactStatus = "verified"
 				m.evidenceInFlight = true
 				return m, m.artifactLineCommand(*m.activeRun, m.activeArtifacts[m.activeArtifact], line)
 			}
@@ -481,6 +481,8 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 				m.message = err.Error()
 				return m, nil
 			}
+			m.cancelDetailWork()
+			m.cancelEvidenceWork()
 			m.detail = nil
 			return m, m.beginSubmission("generated-run", m.config.ManagerURL, "/v2/generated-runs", data, MaxManagerJSON, "submitting exact generated Job v4 to Manager")
 		}
@@ -496,6 +498,8 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.detail.kind == "comparison" && key == "e" {
+		m.cancelDetailWork()
+		m.cancelEvidenceWork()
 		m.detail = nil
 		return m, nil
 	}
@@ -869,12 +873,43 @@ func runDetailLines(run RunRecord, raw map[string]any) []string {
 	return lines
 }
 
+func (m *Model) cancelDetailWork() {
+	if m.runDetailCancel != nil {
+		m.runDetailCancel()
+		m.runDetailCancel = nil
+	}
+	m.runDetailID++
+}
+
+func (m *Model) cancelEvidenceWork() {
+	if m.evidenceCancel != nil {
+		m.evidenceCancel()
+		m.evidenceCancel = nil
+	}
+	m.evidenceID++
+	m.evidenceInFlight = false
+	m.activeArtifactKey = ""
+	m.activeArtifactText = ""
+}
+
 func (m *Model) runDetailCommand(run RunRecord) teaCmd {
-	key := runKey(run)
+	if m.runDetailCancel != nil {
+		m.runDetailCancel()
+	}
 	m.runDetailID++
 	id := m.runDetailID
+	key := runKey(run)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.runDetailCancel = cancel
 	return func() teaMsg {
-		raw, data, err := readRunMap(run.Path)
+		defer cancel()
+		if !acquireWorkerSlot(ctx, detailWorkerSlots) {
+			return runDetailMsg{id: id, key: key, err: errors.New("Run detail read cancelled before start")}
+		}
+		activeDetailWorkers.Add(1)
+		defer activeDetailWorkers.Add(-1)
+		defer releaseWorkerSlot(detailWorkerSlots)
+		raw, data, err := readRunMapContext(ctx, run.Path)
 		if err != nil {
 			return runDetailMsg{id: id, key: key, err: err}
 		}
@@ -882,21 +917,40 @@ func (m *Model) runDetailCommand(run RunRecord) teaCmd {
 		if err != nil {
 			return runDetailMsg{id: id, key: key, err: err}
 		}
+		if err := ctx.Err(); err != nil {
+			return runDetailMsg{id: id, key: key, err: err}
+		}
 		if summary.ID != run.ID || summary.Digest != run.Digest {
 			return runDetailMsg{id: id, key: key, err: errors.New("selected Run record changed after inventory refresh; refresh before inspection")}
 		}
-		return runDetailMsg{id: id, key: key, lines: runDetailLines(run, raw), artifacts: artifactsFromRun(raw)}
+		lines := runDetailLines(run, raw)
+		if err := ctx.Err(); err != nil {
+			return runDetailMsg{id: id, key: key, err: err}
+		}
+		return runDetailMsg{id: id, key: key, lines: lines, artifacts: artifactsFromRun(raw)}
 	}
 }
 
 func (m *Model) artifactLineCommand(run RunRecord, ref ArtifactRef, line int64) teaCmd {
+	if m.evidenceCancel != nil {
+		m.evidenceCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.evidenceCancel = cancel
 	key := runKey(run) + "|" + ref.Path
 	id := m.evidenceID
 	return func() teaMsg {
-		if _, err := VerifyArtifact(run.Path, ref); err != nil {
+		defer cancel()
+		if !acquireWorkerSlot(ctx, evidenceWorkerSlots) {
+			return artifactLineMsg{id: id, key: key, line: line, err: errors.New("evidence record read cancelled before start")}
+		}
+		activeEvidenceWorkers.Add(1)
+		defer activeEvidenceWorkers.Add(-1)
+		defer releaseWorkerSlot(evidenceWorkerSlots)
+		if _, err := verifyArtifactContext(ctx, run.Path, ref); err != nil {
 			return artifactLineMsg{id: id, key: key, line: line, err: err}
 		}
-		text, err := ReadEvidenceRecord(run.Path, ref, line)
+		text, err := readEvidenceRecordContext(ctx, run.Path, ref, line)
 		return artifactLineMsg{id: id, key: key, line: line, text: text, err: err}
 	}
 }

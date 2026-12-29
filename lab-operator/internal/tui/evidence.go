@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,7 +13,62 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 )
+
+const (
+	maxDetailWorkers   = 2
+	maxEvidenceWorkers = 2
+)
+
+var (
+	detailWorkerSlots     = make(chan struct{}, maxDetailWorkers)
+	evidenceWorkerSlots   = make(chan struct{}, maxEvidenceWorkers)
+	activeDetailWorkers   atomic.Int32
+	activeEvidenceWorkers atomic.Int32
+)
+
+func acquireWorkerSlot(ctx context.Context, slots chan struct{}) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	select {
+	case slots <- struct{}{}:
+		if ctx.Err() != nil {
+			<-slots
+			return false
+		}
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func releaseWorkerSlot(slots chan struct{}) { <-slots }
+
+// copyWithContext copies in bounded chunks, stopping promptly when ctx is cancelled.
+func copyWithContext(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {
+	buf := make([]byte, 64<<10)
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		n, readErr := src.Read(buf)
+		if n > 0 {
+			if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
+				return total, writeErr
+			}
+			total += int64(n)
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return total, nil
+			}
+			return total, readErr
+		}
+	}
+}
 
 type ArtifactRef struct {
 	Path          string
@@ -70,6 +126,13 @@ func checkedArtifactPath(runFile, relative string) (string, error) {
 }
 
 func VerifyArtifact(runFile string, ref ArtifactRef) (string, error) {
+	return verifyArtifactContext(context.Background(), runFile, ref)
+}
+
+func verifyArtifactContext(ctx context.Context, runFile string, ref ArtifactRef) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if ref.Bytes < 0 || ref.Bytes > MaxArtifactBytes || ref.Records < 0 || len(ref.SHA256) != 64 {
 		return "", errors.New("artifact descriptor exceeds the supported contract bounds")
 	}
@@ -91,14 +154,14 @@ func VerifyArtifact(runFile string, ref ArtifactRef) (string, error) {
 	defer file.Close()
 	hasher := sha256.New()
 	read := io.LimitReader(file, ref.Bytes+1)
-	if _, err := io.Copy(hasher, read); err != nil {
+	if _, err := copyWithContext(ctx, hasher, read); err != nil {
 		return "", err
 	}
 	if hex.EncodeToString(hasher.Sum(nil)) != ref.SHA256 {
 		return "", errors.New("artifact SHA-256 differs from the Run descriptor")
 	}
 	if strings.Contains(strings.ToLower(ref.FormatVersion), "jsonl") || strings.HasSuffix(strings.ToLower(ref.Path), ".jsonl") {
-		count, err := countJSONLines(path)
+		count, err := countJSONLinesContext(ctx, path)
 		if err != nil {
 			return "", err
 		}
@@ -110,6 +173,13 @@ func VerifyArtifact(runFile string, ref ArtifactRef) (string, error) {
 }
 
 func countJSONLines(path string) (int64, error) {
+	return countJSONLinesContext(context.Background(), path)
+}
+
+func countJSONLinesContext(ctx context.Context, path string) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return 0, err
@@ -119,6 +189,9 @@ func countJSONLines(path string) (int64, error) {
 	scanner.Buffer(make([]byte, 64<<10), MaxEvidenceLine)
 	var count int64
 	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		count++
 	}
 	if err := scanner.Err(); err != nil {
@@ -128,6 +201,13 @@ func countJSONLines(path string) (int64, error) {
 }
 
 func ReadEvidenceRecord(runFile string, ref ArtifactRef, ordinal int64) (string, error) {
+	return readEvidenceRecordContext(context.Background(), runFile, ref, ordinal)
+}
+
+func readEvidenceRecordContext(ctx context.Context, runFile string, ref ArtifactRef, ordinal int64) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if ordinal < 0 || ref.Bytes > MaxArtifactBytes || ref.Bytes < 0 {
 		return "", errors.New("evidence record selection is outside supported bounds")
 	}
@@ -144,12 +224,18 @@ func ReadEvidenceRecord(runFile string, ref ArtifactRef, ordinal int64) (string,
 	scanner.Buffer(make([]byte, 64<<10), MaxEvidenceLine)
 	var at int64
 	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		if at == ordinal {
 			return string(scanner.Bytes()), nil
 		}
 		at++
 	}
 	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	return "", errors.New("evidence record was not found")

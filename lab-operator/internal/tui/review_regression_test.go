@@ -1193,34 +1193,15 @@ func TestPaymentRangePreviewVerifiesAttributionAndRange(t *testing.T) {
 	})
 }
 
-// B05: materialization state preview (M) validates returned representation and
-// manifest attribution against the selected logical workload reference.
+// B05: materialization state preview (M) requires the complete OpenAPI envelope,
+// verifies reference/manifest attribution against the selected workload, and
+// labels verified reference attribution separately from verified physical content.
 func TestMaterializationStatePreviewVerification(t *testing.T) {
-	logicalSHA := strings.Repeat("a", 64)
-	matSHA := strings.Repeat("c", 64)
-	ref := map[string]any{
-		"id": "pay", "version": "1", "manifestSha256": logicalSHA, "configurationFingerprint": "cfg-pay",
-	}
-	validWorkload := map[string]any{"id": "pay", "version": "1", "manifestSha256": logicalSHA, "configurationFingerprint": "cfg-pay"}
-	validRep := func() map[string]any {
-		return map[string]any{
-			"workload":       map[string]any{"id": "pay", "version": "1", "manifestSha256": logicalSHA, "configurationFingerprint": "cfg-pay"},
-			"format":         map[string]any{"id": "payment-jsonl", "version": "1"},
-			"manifestSha256": matSHA,
-		}
-	}
-	_ = validWorkload
+	baseEnv, baseRef := validMaterializationFixture(t)
+	ref := encodeRoundTrip(t, baseRef)
 
 	baseResponse := func() map[string]any {
-		raw, _ := json.Marshal(map[string]any{
-			"reference": validRep(),
-			"manifest": map[string]any{
-				"workload": map[string]any{"id": "pay", "version": "1", "manifestSha256": logicalSHA, "configurationFingerprint": "cfg-pay"},
-				"format":   map[string]any{"id": "payment-jsonl", "version": "1"},
-			},
-		})
-		m, _ := decodeObject(raw)
-		return m
+		return encodeRoundTrip(t, baseEnv)
 	}
 	var current map[string]any = baseResponse()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

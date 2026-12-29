@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -172,6 +173,8 @@ type Model struct {
 	importDirs           []string
 	builder              *JobBuilder
 	requestCancel        context.CancelFunc
+	runDetailCancel      context.CancelFunc
+	evidenceCancel       context.CancelFunc
 	quitPending          bool
 	operationID          uint64
 	nextOperationID      uint64
@@ -298,6 +301,8 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.comparison = value
 			m.comparisonLabel = "RETAINED LOCAL COPY · not a fresh Manager assessment"
+			m.cancelDetailWork()
+			m.cancelEvidenceWork()
 			m.detail = &detailState{kind: "comparison", title: "Retained comparison", lines: comparisonDetailLines(value)}
 		case "export":
 			m.message = "Draft written to " + safeText(msg.path, 300) + " (local file only; it was not registered with the Manager)."
@@ -316,6 +321,8 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.builder = &JobBuilder{Stage: "review", Job: job}
+			m.cancelDetailWork()
+			m.cancelEvidenceWork()
 			m.setDetail("Imported Job v4 draft · not registered with Manager", "draft", strings.Split(prettyJSON(job), "\n"))
 			m.message = "Imported definition is a local draft. Enter submits it once to the Manager; e exports a local copy."
 		}
@@ -338,6 +345,8 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				if apiErr.Code == "durability_uncertain" {
 					m.message = "Durability uncertain. The mutation may be visible; refresh the exact reference to reconcile. No automatic retry was made."
 					if value, err := decodeObject(msg.data); err == nil {
+						m.cancelDetailWork()
+						m.cancelEvidenceWork()
 						m.setDetail("Durability uncertain · retained service response", "operation", strings.Split(prettyJSON(value), "\n"))
 					}
 				} else if apiErr.Status == 409 {
@@ -369,6 +378,8 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			if err != nil {
 				m.message = "Mutation returned HTTP " + fmt.Sprint(msg.status) + " with an invalid JSON response: " + safeText(err.Error(), 300)
 			} else {
+				m.cancelDetailWork()
+				m.cancelEvidenceWork()
 				m.setDetail("Service mutation response · authoritative exact reference", "operation", strings.Split(prettyJSON(value), "\n"))
 			}
 		}
@@ -381,6 +392,8 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.key != m.currentSelectionKey() {
 			return m, nil
 		}
+		m.cancelDetailWork()
+		m.cancelEvidenceWork()
 		if msg.err != nil {
 			m.message = "Preview rejected or unavailable (UNVERIFIED): " + safeText(msg.err.Error(), 400)
 			m.previewLabel, m.previewText = "", ""
@@ -400,6 +413,7 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.id != m.evidenceID || msg.key != m.activeArtifactKey {
 			return m, nil
 		}
+		m.evidenceCancel = nil
 		m.evidenceInFlight = false
 		if msg.err != nil {
 			m.activeArtifactStatus = "UNVERIFIED · " + safeText(msg.err.Error(), 500)
@@ -411,7 +425,10 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.detail = &detailState{kind: "evidence", title: msg.ref.Type + " · " + msg.ref.Path, lines: []string{m.activeArtifactStatus, "Bytes " + fmt.Sprint(msg.ref.Bytes) + " · records " + fmt.Sprint(msg.ref.Records) + " · SHA-256 " + msg.ref.SHA256, "Use left/right to inspect a bounded record from JSONL evidence.", m.activeArtifactText}}
 	case runDetailMsg:
-		if msg.id != m.runDetailID || m.activeRun == nil || msg.key != runKey(*m.activeRun) {
+		if msg.id == m.runDetailID {
+			m.runDetailCancel = nil
+		}
+		if msg.id != m.runDetailID || m.detail == nil || m.detail.kind != "run" || m.activeRun == nil || msg.key != runKey(*m.activeRun) {
 			return m, nil
 		}
 		if msg.err != nil {
@@ -436,6 +453,8 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.comparison = msg.data
 		m.comparisonLabel = "LIVE MANAGER ASSESSMENT"
+		m.cancelDetailWork()
+		m.cancelEvidenceWork()
 		m.detail = &detailState{kind: "comparison", title: "Manager comparison", lines: comparisonDetailLines(msg.data)}
 		m.message = "Comparison returned by the configured Manager; functional and performance assessments remain separate. Press s to save a local copy."
 	case builderLoadedMsg:
@@ -459,14 +478,17 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.id != m.evidenceID || msg.key != m.activeArtifactKey {
 			return m, nil
 		}
+		m.evidenceCancel = nil
 		m.evidenceInFlight = false
-		if m.activeArtifactStatus != "verified" || m.activeArtifact < 0 || m.activeArtifact >= len(m.activeArtifacts) {
+		if m.activeArtifact < 0 || m.activeArtifact >= len(m.activeArtifacts) {
 			return m, nil
 		}
 		if msg.err != nil {
 			m.activeArtifactStatus = "UNVERIFIED · " + safeText(msg.err.Error(), 400)
 			m.activeArtifactText = ""
 		} else {
+			// artifactLineCommand verifies the exact artifact before reading the line.
+			m.activeArtifactStatus = "verified"
 			m.activeArtifactLine = msg.line
 			m.activeArtifactText = msg.text
 		}
@@ -777,7 +799,8 @@ func (m Model) detailDisplayLines() []string {
 	}
 	var result []string
 	for _, original := range m.detail.lines {
-		for _, line := range strings.Split(original, "\n") {
+		for _, rawLine := range strings.Split(original, "\n") {
+			line := escapeTerminalControls(rawLine)
 			var part strings.Builder
 			used := 0
 			for _, r := range line {
@@ -795,6 +818,44 @@ func (m Model) detailDisplayLines() []string {
 	}
 	m.detail.wrappedWidth, m.detail.wrapped = width, result
 	return result
+}
+
+// escapeTerminalControls renders C0/C1 control characters, DEL and ESC (and thus
+// all ANSI CSI/OSC/DCS introducers and 8-bit C1 forms) as visible \xNN text so
+// bounded evidence content is shown completely without emitting control bytes.
+func escapeTerminalControls(value string) string {
+	const hexDigits = "0123456789abcdef"
+	var b strings.Builder
+	b.Grow(len(value))
+	for i := 0; i < len(value); {
+		r, size := utf8.DecodeRuneInString(value[i:])
+		if size == 1 {
+			// Single-byte value: ASCII (possibly C0/DEL) or an invalid UTF-8 byte
+			// such as a raw 8-bit C1 introducer (0x90, 0x9b, 0x9d, 0x9c). Escape
+			// from the byte itself because DecodeRuneInString maps invalid bytes to RuneError.
+			c := value[i]
+			if c < 0x20 || c == 0x7f || c >= 0x80 {
+				b.WriteString(`\x`)
+				b.WriteByte(hexDigits[c>>4])
+				b.WriteByte(hexDigits[c&0x0f])
+			} else {
+				b.WriteByte(c)
+			}
+			i++
+			continue
+		}
+		if r >= 0x80 && r <= 0x9f {
+			// UTF-8 encoded C1 control character (U+0080..U+009F).
+			b.WriteString(`\x`)
+			b.WriteByte(hexDigits[byte(r)>>4])
+			b.WriteByte(hexDigits[byte(r)&0x0f])
+			i += size
+			continue
+		}
+		b.WriteString(value[i : i+size])
+		i += size
+	}
+	return b.String()
 }
 
 func (m *Model) setDetail(title, kind string, lines []string) {

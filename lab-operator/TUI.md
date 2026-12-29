@@ -60,9 +60,19 @@ least 76×18 terminal cells and rearranges Run rows for narrow terminals.
   `VERIFIED` only when manifest bytes, identity and fingerprints match the
   selected reference digest and specification bytes match the manifest payload
   descriptor. Payment range previews verify virtual representation, range and
-  workload attribution; `M` verifies materialization workload and format
-  attribution. Contradictory responses are rejected and shown as `UNVERIFIED`;
-  previews lacking a bound `manifestSha256` are explicitly `UNVERIFIED`.
+  workload attribution; `M` requires the complete OpenAPI materialization
+  envelope (`reference` and `manifest`, no extra properties, schema-valid
+  nested workload/format/payload descriptors and bounds) and checks that
+  `manifest.workload` matches `reference.workload` and the selected row's
+  workload identity, configuration fingerprint and (when present)
+  `manifestSha256`. `M` is labeled `VERIFIED` only when that reference
+  attribution holds and the physical manifest content re-hashes to
+  `reference.manifestSha256`; if the envelope is valid and reference
+  attribution holds but the physical manifest digest differs (or the
+  selected reference lacks a bound `manifestSha256`), it is labeled
+  `UNVERIFIED` with the verified attribution stated explicitly. Missing,
+  null or schema-invalid manifests and contradictory responses are
+  rejected and shown as `UNVERIFIED`.
 * **Runs** toggles Jobs and history with Tab. Jobs show immutable identity,
   workload, target and profile; `s` submits a selected Job. In history, `/`
   filters, `w`/`n`/`o`/`s` sort by workload/node/status/time; in Jobs,
@@ -81,14 +91,28 @@ least 76×18 terminal cells and rearranges Run rows for narrow terminals.
 Run details show recorded status and attribution, functional counts,
 measurement scope and unavailable metrics. A claimed SUCCEEDED record whose
 mandatory evidence or functional counter invariants fail is labelled
-`INVALID RECORD (claimed SUCCEEDED)` with its defect diagnostic. Press `e` to
-open artifact descriptors. JSONL sidecars are streamed one record at a time
-after a bounded integrity/record-count pass; left/right navigate records.
-Each evidence record within the 16 MiB line bound is displayed in full and
-wrapped to terminal width without character truncation. Paths must remain
-inside the selected Run directory, and evidence is never modified. The TUI
-supports Run schema v1–v4. Offline history and retained comparisons work with
-services stopped; a new authoritative comparison requires the Manager.
+`INVALID RECORD (claimed SUCCEEDED)` with its defect diagnostic. In v2–v4
+`resolvedInputs.subjectsPerRequest` is required but nullable (`null` or a
+non-negative integer); an absent property or non-integer/negative value is
+rejected. Press `e` to open artifact descriptors. JSONL sidecars are streamed
+one record at a time after a bounded integrity/record-count pass; left/right
+navigate records, superseding and cancelling any earlier in-flight record
+read. Esc cancels and invalidates in-flight Run detail reloads and evidence
+reads (including evidence→Run reloads dismissed by a second Esc), clears the
+active Run context when dismissing a Run detail, and prevents delayed
+completions from reopening a dismissed detail or overwriting a newer view.
+Run detail and evidence local I/O workers are also bounded process-wide (at
+most 2 active workers in each pool, with cancelled queued workers exiting
+before doing I/O). Each evidence record within the 16 MiB line bound is
+displayed in full and wrapped to terminal width without character
+truncation. Terminal control characters (C0, DEL, 8-bit C1 bytes, and C1
+characters such as CSI/OSC/DCS introducers) are rendered as visible `\xNN`
+text at the display boundary so ANSI/OSC sequences appear as inert text
+while complete record content and tail bytes remain visible; in-memory
+record text and evidence files remain unmodified. Paths must remain inside
+the selected Run directory, and evidence is never modified. The TUI
+supports Run schema v1–v4. Offline history and retained comparisons work
+with services stopped; a new authoritative comparison requires the Manager.
 
 The Job v4 builder requires selecting an exact published Control Set (`b` in
 Control Sets) and exact payment workload (`b` in Data → Payment workloads).

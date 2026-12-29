@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -160,6 +161,13 @@ func loadRun(path, source string, local bool) (RunRecord, error) {
 }
 
 func readRunMap(path string) (map[string]any, []byte, error) {
+	return readRunMapContext(context.Background(), path)
+}
+
+func readRunMapContext(ctx context.Context, path string) (map[string]any, []byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, nil, err
@@ -174,20 +182,24 @@ func readRunMap(path string) (map[string]any, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	data, readErr := io.ReadAll(io.LimitReader(file, MaxRunRecordBytes+1))
-	closeErr := file.Close()
-	if readErr != nil {
-		return nil, nil, readErr
+	defer file.Close()
+	var buf strings.Builder
+	if size := int(info.Size()); size > 0 {
+		buf.Grow(min(size, MaxRunRecordBytes))
 	}
-	if closeErr != nil {
-		return nil, nil, closeErr
+	if _, err := copyWithContext(ctx, &buf, io.LimitReader(file, MaxRunRecordBytes+1)); err != nil {
+		return nil, nil, err
 	}
+	data := []byte(buf.String())
 	if len(data) > MaxRunRecordBytes {
 		return nil, nil, fmt.Errorf("Run record exceeds the %d-byte limit", MaxRunRecordBytes)
 	}
 	raw, err := decodeObject(data)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid Run JSON: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
 	}
 	return raw, data, nil
 }
@@ -322,8 +334,21 @@ func successfulRunDefect(raw map[string]any) string {
 		4: {"controlSet", "node", "workload", "measurementProfile", "verificationProfile", "retentionProfile", "warmupPasses", "datasetCount", "policyCount", "sourceRecordCount", "nameOccurrenceCount", "requestCount", "subjectsPerRequest", "paymentSource"},
 	}[version]
 	for _, key := range resolvedRequired {
-		if resolved[key] == nil {
+		value, present := resolved[key]
+		if !present {
 			return fmt.Sprintf("SUCCEEDED Run resolvedInputs.%s is missing", key)
+		}
+		if version >= 2 && key == "subjectsPerRequest" {
+			// v2-v4 declare subjectsPerRequest as required and nullable:
+			// type ["integer","null"], minimum 0. Only absent is missing.
+			if value == nil {
+				continue
+			}
+			if count, ok := exactInt64(value); !ok || count < 0 {
+				return "SUCCEEDED Run resolvedInputs.subjectsPerRequest must be a non-negative integer or null"
+			}
+		} else if value == nil {
+			return fmt.Sprintf("SUCCEEDED Run resolvedInputs.%s must not be null", key)
 		}
 	}
 	if pathObject(resolved, "controlSet") == nil {

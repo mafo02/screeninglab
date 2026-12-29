@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -271,39 +272,174 @@ func paymentJSONLFormat(object map[string]any) bool {
 	return format != nil && stringAt(format, "id") == "payment-jsonl" && stringAt(format, "version") == "1"
 }
 
-func verifyMaterializationEnvelope(data []byte, ref map[string]any) (bool, error) {
+func hasExactKeys(object map[string]any, keys ...string) bool {
+	if object == nil || len(object) != len(keys) {
+		return false
+	}
+	for _, key := range keys {
+		if _, present := object[key]; !present {
+			return false
+		}
+	}
+	return true
+}
+
+func boundedIntegerField(object map[string]any, key string, minValue, maxValue int64) (int64, bool) {
+	value, ok := exactInt64(object[key])
+	return value, ok && value >= minValue && value <= maxValue
+}
+
+func paymentJSONLFormatExact(object map[string]any) bool {
+	format := pathObject(object, "format")
+	return hasExactKeys(format, "id", "version") && stringAt(format, "id") == "payment-jsonl" && stringAt(format, "version") == "1"
+}
+
+func materializationWorkloadObjectValid(w map[string]any) bool {
+	if !hasExactKeys(w, "id", "version", "configurationFingerprint", "manifestSha256") {
+		return false
+	}
+	id, idOK := w["id"].(string)
+	version, versionOK := w["version"].(string)
+	return idOK && versionOK && utf8.RuneCountInString(id) >= 1 && utf8.RuneCountInString(id) <= 256 &&
+		utf8.RuneCountInString(version) >= 1 && utf8.RuneCountInString(version) <= 256 &&
+		isLowerHex64(stringAt(w, "configurationFingerprint")) && isLowerHex64(stringAt(w, "manifestSha256"))
+}
+
+func materializationDescriptorValid(d map[string]any) bool {
+	if !hasExactKeys(d, "file", "bytes", "sha256") || !isLowerHex64(stringAt(d, "sha256")) {
+		return false
+	}
+	name, ok := d["file"].(string)
+	if !ok || utf8.RuneCountInString(name) < 1 || utf8.RuneCountInString(name) > 256 {
+		return false
+	}
+	_, ok = boundedIntegerField(d, "bytes", 1, 8589934592)
+	return ok
+}
+
+// Canonical field order mirrors payment-data-fabric repository.Materialization,
+// whose compact json.Marshal bytes are hashed for Representation.manifestSha256.
+type materializationWorkloadRefJSON struct {
+	ID                       string `json:"id"`
+	Version                  string `json:"version"`
+	ConfigurationFingerprint string `json:"configurationFingerprint"`
+	ManifestSHA256           string `json:"manifestSha256"`
+}
+
+type materializationFormatJSON struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+}
+
+type materializationDescriptorJSON struct {
+	File   string `json:"file"`
+	Bytes  uint64 `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+type materializationManifestJSON struct {
+	SchemaVersion       string                         `json:"schemaVersion"`
+	Workload            materializationWorkloadRefJSON `json:"workload"`
+	Format              materializationFormatJSON      `json:"format"`
+	PaymentCount        uint64                         `json:"paymentCount"`
+	TruthCount          uint64                         `json:"truthCount"`
+	TotalSubjects       uint64                         `json:"totalSubjects"`
+	ListedOccurrences   uint64                         `json:"listedOccurrences"`
+	UnlistedOccurrences uint64                         `json:"unlistedOccurrences"`
+	Provenance          string                         `json:"provenance"`
+	Payments            materializationDescriptorJSON  `json:"payments"`
+	Truth               materializationDescriptorJSON  `json:"truth"`
+}
+
+type materializationVerification struct {
+	referenceBound  bool // attribution matches selected reference including its manifestSha256
+	contentVerified bool // physical manifest content hashes to reference.manifestSha256
+}
+
+func verifyMaterializationEnvelope(data []byte, ref map[string]any) (materializationVerification, error) {
 	if ref == nil || stringAt(ref, "id") == "" || stringAt(ref, "version") == "" {
-		return false, errors.New("selected row has no exact workload reference")
-	}
-	object, err := decodeObject(data)
-	if err != nil {
-		return false, err
-	}
-	rep := pathObject(object, "reference")
-	if rep == nil {
-		return false, errors.New("materialization response has no representation reference")
+		return materializationVerification{}, errors.New("selected row has no exact workload reference")
 	}
 	expectedSHA := stringAt(ref, "manifestSha256")
 	if expectedSHA != "" && !isLowerHex64(expectedSHA) {
-		return false, errors.New("selected reference manifestSha256 is malformed")
+		return materializationVerification{}, errors.New("selected reference manifestSha256 is malformed")
 	}
-	if !workloadRefMatches(pathObject(rep, "workload"), ref, expectedSHA) || !isLowerHex64(stringAt(pathObject(rep, "workload"), "manifestSha256")) {
-		return false, errors.New("materialization representation workload reference differs from the selected workload")
+	object, err := decodeObject(data)
+	if err != nil {
+		return materializationVerification{}, err
 	}
-	if !paymentJSONLFormat(rep) || !isLowerHex64(stringAt(rep, "manifestSha256")) {
-		return false, errors.New("materialization representation format or manifest digest is invalid")
+	// OpenAPI GET /v1/workloads/materialization 200 requires exactly reference and manifest.
+	if !hasExactKeys(object, "reference", "manifest") {
+		return materializationVerification{}, errors.New("materialization envelope must contain exactly reference and manifest")
 	}
-	if m := pathObject(object, "manifest"); m != nil {
-		rw := pathObject(rep, "workload")
-		mw := pathObject(m, "workload")
-		if !paymentJSONLFormat(m) || mw == nil || rw == nil ||
-			stringAt(mw, "id") != stringAt(rw, "id") || stringAt(mw, "version") != stringAt(rw, "version") ||
-			stringAt(mw, "manifestSha256") != stringAt(rw, "manifestSha256") ||
-			stringAt(mw, "configurationFingerprint") != stringAt(rw, "configurationFingerprint") {
-			return false, errors.New("materialization manifest does not attribute the same workload representation")
+	rep := pathObject(object, "reference")
+	manifestObject := pathObject(object, "manifest")
+	if rep == nil {
+		return materializationVerification{}, errors.New("materialization reference is missing or not an object")
+	}
+	if manifestObject == nil {
+		return materializationVerification{}, errors.New("materialization manifest is missing or not an object")
+	}
+	if !hasExactKeys(rep, "workload", "format", "manifestSha256") || !isLowerHex64(stringAt(rep, "manifestSha256")) || !paymentJSONLFormatExact(rep) {
+		return materializationVerification{}, errors.New("materialization reference does not match the OpenAPI schema")
+	}
+	repWorkload := pathObject(rep, "workload")
+	if !materializationWorkloadObjectValid(repWorkload) {
+		return materializationVerification{}, errors.New("materialization reference workload is not a complete exact workload reference")
+	}
+	if !workloadRefMatches(repWorkload, ref, expectedSHA) {
+		return materializationVerification{}, errors.New("materialization reference workload differs from the selected workload")
+	}
+
+	if !hasExactKeys(manifestObject, "schemaVersion", "workload", "format", "paymentCount", "truthCount", "totalSubjects", "listedOccurrences", "unlistedOccurrences", "provenance", "payments", "truth") ||
+		stringAt(manifestObject, "schemaVersion") != "screeninglab-payment-materialization-v1" ||
+		stringAt(manifestObject, "provenance") != "synthetic-generation" ||
+		!paymentJSONLFormatExact(manifestObject) {
+		return materializationVerification{}, errors.New("materialization manifest schemaVersion, provenance, required fields or format do not match OpenAPI")
+	}
+	if !materializationWorkloadObjectValid(pathObject(manifestObject, "workload")) ||
+		!materializationDescriptorValid(pathObject(manifestObject, "payments")) ||
+		!materializationDescriptorValid(pathObject(manifestObject, "truth")) {
+		return materializationVerification{}, errors.New("materialization manifest workload or payload descriptor is malformed")
+	}
+	for _, bound := range []struct {
+		key      string
+		min, max int64
+	}{
+		{"paymentCount", 1, 1000000},
+		{"truthCount", 1, 1000000},
+		{"totalSubjects", 2, 8000000},
+		{"listedOccurrences", 0, 8000000},
+		{"unlistedOccurrences", 0, 8000000},
+	} {
+		if _, ok := boundedIntegerField(manifestObject, bound.key, bound.min, bound.max); !ok {
+			return materializationVerification{}, fmt.Errorf("materialization manifest %s is outside OpenAPI bounds", bound.key)
 		}
 	}
-	return expectedSHA != "", nil
+	manifestWorkload := pathObject(manifestObject, "workload")
+	for _, key := range []string{"id", "version", "configurationFingerprint", "manifestSha256"} {
+		if stringAt(manifestWorkload, key) != stringAt(repWorkload, key) {
+			return materializationVerification{}, errors.New("materialization manifest workload attribution differs from materialization reference")
+		}
+	}
+
+	var envelopeRaw struct {
+		Manifest json.RawMessage `json:"manifest"`
+	}
+	if err := json.Unmarshal(data, &envelopeRaw); err != nil {
+		return materializationVerification{}, err
+	}
+	var typedManifest materializationManifestJSON
+	if err := json.Unmarshal(envelopeRaw.Manifest, &typedManifest); err != nil {
+		return materializationVerification{}, fmt.Errorf("materialization manifest could not be decoded: %w", err)
+	}
+	canonicalManifest, err := json.Marshal(typedManifest)
+	if err != nil {
+		return materializationVerification{}, err
+	}
+	digest := sha256.Sum256(canonicalManifest)
+	contentVerified := hex.EncodeToString(digest[:]) == stringAt(rep, "manifestSha256")
+	return materializationVerification{referenceBound: expectedSHA != "", contentVerified: contentVerified}, nil
 }
 
 func verifyPaymentRangeResponse(data []byte, ref, manifest map[string]any, fetchedManifestSHA string, start, page int64) error {
@@ -409,11 +545,20 @@ func (m *Model) artifactPreviewCommand(endpoint, path string, query url.Values, 
 			if err != nil {
 				return previewMsg{id: id, key: key, err: err}
 			}
-			verified, err := verifyMaterializationEnvelope(data, ref)
+			verification, err := verifyMaterializationEnvelope(data, ref)
 			if err != nil {
 				return previewMsg{id: id, key: key, err: err}
 			}
-			return previewMsg{id: id, key: key, label: unverifiedPrefix(verified) + label, data: data}
+			contentNote := "physical manifest content verified"
+			if !verification.contentVerified {
+				contentNote = "physical manifest content not verified (manifest digest mismatch)"
+			}
+			bindingNote := "reference attribution verified against selected manifestSha256"
+			if !verification.referenceBound {
+				bindingNote = "reference attribution to selected id/version verified; selected reference lacks manifestSha256 binding"
+			}
+			verified := verification.referenceBound && verification.contentVerified
+			return previewMsg{id: id, key: key, label: unverifiedPrefix(verified) + label + " · " + contentNote + "; " + bindingNote, data: data}
 		}
 		if !strings.HasSuffix(path, "/artifact") {
 			_, data, err := client.Get(ctx, endpoint, path, query, limit)
@@ -451,13 +596,25 @@ func (m *Model) artifactPreviewCommand(endpoint, path string, query url.Values, 
 }
 
 func (m *Model) verifyArtifactCommand(run RunRecord, ref ArtifactRef) teaCmd {
+	if m.evidenceCancel != nil {
+		m.evidenceCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.evidenceCancel = cancel
 	key := runKey(run) + "|" + ref.Path
 	id := m.evidenceID
 	return func() teaMsg {
-		status, err := VerifyArtifact(run.Path, ref)
+		defer cancel()
+		if !acquireWorkerSlot(ctx, evidenceWorkerSlots) {
+			return artifactMsg{id: id, key: key, ref: ref, err: errors.New("evidence worker cancelled before start")}
+		}
+		activeEvidenceWorkers.Add(1)
+		defer activeEvidenceWorkers.Add(-1)
+		defer releaseWorkerSlot(evidenceWorkerSlots)
+		status, err := verifyArtifactContext(ctx, run.Path, ref)
 		text := ""
 		if err == nil && (strings.Contains(ref.FormatVersion, "jsonl") || strings.HasSuffix(ref.Path, ".jsonl")) {
-			text, err = ReadEvidenceRecord(run.Path, ref, 0)
+			text, err = readEvidenceRecordContext(ctx, run.Path, ref, 0)
 		}
 		return artifactMsg{id: id, key: key, ref: ref, status: status, text: text, err: err}
 	}
