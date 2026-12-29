@@ -1,5 +1,10 @@
 # Lab Operator CLI
 
+The standalone keyboard-first Operator TUI is documented in
+[`TUI.md`](TUI.md). Build it from this module with
+`go build -o lab-tui ./cmd/lab-tui`; it is a separate executable and
+does not change the existing `lab` CLI.
+
 `lab` is a thin command-line client of the Lab Management API. It displays configured Jobs, submits Runs, presents retained results and comparisons, and requests native M1 report association; it does not resolve fixtures, coordinate preparation, execute screening, verify outcomes or compare Runs.
 
 Commands:

@@ -1,0 +1,437 @@
+{
+  "schemaVersion": "screeninglab-lab-run-result-v4",
+  "runId": "6044d3a2-763d-4480-b487-e45d4918820d",
+  "status": "SUCCEEDED",
+  "phase": "FINALISING_RESULTS",
+  "job": {
+    "id": "generated-conformance",
+    "version": "1"
+  },
+  "jobDefinitionSha256": "35952796c2dd8bdc76d9d50f870504c0dc1413e507958d667301785fa5ee2043",
+  "jobDefinition": {
+    "controlSet": {
+      "id": "tui-payment-control",
+      "semanticFingerprint": "d8131d25b74a0a6eb3741b135ed0120e931b908e231376b9285067836cde3c7a",
+      "version": "1"
+    },
+    "identity": {
+      "id": "generated-conformance",
+      "version": "1"
+    },
+    "measurementProfile": {
+      "id": "conformance",
+      "version": "1"
+    },
+    "nodeId": "go-reference-01",
+    "paymentSource": {
+      "controlSetManifestSha256": "46e8ee01f9a06f58822962949b527ebea244fa1c2996873a377d7d9e00b0d497",
+      "count": 10,
+      "policy": {
+        "id": "payment-exact",
+        "version": "1"
+      },
+      "reference": {
+        "configurationFingerprint": "8fedf6ac94689ffd5b19ce869d5c3caeb2bfb9d4170c4caf526d98932d894409",
+        "id": "tui-payment-demo",
+        "manifestSha256": "3dca1b57c76a7caa839702ef925aaacc6591455b2f3a416340eaba76f97f0ee1",
+        "version": "1"
+      },
+      "representation": "virtual",
+      "requiredCapabilities": [
+        {
+          "id": "EXACT_NAME",
+          "kind": "matching-strategy",
+          "version": "1"
+        },
+        {
+          "id": "NFC_LOWER_ROOT",
+          "kind": "normalization",
+          "version": "1"
+        }
+      ],
+      "start": 0
+    },
+    "retentionProfile": {
+      "id": "verified-digest",
+      "version": "1"
+    },
+    "schemaVersion": "screeninglab-lab-job-v4",
+    "verification": {
+      "mode": "full-outcome"
+    },
+    "workload": {
+      "passes": 1,
+      "type": "sequential"
+    }
+  },
+  "startedAt": "2026-12-28T21:53:31.097452Z",
+  "completedAt": "2026-12-28T21:53:32.240228Z",
+  "resolvedInputs": {
+    "controlSet": {
+      "id": "tui-payment-control",
+      "version": "1",
+      "semanticFingerprint": "d8131d25b74a0a6eb3741b135ed0120e931b908e231376b9285067836cde3c7a",
+      "manifestSha256": "46e8ee01f9a06f58822962949b527ebea244fa1c2996873a377d7d9e00b0d497"
+    },
+    "datasetCount": 1,
+    "measurementProfile": {
+      "id": "conformance",
+      "version": "1"
+    },
+    "nameOccurrenceCount": 30000,
+    "node": {
+      "nodeId": "go-reference-01",
+      "implementation": {
+        "name": "go-reference-screening-engine",
+        "version": "1"
+      },
+      "supportedApiVersions": {
+        "screening": [
+          "1",
+          "2"
+        ],
+        "nodeManagement": [
+          "1"
+        ]
+      },
+      "supportedArtifactVersions": [
+        "1"
+      ],
+      "capabilities": {
+        "semantic": [
+          {
+            "id": "EXACT_NAME",
+            "version": "1"
+          },
+          {
+            "id": "IDENTITY",
+            "version": "1"
+          },
+          {
+            "id": "NFC_LOWER_ROOT",
+            "version": "1"
+          }
+        ],
+        "operational": []
+      },
+      "implementationCharacteristics": [
+        {
+          "id": "exhaustive-reference",
+          "version": "1"
+        }
+      ],
+      "health": "HEALTHY",
+      "ready": false,
+      "preparedControlSetCount": 0,
+      "limits": {
+        "maxPreparedControlSets": 1,
+        "maxRequestBytes": 1048576,
+        "maxSubjectsPerRequest": 256
+      }
+    },
+    "paymentSource": {
+      "selection": {
+        "reference": {
+          "id": "tui-payment-demo",
+          "version": "1",
+          "configurationFingerprint": "8fedf6ac94689ffd5b19ce869d5c3caeb2bfb9d4170c4caf526d98932d894409",
+          "manifestSha256": "3dca1b57c76a7caa839702ef925aaacc6591455b2f3a416340eaba76f97f0ee1"
+        },
+        "representation": "virtual",
+        "start": 0,
+        "count": 10,
+        "controlSetManifestSha256": "46e8ee01f9a06f58822962949b527ebea244fa1c2996873a377d7d9e00b0d497",
+        "policy": {
+          "id": "payment-exact",
+          "version": "1"
+        },
+        "requiredCapabilities": [
+          {
+            "kind": "matching-strategy",
+            "id": "EXACT_NAME",
+            "version": "1"
+          },
+          {
+            "kind": "normalization",
+            "id": "NFC_LOWER_ROOT",
+            "version": "1"
+          }
+        ]
+      },
+      "consumedSha256": "7ec1036f96ecd72787047aa6dc0447252aec8d35c44c7297bd73a4f5a28da574",
+      "truthSha256": "8942427c8ee3891881b0c0c9b2bb951f89fdfad9c01101425179ccf3478df00a",
+      "oracle": {
+        "id": "manager-payment-oracle",
+        "version": "1"
+      },
+      "effectiveness": {
+        "listedWithExpectedEvidence": 0,
+        "listedWithoutExpectedEvidence": 0,
+        "unlistedWithExpectedEvidence": 0,
+        "unlistedWithoutExpectedEvidence": 40
+      }
+    },
+    "policyCount": 1,
+    "requestCount": 10,
+    "retentionProfile": {
+      "id": "verified-digest",
+      "version": "1"
+    },
+    "sourceRecordCount": 10000,
+    "subjectsPerRequest": 4,
+    "verificationProfile": {
+      "id": "full-outcome",
+      "version": "1"
+    },
+    "warmupPasses": 0,
+    "workload": {
+      "type": "sequential",
+      "passes": 1
+    }
+  },
+  "functionalResult": {
+    "plannedCases": 10,
+    "attemptedCases": 10,
+    "receivedValidDomainOutcomes": 10,
+    "verifiedCases": 10,
+    "matchingCases": 10,
+    "mismatchingCases": 0,
+    "unexecutedCases": 0,
+    "outcomeStatusCounts": {
+      "COMPLETED": 10
+    },
+    "outcomeDecisionCounts": {
+      "NO_FINDING": 10
+    },
+    "diagnosticSampleCount": 10,
+    "cases": []
+  },
+  "benchmarkResult": {
+    "measurementBoundary": "manager-http-round-trip",
+    "measurementProfile": {
+      "id": "conformance",
+      "version": "1"
+    },
+    "collectionMethod": "monotonic manager timing around HTTP request and complete response-body read",
+    "units": "nanoseconds",
+    "resolutionAndValidation": {
+      "available": true,
+      "durationNs": 542996958
+    },
+    "preparation": {
+      "available": true,
+      "durationNs": 403902708
+    },
+    "workloadElapsed": {
+      "available": true,
+      "durationNs": 170120166
+    },
+    "perRequestRoundTripNs": [],
+    "minimumRoundTrip": {
+      "available": true,
+      "durationNs": 901583
+    },
+    "maximumRoundTrip": {
+      "available": true,
+      "durationNs": 1375125
+    },
+    "meanRoundTrip": {
+      "available": true,
+      "durationNs": 1065033
+    },
+    "observedResponseRatePerSecond": 58.781978851349116,
+    "release": {
+      "available": true,
+      "durationNs": 291917
+    },
+    "totalRun": {
+      "available": true,
+      "durationNs": 1131635708
+    },
+    "warmup": {
+      "available": true,
+      "durationNs": 0
+    },
+    "verification": {
+      "available": true,
+      "durationNs": 715542
+    },
+    "persistence": {
+      "available": true,
+      "durationNs": 117945834
+    },
+    "latencyStatistics": {
+      "count": 10,
+      "minimumNs": 901583,
+      "meanNs": 1065033,
+      "medianNs": 976000,
+      "p95Ns": 1375125,
+      "p99Ns": 1375125,
+      "p999Ns": 1375125,
+      "maximumNs": 1375125,
+      "method": "nearest-rank-ceil(p*N); low-sample tail percentiles are descriptive only"
+    },
+    "attemptedRequestsPerSecond": 58.781978851349116,
+    "verifiedOutcomesPerSecond": 58.781978851349116,
+    "executionModel": "closed-loop-sequential-v1",
+    "processLifecycle": "process-reused"
+  },
+  "technicalPerformanceMetrics": {
+    "status": "BOUNDARY_OBSERVATIONS",
+    "baseline": {
+      "environment": {
+        "architecture": "arm64",
+        "cpuModel": "Apple M1",
+        "implementation": "go-reference-screening-engine:1",
+        "logicalCpuCount": 8,
+        "os": "darwin",
+        "physicalMemoryBytes": {
+          "available": true,
+          "scope": "host-constant",
+          "unit": "bytes",
+          "value": 17179869184
+        },
+        "runtimeVersion": "go1.27.5"
+      },
+      "garbageCollectionCount": {
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "collections",
+        "value": 121
+      },
+      "garbageCollectionDurationMs": {
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "milliseconds",
+        "value": 8
+      },
+      "observedAt": "2026-12-28T21:53:32.072081Z",
+      "peakResidentMemoryBytes": {
+        "available": true,
+        "scope": "process-peak",
+        "unit": "bytes",
+        "value": 122224640
+      },
+      "processCpuTimeNs": {
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "nanoseconds",
+        "value": 2041279000
+      },
+      "residentMemoryBytes": {
+        "available": false,
+        "reason": "current resident memory unavailable through portable Go runtime APIs"
+      },
+      "runtimeHeapUsedBytes": {
+        "available": true,
+        "scope": "point-in-time",
+        "unit": "bytes",
+        "value": 15308216
+      },
+      "runtimeThreadCount": {
+        "available": false,
+        "reason": "OS thread count unavailable through portable Go runtime APIs"
+      },
+      "schemaVersion": "screeninglab-node-telemetry-v1"
+    },
+    "final": {
+      "environment": {
+        "architecture": "arm64",
+        "cpuModel": "Apple M1",
+        "implementation": "go-reference-screening-engine:1",
+        "logicalCpuCount": 8,
+        "os": "darwin",
+        "physicalMemoryBytes": {
+          "available": true,
+          "scope": "host-constant",
+          "unit": "bytes",
+          "value": 17179869184
+        },
+        "runtimeVersion": "go1.27.5"
+      },
+      "garbageCollectionCount": {
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "collections",
+        "value": 121
+      },
+      "garbageCollectionDurationMs": {
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "milliseconds",
+        "value": 8
+      },
+      "observedAt": "2026-12-28T21:53:32.232853Z",
+      "peakResidentMemoryBytes": {
+        "available": true,
+        "scope": "process-peak",
+        "unit": "bytes",
+        "value": 122765312
+      },
+      "processCpuTimeNs": {
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "nanoseconds",
+        "value": 2056739000
+      },
+      "residentMemoryBytes": {
+        "available": false,
+        "reason": "current resident memory unavailable through portable Go runtime APIs"
+      },
+      "runtimeHeapUsedBytes": {
+        "available": true,
+        "scope": "point-in-time",
+        "unit": "bytes",
+        "value": 15818176
+      },
+      "runtimeThreadCount": {
+        "available": false,
+        "reason": "OS thread count unavailable through portable Go runtime APIs"
+      },
+      "schemaVersion": "screeninglab-node-telemetry-v1"
+    },
+    "collectionFrequency": "workload boundaries",
+    "intervalDeltas": {
+      "garbageCollectionCount": {
+        "available": true,
+        "scope": "workload-interval-delta",
+        "unit": "collections",
+        "value": 0
+      },
+      "garbageCollectionDurationMs": {
+        "available": true,
+        "scope": "workload-interval-delta",
+        "unit": "milliseconds",
+        "value": 0
+      },
+      "processCpuTimeNs": {
+        "available": true,
+        "scope": "workload-interval-delta",
+        "unit": "nanoseconds",
+        "value": 15460000
+      }
+    }
+  },
+  "preparationDisposition": "ACQUIRED",
+  "cleanupDisposition": "RELEASED",
+  "artifacts": [
+    {
+      "path": "latency-ns.jsonl",
+      "type": "latency-samples",
+      "formatVersion": "screeninglab-latency-jsonl-v1",
+      "sha256": "990d11f4cdb983b615fb9fa16d4b53fb9e0b6cfa2f2d9832ca06898dc74aaee7",
+      "bytes": 75,
+      "records": 10
+    },
+    {
+      "path": "outcomes.jsonl",
+      "type": "outcome-summaries",
+      "formatVersion": "screeninglab-outcome-summary-jsonl-v1",
+      "sha256": "31a41d1043a03f9902329964263df7da33b886db601b68b32aa3bdd58d296a4f",
+      "bytes": 10390,
+      "records": 10
+    }
+  ],
+  "functionalDigest": "b1b5cef2c181e74ea049550487009827b7c33540a2f5f28a6a2aac462d9d897e",
+  "functionalDigestAlgorithm": "screeninglab-semantic-outcome-checksum-v1"
+}
