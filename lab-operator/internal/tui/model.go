@@ -45,11 +45,24 @@ type detailState struct {
 }
 
 type fileReadMsg struct {
-	id   uint64
-	kind string
-	path string
-	data []byte
-	err  error
+	id       uint64
+	kind     string
+	path     string
+	data     []byte
+	err      error
+	intentID uint64
+}
+
+// publicationIntent binds a reviewed request to an immutable destination,
+// endpoint request bound and payload for the lifetime of one confirmation.
+type publicationIntent struct {
+	endpoint      string
+	route         string
+	limit         int64
+	responseLimit int64
+	path          string
+	data          []byte
+	stage         string // route -> reading -> ready (or ready for inline materialization)
 }
 
 type fileWriteMsg struct {
@@ -89,6 +102,7 @@ type artifactMsg struct {
 }
 
 type runDetailMsg struct {
+	id        uint64
 	key       string
 	lines     []string
 	artifacts []ArtifactRef
@@ -153,6 +167,8 @@ type Model struct {
 	filePendingEndpoint  string
 	filePendingKey       string
 	filePreview          bool
+	publicationSeq       uint64
+	publicationIntent    *publicationIntent
 	importDirs           []string
 	builder              *JobBuilder
 	requestCancel        context.CancelFunc
@@ -170,6 +186,7 @@ type Model struct {
 	builderInFlight      bool
 	evidenceID           uint64
 	evidenceInFlight     bool
+	runDetailID          uint64
 }
 
 func NewModel(config Config) Model {
@@ -235,20 +252,44 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.readInFlight = false
+		if msg.kind == "publication" {
+			intent := m.publicationIntent
+			if msg.intentID == 0 || msg.intentID != m.publicationSeq || intent == nil || intent.stage != "reading" ||
+				intent.path != msg.path || intent.endpoint != m.filePendingEndpoint || intent.route != m.filePendingRoute {
+				// A delayed read from a cancelled or replaced workflow intent must not
+				// populate a preview, overwrite newer bytes or touch any operation guard.
+				return m, nil
+			}
+			next := *intent
+			m.filePendingBytes = nil
+			m.filePreview = false
+			if msg.err != nil {
+				next.stage, next.path, next.data = "route", "", nil
+				m.publicationIntent = &next
+				m.message = "Could not read " + safeText(msg.path, 200) + ": " + safeText(msg.err.Error(), 500)
+				return m, nil
+			}
+			if !json.Valid(msg.data) {
+				next.stage, next.path, next.data = "route", "", nil
+				m.publicationIntent = &next
+				m.message = "Request file is not valid JSON. The service has not been called."
+				return m, nil
+			}
+			next.data = append([]byte(nil), msg.data...)
+			next.stage = "ready"
+			m.publicationIntent = &next
+			m.filePendingPath, m.filePendingBytes = next.path, next.data
+			m.filePendingEndpoint, m.filePendingRoute = next.endpoint, next.route
+			m.filePreview = true
+			m.inputMode = ""
+			m.message = fmt.Sprintf("Review request (%d bytes), then Enter to submit once or Esc to cancel.", len(next.data))
+			return m, nil
+		}
 		if msg.err != nil {
 			m.message = "Could not read " + safeText(msg.path, 200) + ": " + safeText(msg.err.Error(), 500)
 			return m, nil
 		}
 		switch msg.kind {
-		case "publication":
-			if !json.Valid(msg.data) {
-				m.message = "Request file is not valid JSON. The service has not been called."
-				return m, nil
-			}
-			m.filePendingPath, m.filePendingBytes = msg.path, msg.data
-			m.filePreview = true
-			m.inputMode = ""
-			m.message = fmt.Sprintf("Review request (%d bytes), then Enter to submit once or Esc to cancel.", len(msg.data))
 		case "comparison":
 			value, err := decodeObject(msg.data)
 			if err != nil {
@@ -341,7 +382,12 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.err != nil {
-			m.message = "Preview unavailable: " + safeText(msg.err.Error(), 400)
+			m.message = "Preview rejected or unavailable (UNVERIFIED): " + safeText(msg.err.Error(), 400)
+			m.previewLabel, m.previewText = "", ""
+			m.setDetail("UNVERIFIED · preview not verified", "preview", []string{
+				"UNVERIFIED · this preview failed verification against the selected immutable reference or could not be completed.",
+				safeText(msg.err.Error(), 600),
+			})
 			return m, nil
 		}
 		m.previewLabel, m.previewText = msg.label, string(msg.data)
@@ -349,24 +395,23 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.previewText = prettyJSON(object)
 		}
 		m.detail = &detailState{kind: "preview", title: msg.label, lines: strings.Split(m.previewText, "\n")}
+		m.message = msg.label
 	case artifactMsg:
-		if msg.id != m.evidenceID {
+		if msg.id != m.evidenceID || msg.key != m.activeArtifactKey {
 			return m, nil
 		}
 		m.evidenceInFlight = false
-		if msg.key != m.activeArtifactKey {
-			return m, nil
-		}
 		if msg.err != nil {
 			m.activeArtifactStatus = "UNVERIFIED · " + safeText(msg.err.Error(), 500)
+			m.activeArtifactText = ""
 		} else {
 			m.activeArtifactStatus = msg.status
-			m.activeArtifactText = safeText(msg.text, 12000)
+			m.activeArtifactText = msg.text
 			m.activeArtifactLine = 0
 		}
 		m.detail = &detailState{kind: "evidence", title: msg.ref.Type + " · " + msg.ref.Path, lines: []string{m.activeArtifactStatus, "Bytes " + fmt.Sprint(msg.ref.Bytes) + " · records " + fmt.Sprint(msg.ref.Records) + " · SHA-256 " + msg.ref.SHA256, "Use left/right to inspect a bounded record from JSONL evidence.", m.activeArtifactText}}
 	case runDetailMsg:
-		if m.activeRun == nil || msg.key != runKey(*m.activeRun) {
+		if msg.id != m.runDetailID || m.activeRun == nil || msg.key != runKey(*m.activeRun) {
 			return m, nil
 		}
 		if msg.err != nil {
@@ -411,18 +456,19 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.inputMax = 256
 		m.message = "Builder uses the selected immutable workload, Control Set, policy and requirements. Manager validation remains authoritative."
 	case artifactLineMsg:
-		if msg.id != m.evidenceID {
+		if msg.id != m.evidenceID || msg.key != m.activeArtifactKey {
 			return m, nil
 		}
 		m.evidenceInFlight = false
-		if msg.key != m.activeArtifactKey || m.activeArtifactStatus != "verified" || m.activeArtifact < 0 || m.activeArtifact >= len(m.activeArtifacts) {
+		if m.activeArtifactStatus != "verified" || m.activeArtifact < 0 || m.activeArtifact >= len(m.activeArtifacts) {
 			return m, nil
 		}
 		if msg.err != nil {
 			m.activeArtifactStatus = "UNVERIFIED · " + safeText(msg.err.Error(), 400)
+			m.activeArtifactText = ""
 		} else {
 			m.activeArtifactLine = msg.line
-			m.activeArtifactText = safeText(msg.text, MaxEvidenceLine)
+			m.activeArtifactText = msg.text
 		}
 		m.detail = &detailState{kind: "evidence", title: "Retained JSONL evidence · " + m.activeArtifacts[m.activeArtifact].Path, lines: []string{m.activeArtifactStatus, fmt.Sprintf("record %d / %d · bytes %d · SHA-256 %s", m.activeArtifactLine, m.activeArtifacts[m.activeArtifact].Records, m.activeArtifacts[m.activeArtifact].Bytes, m.activeArtifacts[m.activeArtifact].SHA256), "Use left/right to inspect a bounded record.", m.activeArtifactText}}
 	}
@@ -732,7 +778,6 @@ func (m Model) detailDisplayLines() []string {
 	var result []string
 	for _, original := range m.detail.lines {
 		for _, line := range strings.Split(original, "\n") {
-			line = safeText(line, len(line)+1)
 			var part strings.Builder
 			used := 0
 			for _, r := range line {

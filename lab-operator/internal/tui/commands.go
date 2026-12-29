@@ -48,30 +48,34 @@ type BuilderSource struct {
 	Materialization    map[string]any
 }
 
-func (m *Model) readFileCommand(kind, path string, limit int64) teaCmd {
+func (m *Model) readFileCommand(kind, path string, limit int64, intentIDs ...uint64) teaCmd {
 	id := m.readID
+	var intentID uint64
+	if len(intentIDs) > 0 {
+		intentID = intentIDs[0]
+	}
 	return func() teaMsg {
 		if kind == "import-run" {
 			info, err := os.Stat(path)
 			if err != nil {
-				return fileReadMsg{id: id, kind: kind, path: path, err: err}
+				return fileReadMsg{id: id, kind: kind, path: path, err: err, intentID: intentID}
 			}
 			if info.IsDir() {
-				return fileReadMsg{id: id, kind: kind, path: path}
+				return fileReadMsg{id: id, kind: kind, path: path, intentID: intentID}
 			}
 			if filepath.Base(path) == "run.json" {
 				if err := ensureRegular(path); err != nil {
-					return fileReadMsg{id: id, kind: kind, path: path, err: err}
+					return fileReadMsg{id: id, kind: kind, path: path, err: err, intentID: intentID}
 				}
-				return fileReadMsg{id: id, kind: kind, path: path}
+				return fileReadMsg{id: id, kind: kind, path: path, intentID: intentID}
 			}
-			return fileReadMsg{id: id, kind: kind, path: path, err: errors.New("Run import must be a directory or a run.json file")}
+			return fileReadMsg{id: id, kind: kind, path: path, err: errors.New("Run import must be a directory or a run.json file"), intentID: intentID}
 		}
 		if err := ensureRegular(path); err != nil {
-			return fileReadMsg{id: id, kind: kind, path: path, err: err}
+			return fileReadMsg{id: id, kind: kind, path: path, err: err, intentID: intentID}
 		}
 		data, err := readBoundedFile(path, limit)
-		return fileReadMsg{id: id, kind: kind, path: path, data: data, err: err}
+		return fileReadMsg{id: id, kind: kind, path: path, data: data, err: err, intentID: intentID}
 	}
 }
 
@@ -179,6 +183,162 @@ func (m *Model) previewCommand(path string, query url.Values, label, key string)
 	}
 }
 
+// verifyManifestForRef binds fetched manifest bytes to the selected immutable
+// reference digest, identity and fingerprints. verified is false only when the
+// selected row omits manifestSha256; contradictions always return an error.
+func verifyManifestForRef(manifestBytes []byte, ref map[string]any) (manifest map[string]any, verified bool, err error) {
+	if ref == nil {
+		return nil, false, errors.New("selected row has no exact reference object")
+	}
+	id, version := stringAt(ref, "id"), stringAt(ref, "version")
+	if id == "" || version == "" {
+		return nil, false, errors.New("selected reference lacks an exact id/version")
+	}
+	manifest, err = decodeObject(manifestBytes)
+	if err != nil {
+		return nil, false, fmt.Errorf("manifest JSON is invalid: %w", err)
+	}
+	identity := pathObject(manifest, "identity")
+	if identity == nil || stringAt(identity, "id") != id || stringAt(identity, "version") != version {
+		return nil, false, errors.New("manifest identity differs from the selected reference")
+	}
+	for _, key := range []string{"semanticFingerprint", "configurationFingerprint", "contentFingerprint"} {
+		if want := stringAt(ref, key); want != "" && stringAt(manifest, key) != want {
+			return nil, false, fmt.Errorf("manifest %s differs from the selected reference", key)
+		}
+	}
+	manifestSHA := stringAt(ref, "manifestSha256")
+	if manifestSHA == "" {
+		return manifest, false, nil
+	}
+	if !matchesSHA256(manifestBytes, manifestSHA) {
+		return nil, false, errors.New("manifest bytes do not match the selected reference manifestSha256")
+	}
+	return manifest, true, nil
+}
+
+func unverifiedPrefix(verified bool) string {
+	if verified {
+		return "VERIFIED · "
+	}
+	return "UNVERIFIED · "
+}
+
+func payloadDescriptorDefect(manifest map[string]any, file string, data []byte) error {
+	var descriptor map[string]any
+	switch payloads := manifest["payloads"].(type) {
+	case map[string]any:
+		descriptor, _ = payloads[file].(map[string]any)
+	case []any:
+		for _, item := range payloads {
+			if candidate, ok := item.(map[string]any); ok && (stringAt(candidate, "file") == file || stringAt(candidate, "path") == file) {
+				descriptor = candidate
+				break
+			}
+		}
+	}
+	if descriptor == nil {
+		return fmt.Errorf("manifest has no payload descriptor for %s", file)
+	}
+	expectedSHA := stringAt(descriptor, "sha256")
+	if !isLowerHex64(expectedSHA) || !matchesSHA256(data, expectedSHA) {
+		return fmt.Errorf("payload %s bytes do not match the manifest sha256 descriptor", file)
+	}
+	if rawBytes, present := descriptor["bytes"]; present {
+		want, ok := exactInt64(rawBytes)
+		if !ok || int64(len(data)) != want {
+			return fmt.Errorf("payload %s byte length does not match the manifest descriptor", file)
+		}
+	}
+	return nil
+}
+
+func workloadRefMatches(object map[string]any, ref map[string]any, expectedManifestSHA string) bool {
+	if object == nil || stringAt(object, "id") != stringAt(ref, "id") || stringAt(object, "version") != stringAt(ref, "version") {
+		return false
+	}
+	if expectedManifestSHA != "" && stringAt(object, "manifestSha256") != expectedManifestSHA {
+		return false
+	}
+	if fp := stringAt(ref, "configurationFingerprint"); fp != "" && stringAt(object, "configurationFingerprint") != fp {
+		return false
+	}
+	return true
+}
+
+func paymentJSONLFormat(object map[string]any) bool {
+	format := pathObject(object, "format")
+	return format != nil && stringAt(format, "id") == "payment-jsonl" && stringAt(format, "version") == "1"
+}
+
+func verifyMaterializationEnvelope(data []byte, ref map[string]any) (bool, error) {
+	if ref == nil || stringAt(ref, "id") == "" || stringAt(ref, "version") == "" {
+		return false, errors.New("selected row has no exact workload reference")
+	}
+	object, err := decodeObject(data)
+	if err != nil {
+		return false, err
+	}
+	rep := pathObject(object, "reference")
+	if rep == nil {
+		return false, errors.New("materialization response has no representation reference")
+	}
+	expectedSHA := stringAt(ref, "manifestSha256")
+	if expectedSHA != "" && !isLowerHex64(expectedSHA) {
+		return false, errors.New("selected reference manifestSha256 is malformed")
+	}
+	if !workloadRefMatches(pathObject(rep, "workload"), ref, expectedSHA) || !isLowerHex64(stringAt(pathObject(rep, "workload"), "manifestSha256")) {
+		return false, errors.New("materialization representation workload reference differs from the selected workload")
+	}
+	if !paymentJSONLFormat(rep) || !isLowerHex64(stringAt(rep, "manifestSha256")) {
+		return false, errors.New("materialization representation format or manifest digest is invalid")
+	}
+	if m := pathObject(object, "manifest"); m != nil {
+		rw := pathObject(rep, "workload")
+		mw := pathObject(m, "workload")
+		if !paymentJSONLFormat(m) || mw == nil || rw == nil ||
+			stringAt(mw, "id") != stringAt(rw, "id") || stringAt(mw, "version") != stringAt(rw, "version") ||
+			stringAt(mw, "manifestSha256") != stringAt(rw, "manifestSha256") ||
+			stringAt(mw, "configurationFingerprint") != stringAt(rw, "configurationFingerprint") {
+			return false, errors.New("materialization manifest does not attribute the same workload representation")
+		}
+	}
+	return expectedSHA != "", nil
+}
+
+func verifyPaymentRangeResponse(data []byte, ref, manifest map[string]any, fetchedManifestSHA string, start, page int64) error {
+	object, err := decodeObject(data)
+	if err != nil {
+		return err
+	}
+	if stringAt(object, "representation") != "virtual" {
+		return errors.New("payment preview response representation is not virtual")
+	}
+	gotStart, ok := exactInt64(object["start"])
+	if !ok || gotStart != start {
+		return errors.New("payment preview response start does not match the requested range")
+	}
+	records, ok := object["records"].([]any)
+	if !ok || int64(len(records)) != page {
+		return errors.New("payment preview response record count does not match the requested page")
+	}
+	workload := pathObject(object, "workload")
+	expectedSHA := fetchedManifestSHA
+	if !workloadRefMatches(workload, ref, expectedSHA) || !isLowerHex64(stringAt(workload, "manifestSha256")) {
+		return errors.New("payment preview response workload reference differs from the selected manifest/reference")
+	}
+	if cfg := stringAt(manifest, "configurationFingerprint"); cfg != "" && stringAt(workload, "configurationFingerprint") != cfg {
+		return errors.New("payment preview response configuration fingerprint differs from the verified manifest")
+	}
+	if rawMat, present := object["materialization"]; present && rawMat != nil {
+		mat, ok := rawMat.(map[string]any)
+		if !ok || !workloadRefMatches(pathObject(mat, "workload"), ref, expectedSHA) || !paymentJSONLFormat(mat) || !isLowerHex64(stringAt(mat, "manifestSha256")) {
+			return errors.New("payment preview materialization attribution differs from the selected reference")
+		}
+	}
+	return nil
+}
+
 func (m *Model) paymentPreviewCommand(ref map[string]any, start int64, truth bool, key string) teaCmd {
 	id, ok := m.beginPreview()
 	if !ok {
@@ -190,36 +350,43 @@ func (m *Model) paymentPreviewCommand(ref map[string]any, start int64, truth boo
 		defer cancel()
 		client := NewClient(cfg.RequestTimeout)
 		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}, "file": {"manifest.json"}}
-		_, bytes, err := client.Get(ctx, cfg.PaymentDataURL, "/v1/workloads/artifact", query, 1<<20)
+		_, manifestBytes, err := client.Get(ctx, cfg.PaymentDataURL, "/v1/workloads/artifact", query, 1<<20)
 		if err != nil {
 			return previewMsg{id: id, key: key, err: err}
 		}
-		manifest, err := decodeObject(bytes)
+		manifest, verified, err := verifyManifestForRef(manifestBytes, ref)
 		if err != nil {
 			return previewMsg{id: id, key: key, err: err}
-		}
-		if !matchesSHA256(bytes, stringAt(ref, "manifestSha256")) {
-			return previewMsg{id: id, key: key, err: errors.New("selected exact workload manifest digest changed")}
 		}
 		count, ok := exactInt64(manifest["paymentCount"])
-		if !ok || start < 0 || start >= count {
+		if !ok || count < 1 || start < 0 || start >= count {
 			return previewMsg{id: id, key: key, err: errors.New("preview range is outside the exact workload")}
 		}
 		page := min(int64(5), count-start)
-		query.Del("file")
-		query.Set("start", fmt.Sprint(start))
-		query.Set("count", fmt.Sprint(page))
-		query.Set("representation", "virtual")
+		rangeQuery := url.Values{
+			"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")},
+			"start": {fmt.Sprint(start)}, "count": {fmt.Sprint(page)}, "representation": {"virtual"},
+		}
 		path, label := "/v1/workloads/payments", "Canonical payment preview · not screening outcomes"
 		if truth {
 			path, label = "/v1/workloads/truth", "Synthetic identity truth preview · separate from screening outcomes"
 		}
-		_, data, err := client.Get(ctx, cfg.PaymentDataURL, path, query, 2<<20)
-		return previewMsg{id: id, key: key, label: fmt.Sprintf("%s · range %d+%d", label, start, page), data: data, err: err}
+		_, data, err := client.Get(ctx, cfg.PaymentDataURL, path, rangeQuery, 2<<20)
+		if err != nil {
+			return previewMsg{id: id, key: key, err: err}
+		}
+		manifestSum := sha256.Sum256(manifestBytes)
+		if err := verifyPaymentRangeResponse(data, ref, manifest, hex.EncodeToString(manifestSum[:]), start, page); err != nil {
+			return previewMsg{id: id, key: key, err: err}
+		}
+		if !verified {
+			label += " · selected reference lacks manifestSha256"
+		}
+		return previewMsg{id: id, key: key, label: fmt.Sprintf("%s%s · range %d+%d", unverifiedPrefix(verified), label, start, page), data: data}
 	}
 }
 
-func (m *Model) artifactPreviewCommand(endpoint, path string, query url.Values, label, key string, limit int64) teaCmd {
+func (m *Model) artifactPreviewCommand(endpoint, path string, query url.Values, label, key string, limit int64, ref map[string]any) teaCmd {
 	id, ok := m.beginPreview()
 	if !ok {
 		return nil
@@ -229,8 +396,57 @@ func (m *Model) artifactPreviewCommand(endpoint, path string, query url.Values, 
 	return func() teaMsg {
 		defer cancel()
 		client := NewClient(cfg.RequestTimeout)
+		if ref != nil {
+			if qid := query.Get("id"); qid != "" && qid != stringAt(ref, "id") {
+				return previewMsg{id: id, key: key, err: errors.New("preview query id contradicts the selected reference")}
+			}
+			if qv := query.Get("version"); qv != "" && qv != stringAt(ref, "version") {
+				return previewMsg{id: id, key: key, err: errors.New("preview query version contradicts the selected reference")}
+			}
+		}
+		if path == "/v1/workloads/materialization" {
+			_, data, err := client.Get(ctx, endpoint, path, query, limit)
+			if err != nil {
+				return previewMsg{id: id, key: key, err: err}
+			}
+			verified, err := verifyMaterializationEnvelope(data, ref)
+			if err != nil {
+				return previewMsg{id: id, key: key, err: err}
+			}
+			return previewMsg{id: id, key: key, label: unverifiedPrefix(verified) + label, data: data}
+		}
+		if !strings.HasSuffix(path, "/artifact") {
+			_, data, err := client.Get(ctx, endpoint, path, query, limit)
+			if err != nil {
+				return previewMsg{id: id, key: key, err: err}
+			}
+			return previewMsg{id: id, key: key, label: "UNVERIFIED · " + label + " · inspection without manifest or payload descriptor binding", data: data}
+		}
+		file := query.Get("file")
+		manifestQuery := url.Values{"id": {query.Get("id")}, "version": {query.Get("version")}, "file": {"manifest.json"}}
+		_, manifestBytes, err := client.Get(ctx, endpoint, path, manifestQuery, 1<<20)
+		if err != nil {
+			return previewMsg{id: id, key: key, err: err}
+		}
+		manifest, verified, err := verifyManifestForRef(manifestBytes, ref)
+		if err != nil {
+			return previewMsg{id: id, key: key, err: err}
+		}
+		if file == "manifest.json" || file == "" {
+			return previewMsg{id: id, key: key, label: unverifiedPrefix(verified) + label, data: manifestBytes}
+		}
 		_, data, err := client.Get(ctx, endpoint, path, query, limit)
-		return previewMsg{id: id, key: key, label: label, data: data, err: err}
+		if err != nil {
+			return previewMsg{id: id, key: key, err: err}
+		}
+		if err := payloadDescriptorDefect(manifest, file, data); err != nil {
+			return previewMsg{id: id, key: key, err: err}
+		}
+		suffix := ""
+		if !verified {
+			suffix = " · selected reference lacks manifestSha256"
+		}
+		return previewMsg{id: id, key: key, label: unverifiedPrefix(verified) + label + suffix, data: data}
 	}
 }
 

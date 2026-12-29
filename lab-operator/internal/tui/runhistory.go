@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -214,66 +215,479 @@ func summarizeRun(path, source string, local bool, raw map[string]any, data []by
 	record.JobID = stringAt(raw, "job", "id")
 	record.JobVersion = stringAt(raw, "job", "version")
 	record.Workload, record.Node, record.NodeID, record.Profile, record.Concurrency, record.Range, record.Representation = attributeRun(raw, schema)
-	if status == "SUCCEEDED" && !completeSuccessfulRun(raw) {
-		record.Status = "INVALID RECORD (claimed SUCCEEDED)"
-		record.Diagnostic = "Required successful Run evidence or attribution is structurally incomplete; inspect the retained JSON."
+	if status == "SUCCEEDED" {
+		if reason := successfulRunDefect(raw); reason != "" {
+			record.Status = "INVALID RECORD (claimed SUCCEEDED)"
+			record.Diagnostic = safeText(reason, 500)
+		}
 	}
 	return record, nil
 }
 
-func completeSuccessfulRun(raw map[string]any) bool {
-	if stringAt(raw, "phase") == "" || stringAt(raw, "jobDefinitionSha256") == "" || stringAt(raw, "job", "id") == "" || stringAt(raw, "job", "version") == "" || pathObject(raw, "jobDefinition") == nil || pathObject(raw, "benchmarkResult") == nil || pathObject(raw, "technicalPerformanceMetrics") == nil {
+const latencyMethodNearestRank = "nearest-rank-ceil(p*N); low-sample tail percentiles are descriptive only"
+
+func isLowerHex64(value string) bool {
+	if len(value) != 64 || strings.ToLower(value) != value {
 		return false
 	}
-	if _, err := time.Parse(time.RFC3339Nano, stringAt(raw, "completedAt")); err != nil {
-		return false
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func exactNonNegativeInt(object map[string]any, key string) (int64, bool) {
+	value, ok := exactInt64(object[key])
+	return value, ok && value >= 0
+}
+
+func nonNegativeCountSum(object map[string]any) (int64, bool) {
+	if object == nil {
+		return 0, false
 	}
-	functional := pathObject(raw, "functionalResult")
-	if functional == nil {
-		return false
-	}
-	if pathObject(raw, "resolvedInputs") == nil || stringAt(raw, "technicalPerformanceMetrics", "status") == "" {
-		return false
-	}
-	if digest := stringAt(raw, "functionalDigest"); digest != "" {
-		if len(digest) != 64 {
-			return false
+	var sum int64
+	for _, raw := range object {
+		value, ok := exactInt64(raw)
+		if !ok || value < 0 || value > math.MaxInt64-sum {
+			return 0, false
 		}
-		if _, err := hex.DecodeString(digest); err != nil {
-			return false
-		}
+		sum += value
+	}
+	return sum, true
+}
+
+func positiveNumber(object map[string]any, key string) (float64, bool) {
+	number, ok := object[key].(json.Number)
+	if !ok {
+		return 0, false
+	}
+	value, err := strconv.ParseFloat(number.String(), 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 {
+		return 0, false
+	}
+	return value, true
+}
+
+// successfulRunDefect checks retained Run metadata against the versioned SUCCEEDED
+// contract and Manager invariants without reading local sidecar files. It returns
+// "" only when the claimed SUCCEEDED record is internally complete and consistent.
+func successfulRunDefect(raw map[string]any) string {
+	schema := stringAt(raw, "schemaVersion")
+	version := 0
+	switch schema {
+	case "screeninglab-lab-run-result-v1":
+		version = 1
+	case "screeninglab-lab-run-result-v2":
+		version = 2
+	case "screeninglab-lab-run-result-v3":
+		version = 3
+	case "screeninglab-lab-run-result-v4":
+		version = 4
+	default:
+		return "unsupported Run schemaVersion for SUCCEEDED validation"
+	}
+	if stringAt(raw, "phase") == "" {
+		return "SUCCEEDED Run is missing phase"
+	}
+	if !isLowerHex64(stringAt(raw, "jobDefinitionSha256")) {
+		return "SUCCEEDED Run jobDefinitionSha256 is missing or not a lowercase SHA-256 digest"
+	}
+	if stringAt(raw, "job", "id") == "" || stringAt(raw, "job", "version") == "" {
+		return "SUCCEEDED Run is missing exact Job identity/version"
 	}
 	definition := pathObject(raw, "jobDefinition")
-	if !strings.HasPrefix(stringAt(definition, "schemaVersion"), "screeninglab-lab-job-v") || stringAt(definition, "nodeId") == "" || pathObject(definition, "measurementProfile") == nil {
-		return false
+	if definition == nil || !strings.HasPrefix(stringAt(definition, "schemaVersion"), "screeninglab-lab-job-v") || stringAt(definition, "nodeId") == "" || pathObject(definition, "measurementProfile") == nil {
+		return "SUCCEEDED Run jobDefinition identity, nodeId or measurementProfile is incomplete"
 	}
-	if stringAt(raw, "schemaVersion") == "screeninglab-lab-run-result-v4" && pathObject(definition, "paymentSource", "reference") == nil {
-		return false
+	benchmark := pathObject(raw, "benchmarkResult")
+	if benchmark == nil {
+		return "SUCCEEDED Run is missing benchmarkResult"
 	}
-	if stringAt(raw, "schemaVersion") == "screeninglab-lab-run-result-v3" && pathObject(definition, "sourceSuite") == nil {
-		return false
+	if stringAt(raw, "technicalPerformanceMetrics", "status") == "" {
+		return "SUCCEEDED Run technicalPerformanceMetrics.status is missing"
+	}
+	if _, err := time.Parse(time.RFC3339Nano, stringAt(raw, "completedAt")); err != nil {
+		return "SUCCEEDED Run completedAt is missing or is not RFC3339Nano"
+	}
+	cleanup := stringAt(raw, "cleanupDisposition")
+	if cleanup != "RELEASED" && cleanup != "NOT_RELEASED_REUSED_PREPARATION" {
+		return "SUCCEEDED Run cleanupDisposition does not confirm released or reused preparation"
+	}
+	resolved := pathObject(raw, "resolvedInputs")
+	if resolved == nil {
+		return "SUCCEEDED Run is missing resolvedInputs"
+	}
+	resolvedRequired := map[int][]string{
+		1: {"controlSet", "fixture", "node", "workload", "measurementProfile"},
+		2: {"controlSet", "fixture", "node", "workload", "measurementProfile", "verificationProfile", "retentionProfile", "warmupPasses", "datasetCount", "policyCount", "sourceRecordCount", "nameOccurrenceCount", "requestCount", "subjectsPerRequest"},
+		3: {"controlSet", "fixture", "node", "workload", "measurementProfile", "sourceSuite", "apiExecution", "verificationProfile", "retentionProfile", "warmupPasses", "datasetCount", "policyCount", "sourceRecordCount", "nameOccurrenceCount", "requestCount", "subjectsPerRequest"},
+		4: {"controlSet", "node", "workload", "measurementProfile", "verificationProfile", "retentionProfile", "warmupPasses", "datasetCount", "policyCount", "sourceRecordCount", "nameOccurrenceCount", "requestCount", "subjectsPerRequest", "paymentSource"},
+	}[version]
+	for _, key := range resolvedRequired {
+		if resolved[key] == nil {
+			return fmt.Sprintf("SUCCEEDED Run resolvedInputs.%s is missing", key)
+		}
+	}
+	if pathObject(resolved, "controlSet") == nil {
+		return "SUCCEEDED Run resolvedInputs.controlSet is not an exact reference object"
+	}
+	if version == 3 && pathObject(definition, "sourceSuite") == nil {
+		return "SUCCEEDED v3 jobDefinition.sourceSuite is missing"
+	}
+
+	functional := pathObject(raw, "functionalResult")
+	if functional == nil {
+		return "SUCCEEDED Run functionalResult is missing"
 	}
 	for _, key := range []string{"plannedCases", "attemptedCases", "receivedValidDomainOutcomes", "verifiedCases", "matchingCases", "mismatchingCases", "unexecutedCases"} {
 		if _, ok := exactInt64(functional[key]); !ok {
-			return false
+			return "SUCCEEDED Run functionalResult." + key + " is not an integer"
 		}
 	}
-	if pathObject(functional, "outcomeStatusCounts") == nil || pathObject(functional, "outcomeDecisionCounts") == nil {
-		return false
-	}
-	if _, ok := functional["cases"].([]any); !ok {
-		return false
-	}
 	planned, _ := exactInt64(functional["plannedCases"])
-	attempted, _ := exactInt64(functional["attemptedCases"])
-	verified, _ := exactInt64(functional["verifiedCases"])
-	matching, _ := exactInt64(functional["matchingCases"])
-	mismatching, _ := exactInt64(functional["mismatchingCases"])
-	unexecuted, _ := exactInt64(functional["unexecutedCases"])
-	if planned < 0 || attempted < 0 || verified < 0 || matching < 0 || mismatching < 0 || unexecuted < 0 || attempted+unexecuted != planned || matching+mismatching != verified {
-		return false
+	if planned < 1 {
+		return "SUCCEEDED Run plannedCases must be at least 1"
 	}
-	return true
+	for _, pair := range [][2]string{
+		{"attemptedCases", "plannedCases"},
+		{"receivedValidDomainOutcomes", "plannedCases"},
+		{"verifiedCases", "plannedCases"},
+		{"matchingCases", "plannedCases"},
+	} {
+		got, _ := exactInt64(functional[pair[0]])
+		if got != planned {
+			return fmt.Sprintf("SUCCEEDED Run %s (%d) does not equal %s (%d)", pair[0], got, pair[1], planned)
+		}
+	}
+	for _, key := range []string{"mismatchingCases", "unexecutedCases"} {
+		if got, _ := exactInt64(functional[key]); got != 0 {
+			return fmt.Sprintf("SUCCEEDED Run %s is %d, expected 0", key, got)
+		}
+	}
+	validOutcomes, _ := exactInt64(functional["receivedValidDomainOutcomes"])
+	for _, key := range []string{"outcomeStatusCounts", "outcomeDecisionCounts"} {
+		sum, ok := nonNegativeCountSum(pathObject(functional, key))
+		if !ok || sum != validOutcomes {
+			return fmt.Sprintf("SUCCEEDED Run %s does not reconcile to receivedValidDomainOutcomes (%d)", key, validOutcomes)
+		}
+	}
+	for _, key := range []string{"diagnosticSampleCount", "mismatchEvidenceCount"} {
+		if rawValue, present := functional[key]; present {
+			value, ok := exactInt64(rawValue)
+			if !ok || value < 0 || value > 10 {
+				return fmt.Sprintf("SUCCEEDED Run functionalResult.%s is outside 0..10", key)
+			}
+		}
+	}
+	cases, ok := functional["cases"].([]any)
+	if !ok {
+		return "SUCCEEDED Run functionalResult.cases must be an array"
+	}
+	if version == 1 {
+		if len(cases) == 0 || int64(len(cases)) != planned {
+			return fmt.Sprintf("SUCCEEDED v1 inline cases count (%d) does not cover all %d planned cases", len(cases), planned)
+		}
+		for index, item := range cases {
+			entry, _ := item.(map[string]any)
+			if entry == nil || stringAt(entry, "state") != "MATCHED" || entry["expectedOutcome"] == nil || entry["actualOutcome"] == nil || stringAt(entry, "requestId") == "" {
+				return fmt.Sprintf("SUCCEEDED v1 inline case %d lacks MATCHED state, outcomes or requestId", index)
+			}
+			if ordinal, ok := exactInt64(entry["ordinal"]); !ok || ordinal < 0 {
+				return fmt.Sprintf("SUCCEEDED v1 inline case %d has invalid ordinal", index)
+			}
+		}
+	} else if len(cases) != 0 {
+		return fmt.Sprintf("SUCCEEDED v%d functionalResult.cases must be empty (sidecars are authoritative)", version)
+	}
+
+	for _, key := range []string{"measurementBoundary", "measurementProfile", "collectionMethod", "units", "resolutionAndValidation", "preparation", "workloadElapsed", "perRequestRoundTripNs", "minimumRoundTrip", "maximumRoundTrip", "meanRoundTrip", "release", "totalRun"} {
+		if benchmark[key] == nil {
+			return "SUCCEEDED Run benchmarkResult." + key + " is missing"
+		}
+	}
+	wantBoundary := "manager-http-round-trip"
+	if version == 3 {
+		wantBoundary = "manager-screening-api-throughput"
+	}
+	if stringAt(benchmark, "measurementBoundary") != wantBoundary {
+		return "SUCCEEDED Run benchmarkResult.measurementBoundary differs from the version contract"
+	}
+	if _, ok := benchmark["perRequestRoundTripNs"].([]any); !ok {
+		return "SUCCEEDED Run benchmarkResult.perRequestRoundTripNs is not an array"
+	}
+	var latency map[string]any
+	if version >= 2 {
+		latency = pathObject(benchmark, "latencyStatistics")
+		if defect := latencyStatisticsDefect(latency, "benchmarkResult.latencyStatistics"); defect != "" {
+			return defect
+		}
+		if version == 2 || version == 4 {
+			for _, key := range []string{"warmup", "verification", "persistence"} {
+				if benchmark[key] == nil {
+					return "SUCCEEDED Run benchmarkResult." + key + " is missing"
+				}
+			}
+			if stringAt(benchmark, "executionModel") == "" || stringAt(benchmark, "processLifecycle") == "" {
+				return "SUCCEEDED Run benchmarkResult executionModel or processLifecycle is missing"
+			}
+		}
+		if version == 3 || version == 4 {
+			count, _ := exactInt64(latency["count"])
+			attempted, _ := exactInt64(functional["attemptedCases"])
+			if count != attempted {
+				return fmt.Sprintf("SUCCEEDED Run latencyStatistics.count (%d) differs from attemptedCases (%d)", count, attempted)
+			}
+		}
+	}
+
+	if version >= 2 {
+		if !isLowerHex64(stringAt(raw, "functionalDigest")) {
+			return "SUCCEEDED Run functionalDigest is missing or not a lowercase SHA-256 digest"
+		}
+		if stringAt(raw, "functionalDigestAlgorithm") != "screeninglab-semantic-outcome-checksum-v1" {
+			return "SUCCEEDED Run functionalDigestAlgorithm is missing or unsupported"
+		}
+		if incomplete, present := raw["incompleteArtifacts"]; present {
+			list, ok := incomplete.([]any)
+			if !ok || len(list) != 0 {
+				return "SUCCEEDED Run incompleteArtifacts is non-empty or invalid"
+			}
+		}
+		artifacts, ok := raw["artifacts"].([]any)
+		if !ok || len(artifacts) < 2 {
+			return "SUCCEEDED Run artifacts must declare at least latency and outcome sidecars"
+		}
+		seen := map[string]bool{}
+		for index, item := range artifacts {
+			artifact, _ := item.(map[string]any)
+			if artifact == nil {
+				return fmt.Sprintf("SUCCEEDED Run artifacts[%d] is not an object", index)
+			}
+			if defect := artifactMetadataDefect(artifact); defect != "" {
+				return fmt.Sprintf("SUCCEEDED Run artifacts[%d] %s", index, defect)
+			}
+			typeName := stringAt(artifact, "type")
+			seen[typeName] = true
+			records, _ := exactInt64(artifact["records"])
+			if version == 3 || version == 4 {
+				if typeName == "outcome-summaries" && records != planned {
+					return fmt.Sprintf("SUCCEEDED Run outcome-summaries records (%d) differ from plannedCases (%d)", records, planned)
+				}
+				if typeName == "latency-samples" {
+					attempted, _ := exactInt64(functional["attemptedCases"])
+					if records != attempted {
+						return fmt.Sprintf("SUCCEEDED Run latency-samples records (%d) differ from attemptedCases (%d)", records, attempted)
+					}
+				}
+			}
+		}
+		if !seen["latency-samples"] || !seen["outcome-summaries"] {
+			return "SUCCEEDED Run is missing required latency-samples or outcome-summaries artifact descriptors"
+		}
+	}
+
+	if version == 3 {
+		if defect := screeningAPIMeasurementDefect(benchmark, resolved, planned); defect != "" {
+			return defect
+		}
+	}
+	if version == 4 {
+		if defect := paymentSourceDefect(definition, resolved, planned); defect != "" {
+			return defect
+		}
+	}
+	return ""
+}
+
+func latencyStatisticsDefect(latency map[string]any, label string) string {
+	if latency == nil {
+		return "SUCCEEDED Run " + label + " is missing"
+	}
+	count, ok := exactInt64(latency["count"])
+	if !ok || count < 1 || count > 10000 {
+		return "SUCCEEDED Run " + label + ".count is outside 1..10000"
+	}
+	for _, key := range []string{"minimumNs", "meanNs", "medianNs", "p95Ns", "p99Ns", "p999Ns", "maximumNs"} {
+		if _, ok := exactNonNegativeInt(latency, key); !ok {
+			return "SUCCEEDED Run " + label + "." + key + " is missing or negative"
+		}
+	}
+	minimum, _ := exactInt64(latency["minimumNs"])
+	maximum, _ := exactInt64(latency["maximumNs"])
+	if maximum < minimum {
+		return "SUCCEEDED Run " + label + ".maximumNs is below minimumNs"
+	}
+	if stringAt(latency, "method") != latencyMethodNearestRank {
+		return "SUCCEEDED Run " + label + ".method differs from the nearest-rank contract"
+	}
+	return ""
+}
+
+func artifactMetadataDefect(artifact map[string]any) string {
+	path := stringAt(artifact, "path")
+	if path == "" || strings.HasPrefix(path, "/") {
+		return "artifact path is not a safe relative path"
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return "artifact path contains an unsafe segment"
+		}
+	}
+	switch stringAt(artifact, "type") {
+	case "latency-samples", "outcome-summaries", "m1-native-benchmark-report":
+	default:
+		return "artifact type is not a known sidecar type"
+	}
+	switch stringAt(artifact, "formatVersion") {
+	case "screeninglab-latency-jsonl-v1", "screeninglab-outcome-summary-jsonl-v1", "screeninglab-benchmark-report-v1":
+	default:
+		return "artifact formatVersion is not supported"
+	}
+	if !isLowerHex64(stringAt(artifact, "sha256")) {
+		return "artifact sha256 is missing or invalid"
+	}
+	size, ok := exactInt64(artifact["bytes"])
+	if !ok || size < 0 || size > MaxArtifactBytes {
+		return "artifact bytes is outside 0..67108864"
+	}
+	records, ok := exactInt64(artifact["records"])
+	if !ok || records < 1 {
+		return "artifact records must be at least 1"
+	}
+	return ""
+}
+
+func screeningAPIMeasurementDefect(benchmark, resolved map[string]any, planned int64) string {
+	m := pathObject(benchmark, "screeningApiMeasurement")
+	if m == nil {
+		return "SUCCEEDED v3 benchmarkResult.screeningApiMeasurement is missing"
+	}
+	if stringAt(m, "executionState") != "CAPTURED" {
+		return "SUCCEEDED v3 screeningApiMeasurement.executionState is not CAPTURED"
+	}
+	for _, key := range []string{"executionModel", "measurementBoundary", "monotonicClock", "collectionMethod", "processLifecycle", "units"} {
+		if stringAt(m, key) == "" {
+			return "SUCCEEDED v3 screeningApiMeasurement." + key + " is missing"
+		}
+	}
+	cc, ok := exactInt64(m["configuredConcurrency"])
+	if !ok || (cc != 1 && cc != 2 && cc != 4) {
+		return "SUCCEEDED v3 configuredConcurrency is not one of 1, 2, 4"
+	}
+	peak, ok := exactInt64(m["peakObservedInFlight"])
+	if !ok || peak < 1 || peak > cc {
+		return "SUCCEEDED v3 peakObservedInFlight is outside configured concurrency"
+	}
+	elapsed, ok := exactInt64(m["measuredElapsedNs"])
+	if !ok || elapsed <= 0 {
+		return "SUCCEEDED v3 measuredElapsedNs must be positive"
+	}
+	for _, key := range []string{"attemptedRequests", "completedResponses", "validOutcomes", "verifiedOutcomes"} {
+		value, ok := exactInt64(m[key])
+		if !ok || value != planned || value != 1000 {
+			return fmt.Sprintf("SUCCEEDED v3 screeningApiMeasurement.%s does not reconcile to plannedCases (1000)", key)
+		}
+	}
+	seconds := float64(elapsed) / 1e9
+	for _, key := range []string{"attemptedRequestsPerSecond", "completedResponsesPerSecond", "validOutcomesPerSecond"} {
+		rate, ok := positiveNumber(m, key)
+		if !ok || math.Abs(rate-float64(planned)/seconds) > math.Max(1e-9, rate*1e-12) {
+			return "SUCCEEDED v3 " + key + " does not match the measured elapsed denominator"
+		}
+	}
+	if defect := latencyStatisticsDefect(pathObject(m, "requestLatency"), "screeningApiMeasurement.requestLatency"); defect != "" {
+		return defect
+	}
+	if count, _ := exactInt64(pathObject(m, "requestLatency")["count"]); count != planned {
+		return "SUCCEEDED v3 requestLatency.count differs from plannedCases"
+	}
+	for _, key := range []string{"postMeasurementVerificationNs", "postMeasurementPersistenceNs"} {
+		if _, ok := exactNonNegativeInt(m, key); !ok {
+			return "SUCCEEDED v3 screeningApiMeasurement." + key + " is missing or negative"
+		}
+	}
+	endToEnd, ok := exactInt64(m["endToEndVerifiedWorkloadElapsedNs"])
+	if !ok || endToEnd < elapsed {
+		return "SUCCEEDED v3 endToEndVerifiedWorkloadElapsedNs is missing or below measuredElapsedNs"
+	}
+	if stringAt(m, "endToEndBoundary") == "" {
+		return "SUCCEEDED v3 endToEndBoundary is missing"
+	}
+	warmupAttempted, ok1 := exactInt64(m["warmupAttemptedRequests"])
+	warmupVerified, ok2 := exactInt64(m["warmupVerifiedOutcomes"])
+	warmupElapsed, ok3 := exactInt64(m["warmupElapsedNs"])
+	if !ok1 || !ok2 || !ok3 || warmupAttempted != planned || warmupVerified != planned || warmupElapsed <= 0 {
+		return "SUCCEEDED v3 warmup counts or warmupElapsedNs do not reconcile to a complete pass"
+	}
+	apiExecution := pathObject(resolved, "apiExecution")
+	apiCC, ccOK := exactInt64(apiExecution["configuredConcurrency"])
+	if apiExecution == nil || !ccOK || apiCC != cc || stringAt(apiExecution, "executionModel") != "closed-loop-concurrent-v1" {
+		return "SUCCEEDED v3 resolvedInputs.apiExecution does not match screeningApiMeasurement concurrency/model"
+	}
+	return ""
+}
+
+func paymentSourceDefect(definition, resolved map[string]any, planned int64) string {
+	jobSource := pathObject(definition, "paymentSource")
+	jobRef := pathObject(jobSource, "reference")
+	if jobSource == nil || jobRef == nil || stringAt(jobRef, "id") == "" || stringAt(jobRef, "version") == "" {
+		return "SUCCEEDED v4 jobDefinition.paymentSource reference is incomplete"
+	}
+	if !isLowerHex64(stringAt(jobRef, "manifestSha256")) || !isLowerHex64(stringAt(jobRef, "configurationFingerprint")) {
+		return "SUCCEEDED v4 jobDefinition.paymentSource reference digests are invalid"
+	}
+	jobStart, ok1 := exactInt64(jobSource["start"])
+	jobCount, ok2 := exactInt64(jobSource["count"])
+	if !ok1 || !ok2 || jobStart < 0 || jobCount < 1 {
+		return "SUCCEEDED v4 jobDefinition.paymentSource range is invalid"
+	}
+	paymentSource := pathObject(resolved, "paymentSource")
+	selection := pathObject(paymentSource, "selection")
+	selectedRef := pathObject(selection, "reference")
+	if paymentSource == nil || selection == nil || selectedRef == nil {
+		return "SUCCEEDED v4 resolvedInputs.paymentSource.selection is incomplete"
+	}
+	selStart, ok1 := exactInt64(selection["start"])
+	selCount, ok2 := exactInt64(selection["count"])
+	if !ok1 || !ok2 || selStart != jobStart || selCount != jobCount || selCount != planned {
+		return "SUCCEEDED v4 paymentSource selection range/count does not reconcile with jobDefinition and plannedCases"
+	}
+	for _, key := range []string{"id", "version", "manifestSha256", "configurationFingerprint"} {
+		if stringAt(selectedRef, key) == "" || stringAt(selectedRef, key) != stringAt(jobRef, key) {
+			return "SUCCEEDED v4 selected payment reference." + key + " differs from jobDefinition.paymentSource"
+		}
+	}
+	if !isLowerHex64(stringAt(paymentSource, "consumedSha256")) || !isLowerHex64(stringAt(paymentSource, "truthSha256")) {
+		return "SUCCEEDED v4 paymentSource consumedSha256 or truthSha256 is invalid"
+	}
+	if stringAt(paymentSource, "oracle", "id") == "" || stringAt(paymentSource, "oracle", "version") == "" {
+		return "SUCCEEDED v4 paymentSource.oracle identity is missing"
+	}
+	controlSHA := stringAt(resolved, "controlSet", "manifestSha256")
+	if !isLowerHex64(controlSHA) || stringAt(jobSource, "controlSetManifestSha256") != controlSHA || stringAt(selection, "controlSetManifestSha256") != controlSHA {
+		return "SUCCEEDED v4 paymentSource controlSetManifestSha256 does not reconcile with resolvedInputs.controlSet"
+	}
+	representation := stringAt(selection, "representation")
+	if (representation != "virtual" && representation != "materialized") || (stringAt(jobSource, "representation") != "" && stringAt(jobSource, "representation") != representation) {
+		return "SUCCEEDED v4 paymentSource representation is invalid or differs from jobDefinition"
+	}
+	materialization, hasMaterialization := selection["materialization"]
+	if representation == "materialized" {
+		materializationMap, ok := materialization.(map[string]any)
+		if !hasMaterialization || !ok || pathObject(materializationMap, "workload") == nil || pathObject(materializationMap, "format") == nil || !isLowerHex64(stringAt(materializationMap, "manifestSha256")) {
+			return "SUCCEEDED v4 materialized paymentSource is missing a valid materialization reference"
+		}
+	} else if hasMaterialization {
+		return "SUCCEEDED v4 virtual paymentSource must not carry a materialization reference"
+	}
+	effectiveness := pathObject(paymentSource, "effectiveness")
+	if effectiveness == nil {
+		return "SUCCEEDED v4 resolvedInputs.paymentSource.effectiveness is missing"
+	}
+	for _, key := range []string{"listedWithExpectedEvidence", "listedWithoutExpectedEvidence", "unlistedWithExpectedEvidence", "unlistedWithoutExpectedEvidence"} {
+		if _, ok := exactNonNegativeInt(effectiveness, key); !ok {
+			return "SUCCEEDED v4 paymentSource.effectiveness." + key + " is missing or negative"
+		}
+	}
+	return ""
 }
 
 func deduplicateRunCopies(records []RunRecord) []RunRecord {

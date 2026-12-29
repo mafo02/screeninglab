@@ -145,7 +145,7 @@ func ReadEvidenceRecord(runFile string, ref ArtifactRef, ordinal int64) (string,
 	var at int64
 	for scanner.Scan() {
 		if at == ordinal {
-			return safeText(string(scanner.Bytes()), MaxEvidenceLine), nil
+			return string(scanner.Bytes()), nil
 		}
 		at++
 	}

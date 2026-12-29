@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -245,13 +246,25 @@ func TestRenderSixViewsAndSmallTerminalGuidance(t *testing.T) {
 }
 
 func TestPublicationFileReadEntersExplicitPreviewState(t *testing.T) {
-	model := NewModel(Config{})
+	path := filepath.Join(t.TempDir(), "publish.json")
+	body := []byte(`{"identity":{"id":"example","version":"1"}}`)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	model := NewModel(Config{ListDataURL: "http://list-data"})
+	model.view, model.dataMode = DataView, "datasets"
+	_, _ = model.dataKey("p")
+	model.input = path
+	updated, command := model.updatePrompt(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	model = updated.(Model)
+	if command == nil || !model.readInFlight {
+		t.Fatal("publication file read was not started with an immutable intent")
+	}
+	msg := command()
 	model.busy = true
-	model.filePendingEndpoint = "http://list-data"
-	model.filePendingRoute = "/v1/datasets/publish"
-	updated, _ := model.Update(fileReadMsg{kind: "publication", path: "publish.json", data: []byte(`{"identity":{"id":"example","version":"1"}}`)})
+	updated, _ = model.Update(msg)
 	result := updated.(Model)
-	if !result.busy || !result.filePreview || string(result.filePendingBytes) != `{"identity":{"id":"example","version":"1"}}` {
+	if !result.busy || !result.filePreview || string(result.filePendingBytes) != string(body) {
 		t.Fatalf("publication file did not become an explicit preview: %#v", result)
 	}
 	if !strings.Contains(result.View().Content, "MUTATION PREVIEW") {
@@ -515,11 +528,13 @@ func TestInitialRefreshAndFirstRowPreviewKeyboard(t *testing.T) {
 	if len(model.snapshot.Runs) != 1 || model.snapshot.Runs[0].Status != "SUCCEEDED" {
 		t.Fatalf("initial inventory was rejected or misclassified: %#v", model.snapshot.Runs)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("{\"manifest\":\"first\"}")) }))
+	manifest := []byte(`{"identity":{"id":"first","version":"1"},"configurationFingerprint":"cfg-1"}`)
+	manifestSHA := sha256.Sum256(manifest)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(manifest) }))
 	defer server.Close()
 	model.config.ListDataURL = server.URL
 	model.view = DataView
-	model.snapshot.Datasets = []Item{{Title: "first / 1", Raw: map[string]any{"reference": map[string]any{"id": "first", "version": "1"}}}}
+	model.snapshot.Datasets = []Item{{Title: "first / 1", Raw: map[string]any{"reference": map[string]any{"id": "first", "version": "1", "manifestSha256": hex.EncodeToString(manifestSHA[:]), "configurationFingerprint": "cfg-1"}}}}
 	updated, command := model.Update(press('V'))
 	model = *updated.(*Model)
 	if command == nil || !strings.Contains(model.View().Content, "› first / 1") {
@@ -527,8 +542,8 @@ func TestInitialRefreshAndFirstRowPreviewKeyboard(t *testing.T) {
 	}
 	updated, _ = model.Update(command())
 	model = updated.(Model)
-	if model.detail == nil || !strings.Contains(model.View().Content, "manifest") {
-		t.Fatal("first-row preview response was discarded")
+	if model.detail == nil || !strings.Contains(model.View().Content, "manifest") || !strings.Contains(model.View().Content, "VERIFIED") {
+		t.Fatal("verified first-row manifest preview response was discarded or not labeled verified")
 	}
 }
 
@@ -676,8 +691,9 @@ func TestCompleteContractRunAndIncompleteSuccessAttribution(t *testing.T) {
 }
 
 func TestPaymentPreviewPartialPagesAndMaterializationConfirmation(t *testing.T) {
-	manifest := []byte(`{"identity":{"id":"pay","version":"1"},"paymentCount":7}`)
+	manifest := []byte(`{"identity":{"id":"pay","version":"1"},"configurationFingerprint":"cfg-pay","paymentCount":7}`)
 	sha := sha256.Sum256(manifest)
+	manifestDigest := hex.EncodeToString(sha[:])
 	var requested []string
 	posted := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -689,8 +705,20 @@ func TestPaymentPreviewPartialPagesAndMaterializationConfirmation(t *testing.T) 
 				_, _ = w.Write([]byte(`{"schemaVersion":"example","identity":{"id":"pay"}}`))
 			}
 		case "/v1/workloads/payments":
-			requested = append(requested, r.URL.Query().Get("start")+"+"+r.URL.Query().Get("count"))
-			_, _ = w.Write([]byte(`{"items":[]}`))
+			q := r.URL.Query()
+			requested = append(requested, q.Get("start")+"+"+q.Get("count"))
+			start, _ := strconv.ParseInt(q.Get("start"), 10, 64)
+			count, _ := strconv.ParseInt(q.Get("count"), 10, 64)
+			records := make([]map[string]any, count)
+			for i := range records {
+				records[i] = map[string]any{"ordinal": start + int64(i)}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"workload":       map[string]any{"id": "pay", "version": "1", "manifestSha256": manifestDigest, "configurationFingerprint": "cfg-pay"},
+				"representation": "virtual",
+				"start":          start,
+				"records":        records,
+			})
 		case "/v1/workloads/materialize":
 			posted++
 			w.WriteHeader(http.StatusCreated)
@@ -704,7 +732,7 @@ func TestPaymentPreviewPartialPagesAndMaterializationConfirmation(t *testing.T) 
 	defer server.Close()
 	model := NewModel(Config{PaymentDataURL: server.URL, RequestTimeout: time.Second, OperationTimeout: time.Second})
 	model.view, model.dataMode = DataView, "payments"
-	model.snapshot.PaymentWorkloads = []Item{{Title: "pay / 1", Raw: map[string]any{"reference": map[string]any{"id": "pay", "version": "1", "manifestSha256": hex.EncodeToString(sha[:])}}}}
+	model.snapshot.PaymentWorkloads = []Item{{Title: "pay / 1", Raw: map[string]any{"reference": map[string]any{"id": "pay", "version": "1", "manifestSha256": manifestDigest, "configurationFingerprint": "cfg-pay"}}}}
 	updated, command := model.Update(press('v'))
 	model = *updated.(*Model)
 	if command == nil {
@@ -712,16 +740,16 @@ func TestPaymentPreviewPartialPagesAndMaterializationConfirmation(t *testing.T) 
 	}
 	updated, _ = model.Update(command())
 	model = updated.(Model)
-	if model.detail == nil || !strings.Contains(model.View().Content, "range 0+5") {
-		t.Fatal("first preview was not rendered")
+	if model.detail == nil || !strings.Contains(model.View().Content, "range 0+5") || !strings.Contains(model.View().Content, "VERIFIED") {
+		t.Fatalf("first verified preview was not rendered: %s", model.View().Content)
 	}
 	model.detail = nil
 	updated, command = model.Update(press(']'))
 	model = *updated.(*Model)
 	updated, _ = model.Update(command())
 	model = updated.(Model)
-	if len(requested) != 2 || requested[0] != "0+5" || requested[1] != "5+2" || !strings.Contains(model.View().Content, "range 5+2") {
-		t.Fatalf("final partial page not supported: %v", requested)
+	if len(requested) != 2 || requested[0] != "0+5" || requested[1] != "5+2" || !strings.Contains(model.View().Content, "range 5+2") || !strings.Contains(model.View().Content, "VERIFIED") {
+		t.Fatalf("final partial page not supported or not verified: %v", requested)
 	}
 	model.detail = nil
 	updated, _ = model.Update(press('m'))
@@ -846,11 +874,11 @@ func TestKeyboardManagerInequivalenceIsRendered(t *testing.T) {
 
 func TestPreviewBackgroundWorkIsBoundedAndCorrelated(t *testing.T) {
 	model := NewModel(Config{})
-	first := model.artifactPreviewCommand("http://unused", "/artifact", nil, "first", "", 1024)
+	first := model.artifactPreviewCommand("http://unused", "/artifact", nil, "first", "", 1024, nil)
 	if first == nil || !model.previewInFlight {
 		t.Fatal("first preview was not admitted")
 	}
-	if second := model.artifactPreviewCommand("http://unused", "/artifact", nil, "second", "", 1024); second != nil {
+	if second := model.artifactPreviewCommand("http://unused", "/artifact", nil, "second", "", 1024, nil); second != nil {
 		t.Fatal("concurrent preview was admitted")
 	}
 	updated, _ := model.Update(previewMsg{id: model.previewID + 1})

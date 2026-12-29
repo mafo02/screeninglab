@@ -56,8 +56,13 @@ least 76×18 terminal cells and rearranges Run rows for narrow terminals.
   identity truth. `]` and `[` move through bounded pages, including the final
   partial page. `V` opens the manifest, `S` the exact workload specification,
   and `M` the materialization state. `m` opens an exact request preview; Enter
-  confirms one materialization. The Manager and fabric responses provide exact
-  references and physical representation.
+  confirms one materialization. Manifest and specification previews are labeled
+  `VERIFIED` only when manifest bytes, identity and fingerprints match the
+  selected reference digest and specification bytes match the manifest payload
+  descriptor. Payment range previews verify virtual representation, range and
+  workload attribution; `M` verifies materialization workload and format
+  attribution. Contradictory responses are rejected and shown as `UNVERIFIED`;
+  previews lacking a bound `manifestSha256` are explicitly `UNVERIFIED`.
 * **Runs** toggles Jobs and history with Tab. Jobs show immutable identity,
   workload, target and profile; `s` submits a selected Job. In history, `/`
   filters, `w`/`n`/`o`/`s` sort by workload/node/status/time; in Jobs,
@@ -74,9 +79,13 @@ least 76×18 terminal cells and rearranges Run rows for narrow terminals.
   `s` saves a local copy of a returned comparison.
 
 Run details show recorded status and attribution, functional counts,
-measurement scope and unavailable metrics. Press `e` to open artifact
-descriptors. JSONL sidecars are streamed one record at a time after a bounded
-integrity/record-count pass; left/right navigate records. Paths must remain
+measurement scope and unavailable metrics. A claimed SUCCEEDED record whose
+mandatory evidence or functional counter invariants fail is labelled
+`INVALID RECORD (claimed SUCCEEDED)` with its defect diagnostic. Press `e` to
+open artifact descriptors. JSONL sidecars are streamed one record at a time
+after a bounded integrity/record-count pass; left/right navigate records.
+Each evidence record within the 16 MiB line bound is displayed in full and
+wrapped to terminal width without character truncation. Paths must remain
 inside the selected Run directory, and evidence is never modified. The TUI
 supports Run schema v1–v4. Offline history and retained comparisons work with
 services stopped; a new authoritative comparison requires the Manager.
@@ -108,7 +117,12 @@ authority to change retained Run evidence.
 
 Publication request ceilings follow the owning services: List Data 64 KiB,
 Control Set Repository 64 MiB, and Payment Data 48 MiB. Mutation responses
-are separately bounded to 1 MiB. A `durability_uncertain` response is shown
+are separately bounded to 1 MiB. Each publication or materialization
+confirmation is bound to one immutable intent (endpoint, route, request
+bound, source path and exact bytes); switching or cancelling the workflow
+invalidates its earlier read, and a delayed read cannot replace a newer
+reviewed preview or redirect its destination. Local file reads admit one
+in-flight read at a time. A `durability_uncertain` response is shown
 with its available entry/reference data; refresh the exact identity to reconcile
 without automatically repeating the mutation. Health distinguishes timeouts,
 unreachable services, unhealthy HTTP responses and malformed responses.

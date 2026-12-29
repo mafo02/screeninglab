@@ -34,6 +34,8 @@ func (m Model) updateKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.filePreview {
 		if key == "esc" {
+			m.publicationSeq++
+			m.publicationIntent = nil
 			m.filePreview = false
 			m.filePendingBytes = nil
 			m.message = "Mutation cancelled; no request was sent."
@@ -44,9 +46,27 @@ func (m Model) updateKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.message = "Another operation is still in flight; this reviewed request has not been submitted."
 				return m, nil
 			}
+			intent := m.publicationIntent
+			if intent == nil || intent.stage != "ready" || len(intent.data) == 0 || intent.endpoint == "" || intent.route == "" ||
+				intent.endpoint != m.filePendingEndpoint || intent.route != m.filePendingRoute {
+				m.publicationSeq++
+				m.publicationIntent = nil
+				m.filePreview = false
+				m.filePendingBytes = nil
+				m.message = "Reviewed publication intent is no longer current; no request was sent. Review the request again."
+				return m, nil
+			}
+			endpoint, route := intent.endpoint, intent.route
+			data := append([]byte(nil), intent.data...)
+			limit := intent.responseLimit
+			if limit <= 0 {
+				limit = publicationMutationResponseLimit
+			}
 			m.filePreview = false
-			limit := int64(1 << 20)
-			return m, m.beginSubmission("mutation", m.filePendingEndpoint, m.filePendingRoute, m.filePendingBytes, limit, "submitting reviewed request file")
+			m.publicationIntent = nil
+			m.filePendingBytes = nil
+			m.publicationSeq++
+			return m, m.beginSubmission("mutation", endpoint, route, data, limit, "submitting reviewed request file")
 		}
 		return m, nil
 	}
@@ -118,6 +138,12 @@ func (m Model) updateKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m Model) updatePrompt(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := message.String()
 	if key == "esc" {
+		if m.inputMode == "control-route" || m.inputMode == "publication-file" {
+			m.publicationSeq++
+			m.publicationIntent = nil
+			m.filePreview = false
+			m.filePendingBytes = nil
+		}
 		m.inputMode = ""
 		m.builder = nil
 		m.message = "Input cancelled; no service mutation was sent."
@@ -176,11 +202,19 @@ func (m Model) updatePrompt(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.message = "Choose 1 for the existing inline publication or 2 for exact List Data-backed publication."
 				return m, nil
 			}
-			m.filePendingEndpoint = m.config.RepositoryURL
-			if value == "1" {
-				m.filePendingRoute = "/v1/control-sets/publish"
-			} else {
-				m.filePendingRoute = "/v2/control-sets/publish"
+			endpoint := m.config.RepositoryURL
+			route := "/v1/control-sets/publish"
+			if value == "2" {
+				route = "/v2/control-sets/publish"
+			}
+			m.publicationSeq++
+			m.filePendingEndpoint, m.filePendingRoute = endpoint, route
+			m.filePendingBytes = nil
+			m.filePreview = false
+			m.publicationIntent = &publicationIntent{
+				endpoint: endpoint, route: route,
+				limit: publicationRequestLimit(route), responseLimit: publicationMutationResponseLimit,
+				stage: "route",
 			}
 			m.inputMode, m.inputLabel, m.input, m.inputMax = "publication-file", "Canonical Control Set request file", "", 600
 		case "publication-file", "job-file", "import-run", "comparison-file", "export-file":
@@ -193,9 +227,24 @@ func (m Model) updatePrompt(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			kind, limit := m.inputMode, int64(MaxRunRecordBytes)
+			var intentID uint64
 			if kind == "publication-file" {
-				limit = m.pendingLimit()
+				intent := m.publicationIntent
+				if intent == nil || intent.stage != "route" || intent.endpoint != m.filePendingEndpoint || intent.route != m.filePendingRoute {
+					m.publicationSeq++
+					m.publicationIntent = nil
+					m.inputMode = ""
+					m.message = "Publication destination changed or is no longer current; no file was read. Choose the publication workflow again."
+					return m, nil
+				}
+				limit = intent.limit
 				kind = "publication"
+				next := *intent
+				next.path = value
+				next.stage = "reading"
+				m.publicationSeq++
+				intentID = m.publicationSeq
+				m.publicationIntent = &next
 			}
 			if kind == "job-file" {
 				kind, limit = "job", 1<<20
@@ -217,7 +266,7 @@ func (m Model) updatePrompt(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.inputMode = ""
 			m.readID++
 			m.readInFlight = true
-			return m, m.readFileCommand(kind, path, limit)
+			return m, m.readFileCommand(kind, path, limit, intentID)
 		case "builder":
 			if value == "" {
 				m.message = "Value is required."
@@ -302,6 +351,11 @@ func (m *Model) enterKey() (tea.Model, tea.Cmd) {
 		m.selection[RunsView] = runKey(run)
 		m.activeRun = &run
 		m.activeArtifacts = nil
+		m.evidenceID++
+		m.evidenceInFlight = false
+		m.activeArtifactKey = ""
+		m.activeArtifactStatus = ""
+		m.activeArtifactText = ""
 		m.setDetail("Loading Run "+run.ID+" · bounded local read", "run", []string{"Reading and validating the selected retained record…"})
 		return m, m.runDetailCommand(run)
 	}
@@ -312,6 +366,10 @@ func (m *Model) enterKey() (tea.Model, tea.Cmd) {
 func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 	if key == "esc" {
 		if m.detail.kind == "evidence" || m.detail.kind == "artifacts" {
+			m.evidenceID++
+			m.evidenceInFlight = false
+			m.activeArtifactKey = ""
+			m.activeArtifactText = ""
 			if m.activeRun != nil {
 				m.setDetail("Run "+m.activeRun.ID+" · "+m.activeRun.Status, "run", []string{"Reloading retained Run detail…"})
 				return m, m.runDetailCommand(*m.activeRun)
@@ -327,6 +385,10 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 		if (key == "down" || key == "j") && m.activeArtifact+1 < len(m.activeArtifacts) {
 			m.activeArtifact++
 		}
+		m.evidenceID++
+		m.evidenceInFlight = false
+		m.activeArtifactKey = ""
+		m.activeArtifactText = ""
 		m.detail.offset = max(0, m.activeArtifact-1)
 		return m, nil
 	}
@@ -374,13 +436,15 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 			if m.activeArtifact < 0 || m.activeArtifact >= len(m.activeArtifacts) {
 				return m, nil
 			}
-			run, ok := m.selectedRun()
-			if !ok {
+			if m.activeRun == nil {
+				m.message = "The Run owning these artifacts is no longer active; reopen its detail."
 				return m, nil
 			}
+			run := *m.activeRun
 			ref := m.activeArtifacts[m.activeArtifact]
 			m.activeArtifactKey = runKey(run) + "|" + ref.Path
 			m.activeArtifactStatus = "verification running…"
+			m.activeArtifactText = ""
 			m.evidenceID++
 			m.evidenceInFlight = true
 			return m, m.verifyArtifactCommand(run, ref)
@@ -451,6 +515,10 @@ func (m *Model) controlSetKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key == "p" {
+		m.publicationSeq++
+		m.publicationIntent = nil
+		m.filePreview = false
+		m.filePendingBytes = nil
 		m.inputMode, m.inputLabel, m.input = "control-route", "Control Set publication contract: 1 inline v1 · 2 List Data-backed v2", "1"
 		m.inputMax = 1
 		return m, nil
@@ -465,7 +533,7 @@ func (m *Model) controlSetKey(key string) (tea.Model, tea.Cmd) {
 			ref = row.Raw
 		}
 		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}, "file": {"manifest.json"}}
-		return m, m.artifactPreviewCommand(m.config.RepositoryURL, "/v1/control-sets/artifact", query, "Exact Control Set manifest preview", row.Key, 1<<20)
+		return m, m.artifactPreviewCommand(m.config.RepositoryURL, "/v1/control-sets/artifact", query, "Exact Control Set manifest preview", row.Key, 1<<20, ref)
 	}
 	return m, nil
 }
@@ -492,12 +560,22 @@ func (m *Model) dataKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key == "p" {
+		m.publicationSeq++
+		var endpoint, route string
 		if m.dataMode == "payments" {
-			m.filePendingEndpoint, m.filePendingRoute = m.config.PaymentDataURL, "/v1/workloads/publish"
+			endpoint, route = m.config.PaymentDataURL, "/v1/workloads/publish"
 			m.inputMode, m.inputLabel, m.input, m.inputMax = "publication-file", "Complete Payment Data publication request file", "", int(MaxPaymentJSON)
 		} else {
-			m.filePendingEndpoint, m.filePendingRoute = m.config.ListDataURL, "/v1/datasets/publish"
+			endpoint, route = m.config.ListDataURL, "/v1/datasets/publish"
 			m.inputMode, m.inputLabel, m.input, m.inputMax = "publication-file", "Canonical List Data publication request file", "", int(MaxListJSON)
+		}
+		m.filePendingEndpoint, m.filePendingRoute = endpoint, route
+		m.filePendingBytes = nil
+		m.filePreview = false
+		m.publicationIntent = &publicationIntent{
+			endpoint: endpoint, route: route,
+			limit: publicationRequestLimit(route), responseLimit: publicationMutationResponseLimit,
+			stage: "route",
 		}
 		return m, nil
 	}
@@ -520,9 +598,15 @@ func (m *Model) dataKey(key string) (tea.Model, tea.Cmd) {
 			m.message = err.Error()
 			return m, nil
 		}
+		m.publicationSeq++
 		m.filePendingEndpoint, m.filePendingRoute, m.filePendingBytes = m.config.PaymentDataURL, "/v1/workloads/materialize", body
 		m.filePendingPath = "selected logical workload " + row.Title
 		m.filePreview = true
+		m.publicationIntent = &publicationIntent{
+			endpoint: m.config.PaymentDataURL, route: "/v1/workloads/materialize",
+			limit: MaxPaymentJSON, responseLimit: publicationMutationResponseLimit,
+			path: m.filePendingPath, data: append([]byte(nil), body...), stage: "ready",
+		}
 		m.message = "Review exact materialization reference; Enter submits once or Esc cancels."
 		return m, nil
 	}
@@ -561,10 +645,10 @@ func (m *Model) dataKey(key string) (tea.Model, tea.Cmd) {
 		}
 		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}}
 		if key == "M" {
-			return m, m.artifactPreviewCommand(m.config.PaymentDataURL, "/v1/workloads/materialization", query, "Exact materialization state", row.Key, 1<<20)
+			return m, m.artifactPreviewCommand(m.config.PaymentDataURL, "/v1/workloads/materialization", query, "Exact materialization state", row.Key, 1<<20, ref)
 		}
 		query.Set("file", "specification.json")
-		return m, m.artifactPreviewCommand(m.config.PaymentDataURL, "/v1/workloads/artifact", query, "Exact workload specification", row.Key, 256<<10)
+		return m, m.artifactPreviewCommand(m.config.PaymentDataURL, "/v1/workloads/artifact", query, "Exact workload specification", row.Key, 256<<10, ref)
 	}
 	if (key == "v" || key == "V") && m.dataMode == "datasets" {
 		row, ok := m.selectedRow()
@@ -576,7 +660,7 @@ func (m *Model) dataKey(key string) (tea.Model, tea.Cmd) {
 			ref = row.Raw
 		}
 		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}, "file": {"manifest.json"}}
-		return m, m.artifactPreviewCommand(m.config.ListDataURL, "/v1/datasets/artifact", query, "Exact List Data manifest preview", row.Key, 1<<20)
+		return m, m.artifactPreviewCommand(m.config.ListDataURL, "/v1/datasets/artifact", query, "Exact List Data manifest preview", row.Key, 1<<20, ref)
 	}
 	if key == "V" && m.dataMode == "payments" {
 		row, ok := m.selectedRow()
@@ -588,7 +672,7 @@ func (m *Model) dataKey(key string) (tea.Model, tea.Cmd) {
 			ref = row.Raw
 		}
 		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}, "file": {"manifest.json"}}
-		return m, m.artifactPreviewCommand(m.config.PaymentDataURL, "/v1/workloads/artifact", query, "Exact Payment Data manifest · counts, generator, policy and correlations", row.Key, 1<<20)
+		return m, m.artifactPreviewCommand(m.config.PaymentDataURL, "/v1/workloads/artifact", query, "Exact Payment Data manifest · counts, generator, policy and correlations", row.Key, 1<<20, ref)
 	}
 	return m, nil
 }
@@ -704,17 +788,25 @@ func (m *Model) compareKey(key string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) pendingLimit() int64 {
-	if strings.HasPrefix(m.filePendingRoute, "/v1/workloads/") {
+	return publicationRequestLimit(m.filePendingRoute)
+}
+
+func publicationRequestLimit(route string) int64 {
+	if strings.HasPrefix(route, "/v1/workloads/") {
 		return MaxPaymentJSON
 	}
-	if m.filePendingRoute == "/v1/datasets/publish" {
+	if route == "/v1/datasets/publish" {
 		return 64 << 10
 	}
-	if strings.HasPrefix(m.filePendingRoute, "/v1/control-sets/") || strings.HasPrefix(m.filePendingRoute, "/v2/control-sets/") {
+	if strings.HasPrefix(route, "/v1/control-sets/") || strings.HasPrefix(route, "/v2/control-sets/") {
 		return 64 << 20
 	}
 	return MaxManagerJSON
 }
+
+// publicationMutationResponseLimit keeps the B06 mutation response ceiling of
+// 1 MiB, separate from the per-service request file bound in publicationRequestLimit.
+const publicationMutationResponseLimit = 1 << 20
 
 func (m *Model) exportBytes() ([]byte, error) {
 	if m.detail != nil && m.detail.kind == "draft" && m.builder != nil {
@@ -779,19 +871,21 @@ func runDetailLines(run RunRecord, raw map[string]any) []string {
 
 func (m *Model) runDetailCommand(run RunRecord) teaCmd {
 	key := runKey(run)
+	m.runDetailID++
+	id := m.runDetailID
 	return func() teaMsg {
 		raw, data, err := readRunMap(run.Path)
 		if err != nil {
-			return runDetailMsg{key: key, err: err}
+			return runDetailMsg{id: id, key: key, err: err}
 		}
 		summary, err := summarizeRun(run.Path, run.Source, run.Local, raw, data)
 		if err != nil {
-			return runDetailMsg{key: key, err: err}
+			return runDetailMsg{id: id, key: key, err: err}
 		}
 		if summary.ID != run.ID || summary.Digest != run.Digest {
-			return runDetailMsg{key: key, err: errors.New("selected Run record changed after inventory refresh; refresh before inspection")}
+			return runDetailMsg{id: id, key: key, err: errors.New("selected Run record changed after inventory refresh; refresh before inspection")}
 		}
-		return runDetailMsg{key: key, lines: runDetailLines(run, raw), artifacts: artifactsFromRun(raw)}
+		return runDetailMsg{id: id, key: key, lines: runDetailLines(run, raw), artifacts: artifactsFromRun(raw)}
 	}
 }
 
