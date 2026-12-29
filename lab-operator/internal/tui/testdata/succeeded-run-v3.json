@@ -1,0 +1,447 @@
+{
+  "schemaVersion": "screeninglab-lab-run-result-v3",
+  "runId": "0bcf3cbf-7eed-4bb3-8e8d-04a9473c0584",
+  "status": "SUCCEEDED",
+  "phase": "FINALISING_RESULTS",
+  "job": {
+    "id": "reference-throughput-java-c4",
+    "version": "1"
+  },
+  "jobDefinitionSha256": "89755fee4047e43da0e7823d5bc1bf6c2b4c6495694518d8162ddbf3a9a6e94c",
+  "jobDefinition": {
+    "schemaVersion": "screeninglab-lab-job-v3",
+    "identity": {
+      "id": "reference-throughput-java-c4",
+      "version": "1"
+    },
+    "nodeId": "java-reference-01",
+    "controlSet": {
+      "id": "reference-v1-REF-06",
+      "version": "1",
+      "semanticFingerprint": "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d"
+    },
+    "fixture": {
+      "id": "reference-v1/REF-06",
+      "manifestSha256": "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7"
+    },
+    "workload": {
+      "type": "closed-loop-concurrent",
+      "passes": 1,
+      "concurrency": 4
+    },
+    "measurementProfile": {
+      "id": "api-throughput",
+      "version": "1"
+    },
+    "verification": {
+      "mode": "full-outcome"
+    },
+    "sourceSuite": {
+      "id": "m2-compatible-v1",
+      "version": "1",
+      "workloadId": "REF-06",
+      "suiteSha256": "1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee"
+    },
+    "warmupPasses": 1,
+    "retentionProfile": {
+      "id": "verified-digest",
+      "version": "1"
+    }
+  },
+  "startedAt": "2026-12-25T21:43:13.8769Z",
+  "completedAt": "2026-12-25T21:43:22.121575Z",
+  "resolvedInputs": {
+    "apiExecution": {
+      "executionModel": "closed-loop-concurrent-v1",
+      "configuredConcurrency": 4,
+      "warmupPasses": 1,
+      "verificationProfile": {
+        "id": "full-outcome",
+        "version": "1"
+      },
+      "retentionProfile": {
+        "id": "verified-digest",
+        "version": "1"
+      },
+      "requestTimeoutNs": 10000000000,
+      "connectionPolicy": "Go net/http default Transport; HTTP keep-alives enabled; MaxConnsPerHost=unbounded; MaxIdleConnsPerHost=2",
+      "maxRequestBytes": 1048576,
+      "maxResponseBytes": 16777216,
+      "aggregateCaptureBytes": 67108864
+    },
+    "controlSet": {
+      "id": "reference-v1-REF-06",
+      "version": "1",
+      "semanticFingerprint": "6d6c960d20845488a222ba5ea9e6e4b4d501785f10a4ffc10cf18ad0358a813d",
+      "manifestSha256": "93b377ead140f51cc62826367c189555cecd47f1529271c0c8469cb9be313e5d"
+    },
+    "datasetCount": 1,
+    "fixture": {
+      "id": "reference-v1/REF-06",
+      "manifestSha256": "3c5a1b170b8ceb9eed906788d15454f213a5788bd5683946b98fe5fe10fb5fc7",
+      "datasetSha256": "700834ee420c2e6683ce9fb0254909c9eb70669d8f6d7dbba9132e618c20bb96",
+      "policySha256": "8c8727e98a9680e5b50312b8cc26ffacca15468dfd90031120d9fa95e02a98ba",
+      "casesSha256": "5636fe5957f15554d45c520f496f3db0c091077e34541288a117aeb26a2a6c0d",
+      "caseCount": 1000
+    },
+    "measurementProfile": {
+      "id": "api-throughput",
+      "version": "1"
+    },
+    "nameOccurrenceCount": 3000,
+    "node": {
+      "nodeId": "java-reference-01",
+      "implementation": {
+        "name": "reference-screening-engine",
+        "version": "1"
+      },
+      "supportedApiVersions": {
+        "screening": [
+          "1",
+          "2"
+        ],
+        "nodeManagement": [
+          "1"
+        ]
+      },
+      "supportedArtifactVersions": [
+        "1"
+      ],
+      "capabilities": {
+        "semantic": [
+          {
+            "id": "EXACT_NAME",
+            "version": "1"
+          },
+          {
+            "id": "IDENTITY",
+            "version": "1"
+          },
+          {
+            "id": "NFC_LOWER_ROOT",
+            "version": "1"
+          }
+        ],
+        "operational": []
+      },
+      "implementationCharacteristics": [
+        {
+          "id": "exhaustive-reference",
+          "version": "1"
+        }
+      ],
+      "health": "HEALTHY",
+      "ready": false,
+      "preparedControlSetCount": 0,
+      "limits": {
+        "maxPreparedControlSets": 1,
+        "maxRequestBytes": 1048576,
+        "maxSubjectsPerRequest": 256
+      }
+    },
+    "policyCount": 1,
+    "requestCount": 1000,
+    "retentionProfile": {
+      "id": "verified-digest",
+      "version": "1"
+    },
+    "sourceRecordCount": 1000,
+    "sourceSuite": {
+      "id": "m2-compatible-v1",
+      "version": "1",
+      "workloadId": "REF-06",
+      "suiteSha256": "1c126a7d2daf9685a14a2426e6e176ffed521fb28a094af7292cdfcd5ec3c1ee"
+    },
+    "subjectsPerRequest": 4,
+    "verificationProfile": {
+      "id": "full-outcome",
+      "version": "1"
+    },
+    "warmupPasses": 1,
+    "workload": {
+      "type": "closed-loop-concurrent",
+      "passes": 1,
+      "concurrency": 4
+    }
+  },
+  "functionalResult": {
+    "plannedCases": 1000,
+    "attemptedCases": 1000,
+    "receivedValidDomainOutcomes": 1000,
+    "verifiedCases": 1000,
+    "matchingCases": 1000,
+    "mismatchingCases": 0,
+    "unexecutedCases": 0,
+    "outcomeStatusCounts": {
+      "COMPLETED": 1000
+    },
+    "outcomeDecisionCounts": {
+      "MATCH": 1000
+    },
+    "diagnosticSampleCount": 10,
+    "cases": []
+  },
+  "benchmarkResult": {
+    "measurementBoundary": "manager-screening-api-throughput",
+    "measurementProfile": {
+      "id": "api-throughput",
+      "version": "1"
+    },
+    "collectionMethod": "monotonic manager timing around HTTP request and complete response-body read",
+    "units": "nanoseconds",
+    "resolutionAndValidation": {
+      "available": true,
+      "durationNs": 116317166
+    },
+    "preparation": {
+      "available": true,
+      "durationNs": 24361250
+    },
+    "workloadElapsed": {
+      "available": true,
+      "durationNs": 8071225208
+    },
+    "perRequestRoundTripNs": [],
+    "minimumRoundTrip": {
+      "available": true,
+      "durationNs": 185542
+    },
+    "maximumRoundTrip": {
+      "available": true,
+      "durationNs": 2257500
+    },
+    "meanRoundTrip": {
+      "available": true,
+      "durationNs": 358600
+    },
+    "release": {
+      "available": true,
+      "durationNs": 460667
+    },
+    "totalRun": {
+      "available": true,
+      "durationNs": 8235580416
+    },
+    "warmup": {
+      "available": true,
+      "durationNs": 340991292
+    },
+    "latencyStatistics": {
+      "count": 1000,
+      "minimumNs": 185542,
+      "meanNs": 358600,
+      "medianNs": 273125,
+      "p95Ns": 815750,
+      "p99Ns": 1315292,
+      "p999Ns": 2215583,
+      "maximumNs": 2257500,
+      "method": "nearest-rank-ceil(p*N); low-sample tail percentiles are descriptive only"
+    },
+    "screeningApiMeasurement": {
+      "executionState": "CAPTURED",
+      "executionModel": "closed-loop-concurrent-v1",
+      "measurementBoundary": "manager-api-execution-window",
+      "monotonicClock": "Go time.Time monotonic component",
+      "collectionMethod": "per-attempt monotonic timer around HTTP request and complete bounded response-body read",
+      "processLifecycle": "process-reused-within-session",
+      "units": "nanoseconds",
+      "configuredConcurrency": 4,
+      "peakObservedInFlight": 4,
+      "warmupAttemptedRequests": 1000,
+      "warmupVerifiedOutcomes": 1000,
+      "warmupElapsedNs": 340991292,
+      "warmupRequestLatency": {
+        "count": 1000,
+        "minimumNs": 192709,
+        "meanNs": 387159,
+        "medianNs": 276667,
+        "p95Ns": 814000,
+        "p99Ns": 920292,
+        "p999Ns": 2433209,
+        "maximumNs": 2447583,
+        "method": "nearest-rank-ceil(p*N); low-sample tail percentiles are descriptive only"
+      },
+      "measuredElapsedNs": 90275417,
+      "attemptedRequests": 1000,
+      "completedResponses": 1000,
+      "validOutcomes": 1000,
+      "verifiedOutcomes": 1000,
+      "attemptedRequestsPerSecond": 11077.212747740617,
+      "completedResponsesPerSecond": 11077.212747740617,
+      "validOutcomesPerSecond": 11077.212747740617,
+      "requestLatency": {
+        "count": 1000,
+        "minimumNs": 185542,
+        "meanNs": 358600,
+        "medianNs": 273125,
+        "p95Ns": 815750,
+        "p99Ns": 1315292,
+        "p999Ns": 2215583,
+        "maximumNs": 2257500,
+        "method": "nearest-rank-ceil(p*N); low-sample tail percentiles are descriptive only"
+      },
+      "postMeasurementVerificationNs": 260227083,
+      "postMeasurementPersistenceNs": 7357362124,
+      "endToEndVerifiedWorkloadElapsedNs": 8071225208,
+      "endToEndBoundary": "first warmup worker release through verified outcome artifact persistence; excludes preparation, release, and terminal Run metadata publication"
+    }
+  },
+  "technicalPerformanceMetrics": {
+    "status": "BOUNDARY_OBSERVATIONS",
+    "baseline": {
+      "environment": {
+        "cpuModel": "unavailable",
+        "architecture": "aarch64",
+        "logicalCpuCount": 8,
+        "os": "Mac OS X",
+        "implementation": "reference-screening-engine:1",
+        "runtimeVersion": "27.0.1.1",
+        "physicalMemoryBytes": {
+          "value": 17179869184,
+          "available": true,
+          "scope": "host-constant",
+          "unit": "bytes"
+        }
+      },
+      "garbageCollectionDurationMs": {
+        "value": 22,
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "milliseconds"
+      },
+      "runtimeHeapUsedBytes": {
+        "value": 63737016,
+        "available": true,
+        "scope": "point-in-time",
+        "unit": "bytes"
+      },
+      "peakResidentMemoryBytes": {
+        "reason": "JDK does not expose process peak RSS through the selected portable management interface",
+        "available": false
+      },
+      "residentMemoryBytes": {
+        "reason": "JDK does not expose process RSS through the selected portable management interface",
+        "available": false
+      },
+      "observedAt": "2026-12-25T21:43:14.390507Z",
+      "runtimeThreadCount": {
+        "value": 21,
+        "available": true,
+        "scope": "point-in-time",
+        "unit": "threads"
+      },
+      "garbageCollectionCount": {
+        "value": 17,
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "collections"
+      },
+      "schemaVersion": "screeninglab-node-telemetry-v1",
+      "processCpuTimeNs": {
+        "value": 5408334000,
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "nanoseconds"
+      }
+    },
+    "final": {
+      "environment": {
+        "cpuModel": "unavailable",
+        "architecture": "aarch64",
+        "logicalCpuCount": 8,
+        "os": "Mac OS X",
+        "implementation": "reference-screening-engine:1",
+        "runtimeVersion": "27.0.1.1",
+        "physicalMemoryBytes": {
+          "value": 17179869184,
+          "available": true,
+          "scope": "host-constant",
+          "unit": "bytes"
+        }
+      },
+      "garbageCollectionDurationMs": {
+        "value": 25,
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "milliseconds"
+      },
+      "runtimeHeapUsedBytes": {
+        "value": 21864824,
+        "available": true,
+        "scope": "point-in-time",
+        "unit": "bytes"
+      },
+      "peakResidentMemoryBytes": {
+        "reason": "JDK does not expose process peak RSS through the selected portable management interface",
+        "available": false
+      },
+      "residentMemoryBytes": {
+        "reason": "JDK does not expose process RSS through the selected portable management interface",
+        "available": false
+      },
+      "observedAt": "2026-12-25T21:43:14.488354Z",
+      "runtimeThreadCount": {
+        "value": 21,
+        "available": true,
+        "scope": "point-in-time",
+        "unit": "threads"
+      },
+      "garbageCollectionCount": {
+        "value": 19,
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "collections"
+      },
+      "schemaVersion": "screeninglab-node-telemetry-v1",
+      "processCpuTimeNs": {
+        "value": 5774094000,
+        "available": true,
+        "scope": "process-cumulative",
+        "unit": "nanoseconds"
+      }
+    },
+    "collectionFrequency": "outside API execution window",
+    "intervalDeltas": {
+      "garbageCollectionCount": {
+        "available": true,
+        "scope": "workload-interval-delta",
+        "unit": "collections",
+        "value": 2
+      },
+      "garbageCollectionDurationMs": {
+        "available": true,
+        "scope": "workload-interval-delta",
+        "unit": "milliseconds",
+        "value": 3
+      },
+      "processCpuTimeNs": {
+        "available": true,
+        "scope": "workload-interval-delta",
+        "unit": "nanoseconds",
+        "value": 365760000
+      }
+    }
+  },
+  "preparationDisposition": "ACQUIRED",
+  "cleanupDisposition": "RELEASED",
+  "artifacts": [
+    {
+      "path": "latency-ns.jsonl",
+      "type": "latency-samples",
+      "formatVersion": "screeninglab-latency-jsonl-v1",
+      "sha256": "2bc106de7e6376cb48cd82633e9ae7a3e43d911de82fbddc8f042bd59f020243",
+      "bytes": 7016,
+      "records": 1000
+    },
+    {
+      "path": "outcomes.jsonl",
+      "type": "outcome-summaries",
+      "formatVersion": "screeninglab-outcome-summary-jsonl-v1",
+      "sha256": "070cf42a58511c2a90039b2b8d40d4fc4551b11a6eeeccd28700b72967a8485a",
+      "bytes": 4608480,
+      "records": 1000
+    }
+  ],
+  "functionalDigest": "de3c9dd32a157b90723bc7ea7e0e5bb4d771a38b2a8118aa3ccb916a5d98d8c9",
+  "functionalDigestAlgorithm": "screeninglab-semantic-outcome-checksum-v1"
+}

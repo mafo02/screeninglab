@@ -2,7 +2,9 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -123,7 +125,7 @@ func checkService(cfg Config, name, endpoint, path string, timeout time.Duration
 	client := NewClient(timeout)
 	_, data, err := client.Get(ctx, endpoint, path, nil, limit)
 	if err != nil {
-		status.State = "UNREACHABLE"
+		status.State = healthErrorState(err)
 		status.Detail = safeText(err.Error(), MaxDiagnostic)
 		return status
 	}
@@ -162,7 +164,7 @@ func checkNode(cfg Config, timeout time.Duration) ServiceStatus {
 	client := NewClient(timeout)
 	_, data, err := client.Get(ctx, cfg.NodeURL, "/v1/node", nil, MaxNodeJSON)
 	if err != nil {
-		status.State, status.Detail = "UNREACHABLE", safeText(err.Error(), MaxDiagnostic)
+		status.State, status.Detail = healthErrorState(err), safeText(err.Error(), MaxDiagnostic)
 		return status
 	}
 	value, err := decodeObject(data)
@@ -183,6 +185,18 @@ func checkNode(cfg Config, timeout time.Duration) ServiceStatus {
 		status.State, status.Detail = "UNHEALTHY", "health="+safeText(health, 100)+fmt.Sprintf(" · ready=%t", ready)
 	}
 	return status
+}
+
+func healthErrorState(err error) string {
+	var api *APIError
+	var netErr net.Error
+	if errors.As(err, &api) {
+		return "UNHEALTHY HTTP"
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout() {
+		return "TIMEOUT"
+	}
+	return "UNREACHABLE"
 }
 
 func loadItems(ctx context.Context, client *Client, base, path, field string, limit int64, format func(map[string]any) Item) ([]Item, error) {
@@ -222,8 +236,11 @@ func jobItem(raw map[string]any) Item {
 	if fixture := pathObject(definition, "fixture"); fixture != nil {
 		workload = "fixture " + identityString(fixture)
 	}
+	if suite := pathObject(definition, "suite"); suite != nil {
+		workload = "suite " + identityString(suite) + " / " + stringAt(suite, "workloadId")
+	}
 	if source := pathObject(definition, "sourceSuite"); source != nil {
-		workload = "suite " + identityString(source)
+		workload = "source suite " + identityString(source) + " / " + stringAt(source, "workloadId")
 	}
 	if payment := pathObject(definition, "paymentSource"); payment != nil {
 		workload = "payment " + identityString(pathObject(payment, "reference")) + " range " + numberAt(payment, "start") + "+" + numberAt(payment, "count") + " / " + stringAt(payment, "representation")

@@ -40,8 +40,12 @@ func (m Model) updateKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if key == "enter" {
+			if m.busy {
+				m.message = "Another operation is still in flight; this reviewed request has not been submitted."
+				return m, nil
+			}
 			m.filePreview = false
-			limit := m.pendingLimit()
+			limit := int64(1 << 20)
 			return m, m.beginSubmission("mutation", m.filePendingEndpoint, m.filePendingRoute, m.filePendingBytes, limit, "submitting reviewed request file")
 		}
 		return m, nil
@@ -57,7 +61,7 @@ func (m Model) updateKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	if key == "?" {
-		m.setDetail("Keyboard help", "help", strings.Split("Views: 1 Overview · 2 Nodes · 3 Control Sets · 4 Data · 5 Runs · 6 Compare\nMovement: arrows or j/k navigation; Enter inspect/select; Esc close detail; / filter · c clear · r refresh\nJobs/history: Tab toggles Jobs and Runs · s submits selected immutable Job · g builds generated Job v4 · u imports Job v4 JSON · i imports one explicit Run directory\nControl Sets: b selects exact reference for builder · p chooses inline v1 or dataset-backed v2 request file · v inspects manifest\nData: l List Data · w Payment Data · b selects exact workload · p publishes request file · v payments / dataset manifest · V payment manifest · t separate synthetic truth · m materializes\nCompare: a baseline · b comparison · x reverse roles · Enter asks Manager · o opens retained comparison · s saves returned local copy\nRun detail: e opens bounded evidence browser · Enter verifies artifact · left/right read verified JSONL rows · full JSON remains available in expanded Run detail\nMutations require preview and confirmation, are submitted once, and are never retried automatically. q never stops services.\n", "\n"))
+		m.setDetail("Keyboard help", "help", strings.Split("Views: 1 Overview · 2 Nodes · 3 Control Sets · 4 Data · 5 Runs · 6 Compare\nMovement: arrows or j/k navigation; Enter inspect/select; Esc close detail; / filter · c clear · r refresh\nJobs/history: Tab toggles Jobs and Runs · s submits selected immutable Job · jobs w/n/p/o sort · history w/n/o/s sort · g builds generated Job v4 · u imports Job v4 JSON · i imports one explicit Run directory\nControl Sets: b selects exact reference for builder · p chooses inline v1 or dataset-backed v2 request file · v inspects manifest\nData: l List Data · w Payment Data · b selects exact workload · p publishes request file · v payments / dataset manifest · V payment manifest · S specification · M materialization state · t separate synthetic truth · m reviews materialization\nCompare: a baseline · b comparison · x reverse roles · Enter asks Manager · o opens retained comparison · s saves returned local copy\nRun detail: e opens bounded evidence browser · Enter verifies artifact · left/right read verified JSONL rows · full JSON remains available in expanded Run detail\nMutations require preview and confirmation, are submitted once, and are never retried automatically. q never stops services.\n", "\n"))
 		return m, nil
 	}
 	if key == "1" || key == "2" || key == "3" || key == "4" || key == "5" || key == "6" {
@@ -180,6 +184,10 @@ func (m Model) updatePrompt(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			m.inputMode, m.inputLabel, m.input, m.inputMax = "publication-file", "Canonical Control Set request file", "", 600
 		case "publication-file", "job-file", "import-run", "comparison-file", "export-file":
+			if m.readInFlight {
+				m.message = "A bounded local file read is still in flight."
+				return m, nil
+			}
 			if value == "" {
 				m.message = "Enter a local path."
 				return m, nil
@@ -202,11 +210,13 @@ func (m Model) updatePrompt(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				path := value
-				m.inputMode, m.busy, m.busyLabel = "", true, "writing local export"
+				m.inputMode = ""
 				return m, func() tea.Msg { err := writeExclusive(path, bytes); return fileWriteMsg{path: path, err: err} }
 			}
 			path := value
-			m.inputMode, m.busy, m.busyLabel = "", true, "reading bounded local file"
+			m.inputMode = ""
+			m.readID++
+			m.readInFlight = true
 			return m, m.readFileCommand(kind, path, limit)
 		case "builder":
 			if value == "" {
@@ -265,11 +275,17 @@ func (m *Model) enterKey() (tea.Model, tea.Cmd) {
 			m.message = "Choose two distinct Run identities."
 			return m, nil
 		}
-		if m.comparisonLeft.Conflict || m.comparisonRight.Conflict {
+		if m.comparisonLeft.Conflict || m.comparisonRight.Conflict || strings.HasPrefix(m.comparisonLeft.Status, "INVALID RECORD") || strings.HasPrefix(m.comparisonRight.Status, "INVALID RECORD") {
 			m.message = "A duplicate Run ID has conflicting local records; select an unambiguous exact record."
 			return m, nil
 		}
+		if m.busy {
+			m.message = "Another operation is still in flight."
+			return m, nil
+		}
 		m.busy, m.busyLabel = true, "checking exact selected Runs and asking Manager to compare"
+		m.nextOperationID++
+		m.operationID = m.nextOperationID
 		return m, m.compareCommand(*m.comparisonLeft, *m.comparisonRight)
 	}
 	row, ok := m.selectedRow()
@@ -304,6 +320,16 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 		m.detail = nil
 		return m, nil
 	}
+	if m.detail.kind == "artifacts" && (key == "up" || key == "k" || key == "down" || key == "j") {
+		if (key == "up" || key == "k") && m.activeArtifact > 0 {
+			m.activeArtifact--
+		}
+		if (key == "down" || key == "j") && m.activeArtifact+1 < len(m.activeArtifacts) {
+			m.activeArtifact++
+		}
+		m.detail.offset = max(0, m.activeArtifact-1)
+		return m, nil
+	}
 	if key == "up" || key == "k" {
 		if m.detail.offset > 0 {
 			m.detail.offset--
@@ -311,7 +337,7 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key == "down" || key == "j" {
-		if m.detail.offset+1 < len(m.detail.lines) {
+		if m.detail.offset+1 < len(m.detailDisplayLines()) {
 			m.detail.offset++
 		}
 		return m, nil
@@ -340,19 +366,11 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.detail.kind == "artifacts" {
-		if key == "up" || key == "k" {
-			if m.activeArtifact > 0 {
-				m.activeArtifact--
-			}
-			return m, nil
-		}
-		if key == "down" || key == "j" {
-			if m.activeArtifact+1 < len(m.activeArtifacts) {
-				m.activeArtifact++
-			}
-			return m, nil
-		}
 		if key == "enter" {
+			if m.evidenceInFlight {
+				m.message = "Evidence verification is already in flight."
+				return m, nil
+			}
 			if m.activeArtifact < 0 || m.activeArtifact >= len(m.activeArtifacts) {
 				return m, nil
 			}
@@ -363,6 +381,8 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 			ref := m.activeArtifacts[m.activeArtifact]
 			m.activeArtifactKey = runKey(run) + "|" + ref.Path
 			m.activeArtifactStatus = "verification running…"
+			m.evidenceID++
+			m.evidenceInFlight = true
 			return m, m.verifyArtifactCommand(run, ref)
 		}
 	}
@@ -379,6 +399,12 @@ func (m *Model) updateDetail(key string) (tea.Model, tea.Cmd) {
 		}
 		if line != m.activeArtifactLine {
 			if m.activeRun != nil {
+				if m.evidenceInFlight {
+					m.message = "Evidence record read is already in flight."
+					return m, nil
+				}
+				m.evidenceID++
+				m.evidenceInFlight = true
 				return m, m.artifactLineCommand(*m.activeRun, m.activeArtifacts[m.activeArtifact], line)
 			}
 		}
@@ -494,9 +520,17 @@ func (m *Model) dataKey(key string) (tea.Model, tea.Cmd) {
 			m.message = err.Error()
 			return m, nil
 		}
-		return m, m.beginSubmission("mutation", m.config.PaymentDataURL, "/v1/workloads/materialize", body, MaxPaymentJSON, "materializing selected exact logical workload")
+		m.filePendingEndpoint, m.filePendingRoute, m.filePendingBytes = m.config.PaymentDataURL, "/v1/workloads/materialize", body
+		m.filePendingPath = "selected logical workload " + row.Title
+		m.filePreview = true
+		m.message = "Review exact materialization reference; Enter submits once or Esc cancels."
+		return m, nil
 	}
-	if m.dataMode == "payments" && (key == "v" || key == "t") {
+	if m.dataMode == "payments" && (key == "v" || key == "t" || key == "]" || key == "[") {
+		if m.previewInFlight {
+			m.message = "A bounded preview is already in flight."
+			return m, nil
+		}
 		row, ok := m.selectedRow()
 		if !ok {
 			return m, nil
@@ -505,32 +539,32 @@ func (m *Model) dataKey(key string) (tea.Model, tea.Cmd) {
 		if ref == nil {
 			ref = row.Raw
 		}
-		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}, "start": {"0"}, "count": {"5"}, "representation": {"virtual"}}
-		path, label := "/v1/workloads/payments", "Canonical payment preview · not screening outcomes"
-		if key == "t" {
-			path, label = "/v1/workloads/truth", "Synthetic identity truth preview · separate from screening outcomes"
+		if key == "v" || key == "t" {
+			m.previewStart = 0
 		}
-		m.previewStart = 0
-		return m, m.previewCommand(path, query, label, row.Key)
-	}
-	if m.dataMode == "payments" && (key == "]" || key == "[") {
-		row, ok := m.selectedRow()
-		if !ok {
-			return m, nil
-		}
-		start := m.previewStart
 		if key == "]" {
-			start += 5
-		} else if start >= 5 {
-			start -= 5
+			m.previewStart += 5
 		}
-		m.previewStart = start
+		if key == "[" {
+			m.previewStart = max(int64(0), m.previewStart-5)
+		}
+		return m, m.paymentPreviewCommand(ref, m.previewStart, key == "t", row.Key)
+	}
+	if m.dataMode == "payments" && (key == "S" || key == "M") {
+		row, ok := m.selectedRow()
+		if !ok {
+			return m, nil
+		}
 		ref := pathObject(row.Raw, "reference")
 		if ref == nil {
 			ref = row.Raw
 		}
-		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}, "start": {fmt.Sprint(start)}, "count": {"5"}, "representation": {"virtual"}}
-		return m, m.previewCommand("/v1/workloads/payments", query, "Canonical payment preview · not screening outcomes", row.Key)
+		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}}
+		if key == "M" {
+			return m, m.artifactPreviewCommand(m.config.PaymentDataURL, "/v1/workloads/materialization", query, "Exact materialization state", row.Key, 1<<20)
+		}
+		query.Set("file", "specification.json")
+		return m, m.artifactPreviewCommand(m.config.PaymentDataURL, "/v1/workloads/artifact", query, "Exact workload specification", row.Key, 256<<10)
 	}
 	if (key == "v" || key == "V") && m.dataMode == "datasets" {
 		row, ok := m.selectedRow()
@@ -591,6 +625,10 @@ func (m *Model) runsKey(key string) (tea.Model, tea.Cmd) {
 		}
 		return m, m.beginSubmission("run", m.config.ManagerURL, "/v1/runs", body, MaxManagerJSON, "submitting selected immutable Job to Manager")
 	}
+	if m.runsMode == "jobs" && (key == "w" || key == "n" || key == "p" || key == "o") {
+		m.sortJobs(map[string]string{"w": "workload", "n": "node", "p": "profile", "o": "identity"}[key])
+		return m, nil
+	}
 	if m.runsMode == "history" && key == "i" {
 		m.inputMode, m.inputLabel, m.input, m.inputMax = "import-run", "Explicit retained Run directory or run.json path", "", 1000
 		return m, nil
@@ -614,6 +652,10 @@ func (m *Model) runsKey(key string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) startBuilder() (tea.Model, tea.Cmd) {
+	if m.builderInFlight {
+		m.message = "Exact builder references are already being resolved."
+		return m, nil
+	}
 	if m.busy {
 		m.message = "Wait for the active request before opening the generated Job builder."
 		return m, nil
@@ -622,7 +664,9 @@ func (m *Model) startBuilder() (tea.Model, tea.Cmd) {
 		m.message = "Select exact references first: open Control Sets and press b, then Data → Payment workloads and press b."
 		return m, nil
 	}
-	m.busy, m.busyLabel = true, "resolving exact workload, Control Set, policy, and materialization references"
+	m.message = "Resolving exact workload and Control Set references…"
+	m.builderID++
+	m.builderInFlight = true
 	return m, m.builderSourceCommand(*m.selectedControl, *m.selectedPayment)
 }
 
@@ -660,14 +704,14 @@ func (m *Model) compareKey(key string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) pendingLimit() int64 {
-	if m.filePendingEndpoint == m.config.PaymentDataURL {
+	if strings.HasPrefix(m.filePendingRoute, "/v1/workloads/") {
 		return MaxPaymentJSON
 	}
-	if m.filePendingEndpoint == m.config.ListDataURL {
-		return MaxListJSON
+	if m.filePendingRoute == "/v1/datasets/publish" {
+		return 64 << 10
 	}
-	if m.filePendingEndpoint == m.config.RepositoryURL {
-		return MaxRepositoryJSON
+	if strings.HasPrefix(m.filePendingRoute, "/v1/control-sets/") || strings.HasPrefix(m.filePendingRoute, "/v2/control-sets/") {
+		return 64 << 20
 	}
 	return MaxManagerJSON
 }
@@ -725,7 +769,7 @@ func runDetailLines(run RunRecord, raw map[string]any) []string {
 		"MEASUREMENTS · each scope is distinct; unavailable values are not zero",
 		"Benchmark Result: " + prettyJSON(raw["benchmarkResult"]),
 		"Technical metrics: " + prettyJSON(raw["technicalPerformanceMetrics"]),
-		"Associated native benchmark linkage: " + prettyJSON(raw["kernelBenchmark"]),
+		"Associated native benchmark linkage: " + prettyJSON(raw["kernelBenchmarkReport"]),
 		"",
 		"FULL RETAINED RUN JSON",
 	}
@@ -753,12 +797,13 @@ func (m *Model) runDetailCommand(run RunRecord) teaCmd {
 
 func (m *Model) artifactLineCommand(run RunRecord, ref ArtifactRef, line int64) teaCmd {
 	key := runKey(run) + "|" + ref.Path
+	id := m.evidenceID
 	return func() teaMsg {
 		if _, err := VerifyArtifact(run.Path, ref); err != nil {
-			return artifactLineMsg{key: key, line: line, err: err}
+			return artifactLineMsg{id: id, key: key, line: line, err: err}
 		}
 		text, err := ReadEvidenceRecord(run.Path, ref, line)
-		return artifactLineMsg{key: key, line: line, text: text, err: err}
+		return artifactLineMsg{id: id, key: key, line: line, text: text, err: err}
 	}
 }
 

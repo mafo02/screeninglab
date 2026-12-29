@@ -53,11 +53,15 @@ least 76×18 terminal cells and rearranges Run rows for narrow terminals.
 * **Data** switches between List datasets (`l`) and Payment workloads (`w`).
   `p` previews and publishes a complete service request file. On payments,
   `v` previews a bounded payment range and `t` separately previews synthetic
-  identity truth. `m` materializes the selected logical workload. The Manager
-  and fabric responses provide exact references and physical representation.
+  identity truth. `]` and `[` move through bounded pages, including the final
+  partial page. `V` opens the manifest, `S` the exact workload specification,
+  and `M` the materialization state. `m` opens an exact request preview; Enter
+  confirms one materialization. The Manager and fabric responses provide exact
+  references and physical representation.
 * **Runs** toggles Jobs and history with Tab. Jobs show immutable identity,
   workload, target and profile; `s` submits a selected Job. In history, `/`
-  filters, `w`/`n`/`o`/`s` sort by workload/node/status/time, `i` adds one
+  filters, `w`/`n`/`o`/`s` sort by workload/node/status/time; in Jobs,
+  `w`/`n`/`p`/`o` sort by workload/node/profile/identity, `i` adds one
   explicit retained Run source, and `g` opens the generated Job v4 builder.
   `u` imports a complete portable Job v4 JSON draft. Job drafts are local and
   require explicit confirmation before one Manager submission.
@@ -101,3 +105,10 @@ is shown as unverified independently from its Run status.
 The TUI is presentation and operator intent only. It has no service lifecycle
 controls, no background backend, no independent comparison algorithm and no
 authority to change retained Run evidence.
+
+Publication request ceilings follow the owning services: List Data 64 KiB,
+Control Set Repository 64 MiB, and Payment Data 48 MiB. Mutation responses
+are separately bounded to 1 MiB. A `durability_uncertain` response is shown
+with its available entry/reference data; refresh the exact identity to reconcile
+without automatically repeating the mutation. Health distinguishes timeouts,
+unreachable services, unhealthy HTTP responses and malformed responses.

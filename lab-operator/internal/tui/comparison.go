@@ -31,6 +31,15 @@ func comparisonDetailLines(result map[string]any) []string {
 			}
 		}
 	}
+	if details := pathObject(result, "functionalDetails"); details != nil {
+		if equivalent, ok := details["equivalent"].(bool); ok {
+			lines = append(lines, fmt.Sprintf("Functional equivalence: %t", equivalent))
+		} else {
+			lines = append(lines, "Functional equivalence: unavailable")
+		}
+		lines = append(lines, "Functional details:")
+		lines = append(lines, strings.Split(prettyJSON(details), "\n")...)
+	}
 	metrics, _ := result["metrics"].([]any)
 	lines = append(lines, "Metric comparison (baseline → comparison; signed delta keeps Manager denominator direction)")
 	if len(metrics) == 0 {

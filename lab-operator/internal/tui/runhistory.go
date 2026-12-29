@@ -214,7 +214,66 @@ func summarizeRun(path, source string, local bool, raw map[string]any, data []by
 	record.JobID = stringAt(raw, "job", "id")
 	record.JobVersion = stringAt(raw, "job", "version")
 	record.Workload, record.Node, record.NodeID, record.Profile, record.Concurrency, record.Range, record.Representation = attributeRun(raw, schema)
+	if status == "SUCCEEDED" && !completeSuccessfulRun(raw) {
+		record.Status = "INVALID RECORD (claimed SUCCEEDED)"
+		record.Diagnostic = "Required successful Run evidence or attribution is structurally incomplete; inspect the retained JSON."
+	}
 	return record, nil
+}
+
+func completeSuccessfulRun(raw map[string]any) bool {
+	if stringAt(raw, "phase") == "" || stringAt(raw, "jobDefinitionSha256") == "" || stringAt(raw, "job", "id") == "" || stringAt(raw, "job", "version") == "" || pathObject(raw, "jobDefinition") == nil || pathObject(raw, "benchmarkResult") == nil || pathObject(raw, "technicalPerformanceMetrics") == nil {
+		return false
+	}
+	if _, err := time.Parse(time.RFC3339Nano, stringAt(raw, "completedAt")); err != nil {
+		return false
+	}
+	functional := pathObject(raw, "functionalResult")
+	if functional == nil {
+		return false
+	}
+	if pathObject(raw, "resolvedInputs") == nil || stringAt(raw, "technicalPerformanceMetrics", "status") == "" {
+		return false
+	}
+	if digest := stringAt(raw, "functionalDigest"); digest != "" {
+		if len(digest) != 64 {
+			return false
+		}
+		if _, err := hex.DecodeString(digest); err != nil {
+			return false
+		}
+	}
+	definition := pathObject(raw, "jobDefinition")
+	if !strings.HasPrefix(stringAt(definition, "schemaVersion"), "screeninglab-lab-job-v") || stringAt(definition, "nodeId") == "" || pathObject(definition, "measurementProfile") == nil {
+		return false
+	}
+	if stringAt(raw, "schemaVersion") == "screeninglab-lab-run-result-v4" && pathObject(definition, "paymentSource", "reference") == nil {
+		return false
+	}
+	if stringAt(raw, "schemaVersion") == "screeninglab-lab-run-result-v3" && pathObject(definition, "sourceSuite") == nil {
+		return false
+	}
+	for _, key := range []string{"plannedCases", "attemptedCases", "receivedValidDomainOutcomes", "verifiedCases", "matchingCases", "mismatchingCases", "unexecutedCases"} {
+		if _, ok := exactInt64(functional[key]); !ok {
+			return false
+		}
+	}
+	if pathObject(functional, "outcomeStatusCounts") == nil || pathObject(functional, "outcomeDecisionCounts") == nil {
+		return false
+	}
+	if _, ok := functional["cases"].([]any); !ok {
+		return false
+	}
+	planned, _ := exactInt64(functional["plannedCases"])
+	attempted, _ := exactInt64(functional["attemptedCases"])
+	verified, _ := exactInt64(functional["verifiedCases"])
+	matching, _ := exactInt64(functional["matchingCases"])
+	mismatching, _ := exactInt64(functional["mismatchingCases"])
+	unexecuted, _ := exactInt64(functional["unexecutedCases"])
+	if planned < 0 || attempted < 0 || verified < 0 || matching < 0 || mismatching < 0 || unexecuted < 0 || attempted+unexecuted != planned || matching+mismatching != verified {
+		return false
+	}
+	return true
 }
 
 func deduplicateRunCopies(records []RunRecord) []RunRecord {
@@ -336,8 +395,14 @@ func attributeRun(raw map[string]any, schema string) (workload, node, nodeID, pr
 			representation = "unavailable"
 		}
 	} else {
-		selectedRange = "not applicable"
-		representation = "not applicable"
+		if intended := pathObject(definition, "paymentSource"); intended != nil {
+			start, count := numberAt(intended, "start"), numberAt(intended, "count")
+			selectedRange = "intended " + defaultText(start, "?") + "+" + defaultText(count, "?")
+			representation = "intended " + defaultText(stringAt(intended, "representation"), "unavailable")
+		} else {
+			selectedRange = "not applicable"
+			representation = "not applicable"
+		}
 	}
 	return
 }
@@ -353,11 +418,25 @@ func workloadAttribution(raw, resolved, definition map[string]any, schema string
 			return id
 		}
 	}
-	for _, path := range [][]string{{"resolvedInputs", "fixture"}, {"resolvedInputs", "sourceSuite"}, {"resolvedInputs", "suite"}, {"jobDefinition", "fixture"}, {"jobDefinition", "sourceSuite"}} {
+	if payment := pathObject(definition, "paymentSource"); payment != nil {
+		if ref := pathObject(payment, "reference"); ref != nil {
+			return "intended payment " + identityString(ref)
+		}
+	}
+	for _, path := range [][]string{{"resolvedInputs", "sourceSuite"}, {"resolvedInputs", "suite"}, {"resolvedInputs", "fixture"}, {"jobDefinition", "sourceSuite"}, {"jobDefinition", "suite"}, {"jobDefinition", "fixture"}} {
 		obj := pathObject(raw, path...)
 		if id := identityString(obj); id != "" {
+			if workloadID := stringAt(obj, "workloadId"); workloadID != "" {
+				id += " / " + workloadID
+			}
+			if path[0] == "jobDefinition" {
+				return "intended " + id
+			}
 			if path[len(path)-1] == "sourceSuite" {
 				if effective := identityString(pathObject(resolved, "suite")); effective != "" && effective != id {
+					if workloadID := stringAt(pathObject(resolved, "suite"), "workloadId"); workloadID != "" {
+						effective += " / " + workloadID
+					}
 					return "source " + id + " → effective " + effective
 				}
 			}
@@ -454,7 +533,8 @@ func prettyJSON(value any) string {
 	if err != nil {
 		return "<JSON formatting error>"
 	}
-	return safeText(string(data), 64<<20)
+	// JSON encoding escapes control characters inside values; keep formatting newlines.
+	return string(data)
 }
 
 func readBoundedFile(path string, limit int64) ([]byte, error) {

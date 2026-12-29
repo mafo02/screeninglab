@@ -49,28 +49,29 @@ type BuilderSource struct {
 }
 
 func (m *Model) readFileCommand(kind, path string, limit int64) teaCmd {
+	id := m.readID
 	return func() teaMsg {
 		if kind == "import-run" {
 			info, err := os.Stat(path)
 			if err != nil {
-				return fileReadMsg{kind: kind, path: path, err: err}
+				return fileReadMsg{id: id, kind: kind, path: path, err: err}
 			}
 			if info.IsDir() {
-				return fileReadMsg{kind: kind, path: path}
+				return fileReadMsg{id: id, kind: kind, path: path}
 			}
 			if filepath.Base(path) == "run.json" {
 				if err := ensureRegular(path); err != nil {
-					return fileReadMsg{kind: kind, path: path, err: err}
+					return fileReadMsg{id: id, kind: kind, path: path, err: err}
 				}
-				return fileReadMsg{kind: kind, path: path}
+				return fileReadMsg{id: id, kind: kind, path: path}
 			}
-			return fileReadMsg{kind: kind, path: path, err: errors.New("Run import must be a directory or a run.json file")}
+			return fileReadMsg{id: id, kind: kind, path: path, err: errors.New("Run import must be a directory or a run.json file")}
 		}
 		if err := ensureRegular(path); err != nil {
-			return fileReadMsg{kind: kind, path: path, err: err}
+			return fileReadMsg{id: id, kind: kind, path: path, err: err}
 		}
 		data, err := readBoundedFile(path, limit)
-		return fileReadMsg{kind: kind, path: path, data: data, err: err}
+		return fileReadMsg{id: id, kind: kind, path: path, data: data, err: err}
 	}
 }
 
@@ -78,10 +79,11 @@ func (m *Model) submitCommand(kind, endpoint, path string, body []byte, limit in
 	ctx, cancel := context.WithTimeout(context.Background(), m.config.OperationTimeout)
 	m.requestCancel = cancel
 	client := NewClient(m.config.OperationTimeout)
+	id := m.operationID
 	return func() teaMsg {
 		defer cancel()
 		status, data, err := client.Post(ctx, endpoint, path, body, limit)
-		return operationMsg{kind: kind, status: status, data: data, err: err, key: key}
+		return operationMsg{id: id, kind: kind, status: status, data: data, err: err, key: key}
 	}
 }
 
@@ -91,54 +93,58 @@ func (m *Model) beginSubmission(kind, endpoint, path string, body []byte, limit 
 		return nil
 	}
 	m.busy, m.busyLabel = true, label
+	m.nextOperationID++
+	m.operationID = m.nextOperationID
 	return m.submitCommand(kind, endpoint, path, body, limit, m.currentSelectionKey())
 }
 
 func (m *Model) compareCommand(left, right RunRecord) teaCmd {
 	leftKey, rightKey := runKey(left), runKey(right)
 	cfg := m.config
+	id := m.operationID
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.OperationTimeout)
+	m.requestCancel = cancel
 	return func() teaMsg {
-		ctx, cancel := context.WithTimeout(context.Background(), cfg.OperationTimeout)
 		defer cancel()
 		client := NewClient(cfg.OperationTimeout)
 		for _, selected := range []RunRecord{left, right} {
 			localRun, localBytes, err := readRunMap(selected.Path)
 			if err != nil {
-				return compareMsg{leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("read selected local Run %s: %w", safeText(selected.ID, 120), err)}
+				return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("read selected local Run %s: %w", safeText(selected.ID, 120), err)}
 			}
 			summary, err := summarizeRun(selected.Path, selected.Source, selected.Local, localRun, localBytes)
 			if err != nil || summary.ID != selected.ID || summary.Digest != selected.Digest {
-				return compareMsg{leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("selected local Run %s changed since inventory refresh", safeText(selected.ID, 120))}
+				return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("selected local Run %s changed since inventory refresh", safeText(selected.ID, 120))}
 			}
 			query := url.PathEscape(selected.ID)
 			_, data, err := client.Get(ctx, cfg.ManagerURL, "/v1/runs/"+query, nil, MaxManagerJSON)
 			if err != nil {
-				return compareMsg{leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("Manager does not hold selected Run %s: %w", safeText(selected.ID, 120), err)}
+				return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("Manager does not hold selected Run %s: %w", safeText(selected.ID, 120), err)}
 			}
 			managerRun, err := decodeObject(data)
 			if err != nil {
-				return compareMsg{leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("invalid Manager Run response: %w", err)}
+				return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("invalid Manager Run response: %w", err)}
 			}
 			if stringAt(managerRun, "runId") != selected.ID || !sameJSON(managerRun, localRun) {
-				return compareMsg{leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("selected local Run %s conflicts with the Manager's authoritative record", safeText(selected.ID, 120))}
+				return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: fmt.Errorf("selected local Run %s conflicts with the Manager's authoritative record", safeText(selected.ID, 120))}
 			}
 		}
 		body, err := json.Marshal(map[string]string{"baselineRunId": left.ID, "comparisonRunId": right.ID})
 		if err != nil {
-			return compareMsg{leftKey: leftKey, rightKey: rightKey, err: err}
+			return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: err}
 		}
 		_, data, err := client.Post(ctx, cfg.ManagerURL, "/v1/comparisons", body, MaxManagerJSON)
 		if err != nil {
-			return compareMsg{leftKey: leftKey, rightKey: rightKey, err: err}
+			return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: err}
 		}
 		result, err := decodeObject(data)
 		if err != nil {
-			return compareMsg{leftKey: leftKey, rightKey: rightKey, err: err}
+			return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: err}
 		}
 		if stringAt(result, "baselineRunId") != left.ID || stringAt(result, "comparisonRunId") != right.ID {
-			return compareMsg{leftKey: leftKey, rightKey: rightKey, err: errors.New("Manager comparison response identifies different Run IDs")}
+			return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, err: errors.New("Manager comparison response identifies different Run IDs")}
 		}
-		return compareMsg{leftKey: leftKey, rightKey: rightKey, data: result}
+		return compareMsg{id: id, leftKey: leftKey, rightKey: rightKey, data: result}
 	}
 }
 
@@ -148,100 +154,168 @@ func sameJSON(left, right map[string]any) bool {
 	return leftErr == nil && rightErr == nil && reflect.DeepEqual(leftBytes, rightBytes)
 }
 
+func (m *Model) beginPreview() (uint64, bool) {
+	if m.previewInFlight {
+		m.message = "A bounded preview is already in flight."
+		return 0, false
+	}
+	m.previewID++
+	m.previewInFlight = true
+	return m.previewID, true
+}
+
 func (m *Model) previewCommand(path string, query url.Values, label, key string) teaCmd {
+	id, ok := m.beginPreview()
+	if !ok {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), m.config.RequestTimeout)
 	cfg := m.config
 	return func() teaMsg {
 		defer cancel()
 		client := NewClient(cfg.RequestTimeout)
 		_, data, err := client.Get(ctx, cfg.PaymentDataURL, path, query, 256<<10)
-		return previewMsg{key: key, label: label, data: data, err: err}
+		return previewMsg{id: id, key: key, label: label, data: data, err: err}
+	}
+}
+
+func (m *Model) paymentPreviewCommand(ref map[string]any, start int64, truth bool, key string) teaCmd {
+	id, ok := m.beginPreview()
+	if !ok {
+		return nil
+	}
+	cfg := m.config
+	return func() teaMsg {
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.RequestTimeout)
+		defer cancel()
+		client := NewClient(cfg.RequestTimeout)
+		query := url.Values{"id": {stringAt(ref, "id")}, "version": {stringAt(ref, "version")}, "file": {"manifest.json"}}
+		_, bytes, err := client.Get(ctx, cfg.PaymentDataURL, "/v1/workloads/artifact", query, 1<<20)
+		if err != nil {
+			return previewMsg{id: id, key: key, err: err}
+		}
+		manifest, err := decodeObject(bytes)
+		if err != nil {
+			return previewMsg{id: id, key: key, err: err}
+		}
+		if !matchesSHA256(bytes, stringAt(ref, "manifestSha256")) {
+			return previewMsg{id: id, key: key, err: errors.New("selected exact workload manifest digest changed")}
+		}
+		count, ok := exactInt64(manifest["paymentCount"])
+		if !ok || start < 0 || start >= count {
+			return previewMsg{id: id, key: key, err: errors.New("preview range is outside the exact workload")}
+		}
+		page := min(int64(5), count-start)
+		query.Del("file")
+		query.Set("start", fmt.Sprint(start))
+		query.Set("count", fmt.Sprint(page))
+		query.Set("representation", "virtual")
+		path, label := "/v1/workloads/payments", "Canonical payment preview · not screening outcomes"
+		if truth {
+			path, label = "/v1/workloads/truth", "Synthetic identity truth preview · separate from screening outcomes"
+		}
+		_, data, err := client.Get(ctx, cfg.PaymentDataURL, path, query, 2<<20)
+		return previewMsg{id: id, key: key, label: fmt.Sprintf("%s · range %d+%d", label, start, page), data: data, err: err}
 	}
 }
 
 func (m *Model) artifactPreviewCommand(endpoint, path string, query url.Values, label, key string, limit int64) teaCmd {
+	id, ok := m.beginPreview()
+	if !ok {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), m.config.RequestTimeout)
 	cfg := m.config
 	return func() teaMsg {
 		defer cancel()
 		client := NewClient(cfg.RequestTimeout)
 		_, data, err := client.Get(ctx, endpoint, path, query, limit)
-		return previewMsg{key: key, label: label, data: data, err: err}
+		return previewMsg{id: id, key: key, label: label, data: data, err: err}
 	}
 }
 
 func (m *Model) verifyArtifactCommand(run RunRecord, ref ArtifactRef) teaCmd {
 	key := runKey(run) + "|" + ref.Path
+	id := m.evidenceID
 	return func() teaMsg {
 		status, err := VerifyArtifact(run.Path, ref)
 		text := ""
 		if err == nil && (strings.Contains(ref.FormatVersion, "jsonl") || strings.HasSuffix(ref.Path, ".jsonl")) {
 			text, err = ReadEvidenceRecord(run.Path, ref, 0)
 		}
-		return artifactMsg{key: key, ref: ref, status: status, text: text, err: err}
+		return artifactMsg{id: id, key: key, ref: ref, status: status, text: text, err: err}
 	}
 }
 
 func (m *Model) builderSourceCommand(control Item, payment Item) teaCmd {
 	cfg := m.config
+	id := m.builderID
 	controlKey, paymentKey := control.Title, payment.Title
 	return func() teaMsg {
 		ctx, cancel := context.WithTimeout(context.Background(), cfg.RequestTimeout)
 		defer cancel()
 		client := NewClient(cfg.RequestTimeout)
 		controlRaw := control.Raw
-		controlRef := pathObject(controlRaw, "reference")
+		selectedControlRef := pathObject(controlRaw, "reference")
+		controlRef := selectedControlRef
 		if controlRef == nil {
 			controlRef = controlRaw
+			selectedControlRef = controlRaw
+		}
+		if stringAt(selectedControlRef, "semanticFingerprint") == "" || stringAt(selectedControlRef, "manifestSha256") == "" {
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("selected Control Set lacks an exact fingerprint or manifest digest")}
 		}
 		controlID, controlVersion := stringAt(controlRef, "id"), stringAt(controlRef, "version")
 		if controlID == "" {
 			controlID, controlVersion = stringAt(controlRef, "identity", "id"), stringAt(controlRef, "identity", "version")
 		}
 		if controlID == "" || controlVersion == "" {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("selected Control Set has no exact identity/version")}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("selected Control Set has no exact identity/version")}
 		}
 		query := url.Values{"id": {controlID}, "version": {controlVersion}}
 		_, data, err := client.Get(ctx, cfg.RepositoryURL, "/v1/control-sets/reference", query, MaxRepositoryJSON)
 		if err != nil {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: err}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: err}
 		}
 		response, err := decodeObject(data)
 		if err != nil {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: err}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: err}
 		}
 		controlRef = pathObject(response, "reference")
 		if controlRef == nil || stringAt(controlRef, "semanticFingerprint") == "" || stringAt(controlRef, "manifestSha256") == "" {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Repository did not return the exact Control Set fingerprint and manifest digest")}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Repository did not return the exact Control Set fingerprint and manifest digest")}
 		}
 		if stringAt(controlRef, "id") != controlID || stringAt(controlRef, "version") != controlVersion {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Repository returned a different Control Set identity than the selected exact reference")}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Repository returned a different Control Set identity than the selected exact reference")}
+		}
+		if selectedControlRef != nil && (stringAt(selectedControlRef, "manifestSha256") != stringAt(controlRef, "manifestSha256") || stringAt(selectedControlRef, "semanticFingerprint") != stringAt(controlRef, "semanticFingerprint")) {
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Repository reference differs from the originally selected exact Control Set")}
 		}
 		controlID, controlVersion = stringAt(controlRef, "id"), stringAt(controlRef, "version")
 		query.Set("file", "manifest.json")
 		_, data, err = client.Get(ctx, cfg.RepositoryURL, "/v1/control-sets/artifact", query, 1<<20)
 		if err != nil {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: err}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: err}
 		}
 		manifest, err := decodeObject(data)
 		if err != nil {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: err}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: err}
 		}
 		if !matchesSHA256(data, stringAt(controlRef, "manifestSha256")) || stringAt(manifest, "identity", "id") != controlID || stringAt(manifest, "identity", "version") != controlVersion || stringAt(manifest, "semanticFingerprint") != stringAt(controlRef, "semanticFingerprint") {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Control Set manifest bytes or semantic identity do not match the selected exact reference")}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Control Set manifest bytes or semantic identity do not match the selected exact reference")}
 		}
 		query.Set("file", "policies.json")
 		_, data, err = client.Get(ctx, cfg.RepositoryURL, "/v1/control-sets/artifact", query, MaxRepositoryJSON)
 		if err != nil {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: err}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: err}
 		}
 		policiesJSON, err := decodeObject(data)
 		if err != nil {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: err}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: err}
 		}
 		policyPayload, _ := pathObject(manifest, "payloads")["policies.json"].(map[string]any)
 		if policyPayload == nil || !matchesSHA256(data, stringAt(policyPayload, "sha256")) {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("exact policies artifact does not match the Control Set manifest descriptor")}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("exact policies artifact does not match the Control Set manifest descriptor")}
 		}
 		policies := make([]BuilderPolicy, 0)
 		values, _ := policiesJSON["policies"].([]any)
@@ -256,31 +330,31 @@ func (m *Model) builderSourceCommand(control Item, payment Item) teaCmd {
 			policies = append(policies, BuilderPolicy{ID: id, Version: version, Label: identityString(identity) + " · " + fmt.Sprintf("%d exact capability requirements", len(capabilities)), Capabilities: capabilities})
 		}
 		if len(policies) == 0 {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("selected Control Set contains no readable policies")}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("selected Control Set contains no readable policies")}
 		}
 		paymentRef := pathObject(payment.Raw, "reference")
 		if paymentRef == nil {
 			paymentRef = payment.Raw
 		}
 		paymentID, paymentVersion := stringAt(paymentRef, "id"), stringAt(paymentRef, "version")
-		if paymentID == "" || paymentVersion == "" {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("selected workload has no exact identity/version")}
+		if paymentID == "" || paymentVersion == "" || stringAt(paymentRef, "manifestSha256") == "" || stringAt(paymentRef, "configurationFingerprint") == "" {
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("selected workload has no exact identity/version")}
 		}
 		paymentQuery := url.Values{"id": {paymentID}, "version": {paymentVersion}, "file": {"manifest.json"}}
 		_, data, err = client.Get(ctx, cfg.PaymentDataURL, "/v1/workloads/artifact", paymentQuery, 1<<20)
 		if err != nil {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: err}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: err}
 		}
 		paymentManifest, err := decodeObject(data)
 		if err != nil {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: err}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: err}
 		}
 		if !matchesSHA256(data, stringAt(paymentRef, "manifestSha256")) || stringAt(paymentManifest, "identity", "id") != paymentID || stringAt(paymentManifest, "identity", "version") != paymentVersion || stringAt(paymentManifest, "configurationFingerprint") != stringAt(paymentRef, "configurationFingerprint") {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Payment Data manifest bytes or identity do not match the selected exact workload reference")}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("Payment Data manifest bytes or identity do not match the selected exact workload reference")}
 		}
 		paymentCount, ok := exactInt64(paymentManifest["paymentCount"])
 		if !ok || paymentCount < 1 {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: errors.New("payment manifest has no valid payment count")}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: errors.New("payment manifest has no valid payment count")}
 		}
 		source := BuilderSource{Workload: paymentRef, PaymentCount: paymentCount, ControlSet: controlRef, ControlSetManifest: manifest, Policies: policies}
 		matQuery := url.Values{"id": {paymentID}, "version": {paymentVersion}}
@@ -291,9 +365,9 @@ func (m *Model) builderSourceCommand(control Item, payment Item) teaCmd {
 				source.Materialization = pathObject(matResponse, "reference")
 			}
 		} else if !isNoSuchMaterialization(err) {
-			return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, err: fmt.Errorf("read exact materialization state: %w", err)}
+			return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, err: fmt.Errorf("read exact materialization state: %w", err)}
 		}
-		return builderLoadedMsg{controlKey: controlKey, paymentKey: paymentKey, source: source}
+		return builderLoadedMsg{id: id, controlKey: controlKey, paymentKey: paymentKey, source: source}
 	}
 }
 

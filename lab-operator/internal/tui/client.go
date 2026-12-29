@@ -220,3 +220,14 @@ func safeText(value string, limit int) string {
 	}
 	return b.String()
 }
+
+func safeMultiline(value string, limit int) string {
+	if len(value) > limit {
+		value = value[:limit] + "…"
+	}
+	parts := strings.Split(value, "\n")
+	for i := range parts {
+		parts[i] = safeText(parts[i], len(parts[i])+1)
+	}
+	return strings.Join(parts, "\n")
+}

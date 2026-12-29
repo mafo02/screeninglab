@@ -251,7 +251,7 @@ func TestPublicationFileReadEntersExplicitPreviewState(t *testing.T) {
 	model.filePendingRoute = "/v1/datasets/publish"
 	updated, _ := model.Update(fileReadMsg{kind: "publication", path: "publish.json", data: []byte(`{"identity":{"id":"example","version":"1"}}`)})
 	result := updated.(Model)
-	if result.busy || !result.filePreview || string(result.filePendingBytes) != `{"identity":{"id":"example","version":"1"}}` {
+	if !result.busy || !result.filePreview || string(result.filePendingBytes) != `{"identity":{"id":"example","version":"1"}}` {
 		t.Fatalf("publication file did not become an explicit preview: %#v", result)
 	}
 	if !strings.Contains(result.View().Content, "MUTATION PREVIEW") {
@@ -389,6 +389,10 @@ func TestBuilderSourceResolvesAndVerifiesExactPublishedArtifacts(t *testing.T) {
 	if err != nil || pathObject(job, "paymentSource", "materialization") == nil {
 		t.Fatalf("verified exact refs did not produce materialized draft: %#v %v", job, err)
 	}
+	changed := map[string]any{"id": "cs", "version": "1", "semanticFingerprint": "semantic", "manifestSha256": strings.Repeat("f", 64)}
+	if got := model.builderSourceCommand(Item{Title: "cs / 1", Raw: map[string]any{"reference": changed}}, payment)().(builderLoadedMsg); got.err == nil {
+		t.Fatal("builder accepted a service reference different from the selected exact Control Set")
+	}
 }
 
 func TestCompareRequiresExactManagerRecordsAndReturnsAuthoritativeAssessment(t *testing.T) {
@@ -480,3 +484,405 @@ func writeRun(t *testing.T, root, dir, raw string) string {
 }
 
 var _ = tea.KeyPressMsg{}
+
+func press(key rune) tea.KeyPressMsg { return tea.KeyPressMsg(tea.Key{Code: key, Text: string(key)}) }
+
+func modelValue(value tea.Model) Model {
+	if model, ok := value.(*Model); ok {
+		return *model
+	}
+	return value.(Model)
+}
+
+func TestInitialRefreshAndFirstRowPreviewKeyboard(t *testing.T) {
+	root := t.TempDir()
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "lab-management", "examples", "succeeded-run-v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRun(t, root, "retained", string(fixture))
+	model := NewModel(Config{ResultsRoot: root, HealthTimeout: time.Millisecond, RequestTimeout: time.Millisecond})
+	batch, ok := model.Init()().(tea.BatchMsg)
+	if !ok || len(batch) == 0 {
+		t.Fatal("initial refresh command missing")
+	}
+	initial, ok := batch[0]().(refreshMsg)
+	if !ok || initial.seq != 1 {
+		t.Fatalf("initial refresh sequence: %#v", initial)
+	}
+	updated, _ := model.Update(initial)
+	model = updated.(Model)
+	if len(model.snapshot.Runs) != 1 || model.snapshot.Runs[0].Status != "SUCCEEDED" {
+		t.Fatalf("initial inventory was rejected or misclassified: %#v", model.snapshot.Runs)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("{\"manifest\":\"first\"}")) }))
+	defer server.Close()
+	model.config.ListDataURL = server.URL
+	model.view = DataView
+	model.snapshot.Datasets = []Item{{Title: "first / 1", Raw: map[string]any{"reference": map[string]any{"id": "first", "version": "1"}}}}
+	updated, command := model.Update(press('V'))
+	model = *updated.(*Model)
+	if command == nil || !strings.Contains(model.View().Content, "› first / 1") {
+		t.Fatal("effective first row was not visible or previewable")
+	}
+	updated, _ = model.Update(command())
+	model = updated.(Model)
+	if model.detail == nil || !strings.Contains(model.View().Content, "manifest") {
+		t.Fatal("first-row preview response was discarded")
+	}
+}
+
+func TestSidecarKeyboardSelectionAndFullDetailWrapping(t *testing.T) {
+	model := NewModel(Config{})
+	model.width, model.height = 80, 20
+	model.detail = &detailState{kind: "artifacts", title: "Artifacts", lines: []string{"first", "second"}}
+	model.activeArtifacts = []ArtifactRef{{Path: "first.jsonl"}, {Path: "second.jsonl"}}
+	updated, _ := model.Update(press('j'))
+	model = *updated.(*Model)
+	if model.activeArtifact != 1 {
+		t.Fatal("second sidecar cannot be selected by keyboard")
+	}
+	model.detail = &detailState{kind: "run", title: "Full JSON", lines: []string{strings.Repeat("a", 250), "{", "  \"value\": 1", "}"}}
+	view := model.View().Content
+	if !strings.Contains(view, "\"value\": 1") || !strings.Contains(strings.Join(model.detailDisplayLines(), ""), strings.Repeat("a", 250)) {
+		t.Fatal("detail lost JSON structure or inaccessible suffix")
+	}
+}
+
+func TestDelayedRunKeepsOperationGuardAcrossFileAndStaleComparison(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"runId":"done","status":"SUCCEEDED"}`))
+	}))
+	defer server.Close()
+	model := NewModel(Config{OperationTimeout: time.Second, ManagerURL: server.URL})
+	command := model.beginSubmission("run", server.URL, "/v1/runs", []byte(`{}`), 1024, "submitting")
+	response := make(chan tea.Msg, 1)
+	go func() { response <- command() }()
+	<-started
+	updated, _ := model.Update(fileReadMsg{kind: "publication", data: []byte(`{}`)})
+	model = updated.(Model)
+	if !model.busy || model.beginSubmission("run", server.URL, "/v1/runs", []byte(`{}`), 1024, "duplicate") != nil {
+		t.Fatal("file read released Run guard or duplicate Run admitted")
+	}
+	updated, _ = model.Update(compareMsg{id: model.operationID + 1})
+	model = updated.(Model)
+	if !model.busy {
+		t.Fatal("stale comparison released active Run guard")
+	}
+	close(release)
+	updated, _ = model.Update(<-response)
+	if updated.(Model).busy {
+		t.Fatal("owning Run completion did not release its guard")
+	}
+}
+
+func TestUncertainDurabilityRetainsReferenceAndSpecificLimits(t *testing.T) {
+	model := NewModel(Config{})
+	model.filePendingRoute = "/v1/datasets/publish"
+	if model.pendingLimit() != 64<<10 {
+		t.Fatal("List Data request bound differs from service")
+	}
+	model.filePendingRoute = "/v2/control-sets/publish"
+	if model.pendingLimit() != 64<<20 {
+		t.Fatal("Repository request bound differs from service")
+	}
+	model.filePendingRoute = "/v1/workloads/publish"
+	if model.pendingLimit() != 48<<20 {
+		t.Fatal("Payment Data request bound differs from service")
+	}
+	model.busy = true
+	updated, _ := model.Update(operationMsg{kind: "mutation", err: &APIError{Status: 503, Code: "durability_uncertain", Message: "sync uncertain"}, data: []byte(`{"code":"durability_uncertain","entry":{"id":"known","version":"1"}}`)})
+	result := updated.(Model)
+	if result.busy || result.detail == nil || !strings.Contains(result.View().Content, "known") || !strings.Contains(result.message, "refresh the exact reference") {
+		t.Fatal("uncertain durability lost reference or reconciliation guidance")
+	}
+}
+
+func TestHealthHTTPAndTimeoutClassification(t *testing.T) {
+	unhealthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"code":"unavailable"}`))
+	}))
+	defer unhealthy.Close()
+	if got := checkService(Config{}, "service", unhealthy.URL, "/health", time.Second, 1024).State; got != "UNHEALTHY HTTP" {
+		t.Fatalf("HTTP failure classified %s", got)
+	}
+	timed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(40 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"status":"HEALTHY"}`))
+	}))
+	defer timed.Close()
+	if got := checkService(Config{}, "service", timed.URL, "/health", time.Millisecond, 1024).State; got != "TIMEOUT" {
+		t.Fatalf("timeout classified %s", got)
+	}
+}
+
+func TestRefreshPreservesRunAndJobSorting(t *testing.T) {
+	model := NewModel(Config{})
+	model.snapshot.Runs = []RunRecord{{ID: "b", Workload: "z"}, {ID: "a", Workload: "a"}}
+	model.snapshot.Jobs = []Item{{Title: "z", Secondary: "z"}, {Title: "a", Secondary: "a"}}
+	model.sortRuns("workload")
+	model.sortJobs("identity")
+	next := Snapshot{Runs: []RunRecord{{ID: "b", Workload: "z"}, {ID: "a", Workload: "a"}}, Jobs: []Item{{Title: "z", Secondary: "z"}, {Title: "a", Secondary: "a"}}}
+	updated, _ := model.Update(refreshMsg{seq: model.refreshSeq, snapshot: next})
+	result := updated.(Model)
+	if result.snapshot.Runs[0].ID != "a" || result.snapshot.Jobs[0].Title != "a" {
+		t.Fatal("inventory refresh reset selected sorts")
+	}
+}
+
+func TestComparisonDetailsShowEquivalentAndInequivalentAssessments(t *testing.T) {
+	for _, equivalent := range []bool{true, false} {
+		lines := strings.Join(comparisonDetailLines(map[string]any{"functional": map[string]any{"classification": "COMPARABLE"}, "functionalDetails": map[string]any{"equivalent": equivalent, "baselineDigest": "a", "comparisonDigest": "b"}, "apiPerformance": map[string]any{"classification": "NOT_COMPARABLE", "reasons": []any{"PROFILE_DIFFERENT"}}}), "\n")
+		if !strings.Contains(lines, fmt.Sprintf("Functional equivalence: %t", equivalent)) || !strings.Contains(lines, "PROFILE_DIFFERENT") || !strings.Contains(lines, "baselineDigest") {
+			t.Fatalf("comparison assessment lost evidence: %s", lines)
+		}
+	}
+}
+
+func TestCompleteContractRunAndIncompleteSuccessAttribution(t *testing.T) {
+	bytes, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "lab-management", "examples", "succeeded-run-v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, err := decodeObject(bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := summarizeRun("run.json", "contract example", true, object, bytes)
+	if err != nil || record.Status != "SUCCEEDED" {
+		t.Fatalf("contract-valid example was rejected: %#v %v", record, err)
+	}
+	object["functionalResult"] = map[string]any{}
+	broken, err := summarizeRun("run.json", "corrupt", true, object, bytes)
+	if err != nil || !strings.HasPrefix(broken.Status, "INVALID RECORD") {
+		t.Fatalf("incomplete success was displayed as valid: %#v %v", broken, err)
+	}
+	jobBytes, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "lab-management", "examples", "reference-compatible-job-v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := decodeObject(jobBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary := jobItem(job).Secondary; !strings.Contains(summary, "REF-06") || !strings.Contains(summary, "reference-v1") {
+		t.Fatalf("suite workload identity missing: %s", summary)
+	}
+}
+
+func TestPaymentPreviewPartialPagesAndMaterializationConfirmation(t *testing.T) {
+	manifest := []byte(`{"identity":{"id":"pay","version":"1"},"paymentCount":7}`)
+	sha := sha256.Sum256(manifest)
+	var requested []string
+	posted := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/workloads/artifact":
+			if r.URL.Query().Get("file") == "manifest.json" {
+				_, _ = w.Write(manifest)
+			} else {
+				_, _ = w.Write([]byte(`{"schemaVersion":"example","identity":{"id":"pay"}}`))
+			}
+		case "/v1/workloads/payments":
+			requested = append(requested, r.URL.Query().Get("start")+"+"+r.URL.Query().Get("count"))
+			_, _ = w.Write([]byte(`{"items":[]}`))
+		case "/v1/workloads/materialize":
+			posted++
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"reference":{"id":"pay","version":"1"}}`))
+		case "/v1/workloads/materialization":
+			_, _ = w.Write([]byte(`{"state":"MATERIALIZED"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	model := NewModel(Config{PaymentDataURL: server.URL, RequestTimeout: time.Second, OperationTimeout: time.Second})
+	model.view, model.dataMode = DataView, "payments"
+	model.snapshot.PaymentWorkloads = []Item{{Title: "pay / 1", Raw: map[string]any{"reference": map[string]any{"id": "pay", "version": "1", "manifestSha256": hex.EncodeToString(sha[:])}}}}
+	updated, command := model.Update(press('v'))
+	model = *updated.(*Model)
+	if command == nil {
+		t.Fatal("first payment preview unavailable")
+	}
+	updated, _ = model.Update(command())
+	model = updated.(Model)
+	if model.detail == nil || !strings.Contains(model.View().Content, "range 0+5") {
+		t.Fatal("first preview was not rendered")
+	}
+	model.detail = nil
+	updated, command = model.Update(press(']'))
+	model = *updated.(*Model)
+	updated, _ = model.Update(command())
+	model = updated.(Model)
+	if len(requested) != 2 || requested[0] != "0+5" || requested[1] != "5+2" || !strings.Contains(model.View().Content, "range 5+2") {
+		t.Fatalf("final partial page not supported: %v", requested)
+	}
+	model.detail = nil
+	updated, _ = model.Update(press('m'))
+	model = *updated.(*Model)
+	if !model.filePreview || posted != 0 {
+		t.Fatal("materialization was not held for explicit confirmation")
+	}
+	updated, command = model.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	model = updated.(Model)
+	if command == nil {
+		t.Fatal("confirmed materialization was not submitted")
+	}
+	updated, _ = model.Update(command())
+	model = updated.(Model)
+	if posted != 1 || model.busy {
+		t.Fatalf("materialization count/state: %d %#v", posted, model)
+	}
+}
+
+func TestContractJobV3AndUnresolvedGeneratedIntent(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "lab-management", "examples", "reference-throughput-job-v3.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := decodeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary := jobItem(job).Secondary; !strings.Contains(summary, "m2-compatible-v1") || !strings.Contains(summary, "REF-06") {
+		t.Fatalf("v3 source suite attribution lost: %s", summary)
+	}
+	definition := map[string]any{"paymentSource": map[string]any{"reference": map[string]any{"id": "payments", "version": "7"}, "start": json.Number("2"), "count": json.Number("10"), "representation": "materialized"}, "nodeId": "go"}
+	workload, node, nodeID, _, _, selected, representation := attributeRun(map[string]any{"jobDefinition": definition}, "screeninglab-lab-run-result-v4")
+	if workload != "intended payment payments / 7" || node != "unknown implementation" || nodeID != "intended go" || selected != "intended 2+10" || representation != "intended materialized" {
+		t.Fatalf("unresolved v4 intent lost: %s %s %s %s %s", workload, node, nodeID, selected, representation)
+	}
+}
+
+func TestCompleteVersionedRunFixtures(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	files := []string{
+		filepath.Join(root, "contracts", "lab-management", "examples", "succeeded-run.json"),
+		filepath.Join(root, "contracts", "lab-management", "examples", "succeeded-run-v2.json"),
+		filepath.Join("testdata", "succeeded-run-v3.json"),
+		filepath.Join("testdata", "succeeded-run-v4.json"),
+	}
+	for version, file := range files {
+		raw, bytes, err := readRunMap(file)
+		if err != nil {
+			t.Fatalf("v%d: %v", version+1, err)
+		}
+		run, err := summarizeRun(file, "complete contract fixture", true, raw, bytes)
+		if err != nil || run.Status != "SUCCEEDED" {
+			t.Fatalf("v%d complete fixture misclassified: %#v %v", version+1, run, err)
+		}
+		if version == 2 && (!strings.Contains(run.Workload, "REF-06") || run.Node == "unknown implementation") {
+			t.Fatalf("v3 attribution: %#v", run)
+		}
+		if version == 3 && (run.Range != "0+10" || run.Representation != "virtual" || !strings.Contains(run.Workload, "tui-payment-demo")) {
+			t.Fatalf("v4 attribution: %#v", run)
+		}
+	}
+}
+
+func TestKeyboardManagerInequivalenceIsRendered(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "lab-management", "examples", "succeeded-run-v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := decodeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := decodeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right["runId"] = "c3351ea9-558a-4462-b0f8-76f0b5cc8880"
+	root := t.TempDir()
+	leftBytes, _ := json.Marshal(left)
+	rightBytes, _ := json.Marshal(right)
+	leftPath := writeRun(t, root, "left", string(leftBytes))
+	rightPath := writeRun(t, root, "right", string(rightBytes))
+	leftRun, err := loadRun(leftPath, "local", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rightRun, err := loadRun(rightPath, "local", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			if strings.HasSuffix(r.URL.Path, leftRun.ID) {
+				_, _ = w.Write(leftBytes)
+			} else {
+				_, _ = w.Write(rightBytes)
+			}
+			return
+		}
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"baselineRunId":%q,"comparisonRunId":%q,"functional":{"classification":"COMPARABLE"},"functionalDetails":{"equivalent":false,"baselineDigest":"a","comparisonDigest":"b"},"apiPerformance":{"classification":"NOT_COMPARABLE","reasons":["PROFILE_DIFFERENT"]}}`, leftRun.ID, rightRun.ID)))
+	}))
+	defer server.Close()
+	model := NewModel(Config{ManagerURL: server.URL, OperationTimeout: time.Second})
+	model.view = CompareView
+	model.snapshot.Runs = []RunRecord{leftRun, rightRun}
+	for _, key := range []rune{'a', 'j', 'b'} {
+		updated, _ := model.Update(press(key))
+		model = modelValue(updated)
+	}
+	updated, command := model.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	model = modelValue(updated)
+	if command == nil {
+		t.Fatal("keyboard compare did not issue Manager request")
+	}
+	updated, _ = model.Update(command())
+	model = updated.(Model)
+	if model.detail == nil || !strings.Contains(model.View().Content, "Functional equivalence: false") || !strings.Contains(model.View().Content, "PROFILE_DIFFERENT") {
+		t.Fatalf("inequivalence not rendered: %s", model.View().Content)
+	}
+}
+
+func TestPreviewBackgroundWorkIsBoundedAndCorrelated(t *testing.T) {
+	model := NewModel(Config{})
+	first := model.artifactPreviewCommand("http://unused", "/artifact", nil, "first", "", 1024)
+	if first == nil || !model.previewInFlight {
+		t.Fatal("first preview was not admitted")
+	}
+	if second := model.artifactPreviewCommand("http://unused", "/artifact", nil, "second", "", 1024); second != nil {
+		t.Fatal("concurrent preview was admitted")
+	}
+	updated, _ := model.Update(previewMsg{id: model.previewID + 1})
+	model = updated.(Model)
+	if !model.previewInFlight {
+		t.Fatal("stale preview released active slot")
+	}
+	updated, _ = model.Update(previewMsg{id: model.previewID, err: errors.New("offline")})
+	if updated.(Model).previewInFlight {
+		t.Fatal("owning preview did not release its slot")
+	}
+}
+
+func TestBuilderResolutionIsBoundedAndCorrelated(t *testing.T) {
+	model := NewModel(Config{})
+	model.selectedControl = &Item{Title: "cs / 1"}
+	model.selectedPayment = &Item{Title: "pay / 1"}
+	_, first := model.startBuilder()
+	if first == nil || !model.builderInFlight {
+		t.Fatal("first builder resolution not admitted")
+	}
+	_, second := model.startBuilder()
+	if second != nil {
+		t.Fatal("duplicate builder resolution admitted")
+	}
+	updated, _ := model.Update(builderLoadedMsg{id: model.builderID + 1})
+	model = updated.(Model)
+	if !model.builderInFlight {
+		t.Fatal("stale builder result released active resolution")
+	}
+	updated, _ = model.Update(builderLoadedMsg{id: model.builderID, controlKey: "cs / 1", paymentKey: "pay / 1", err: errors.New("offline")})
+	if updated.(Model).builderInFlight {
+		t.Fatal("owning builder result did not release its slot")
+	}
+}

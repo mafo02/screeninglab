@@ -36,13 +36,16 @@ type Row struct {
 }
 
 type detailState struct {
-	kind   string
-	title  string
-	lines  []string
-	offset int
+	kind         string
+	title        string
+	lines        []string
+	offset       int
+	wrappedWidth int
+	wrapped      []string
 }
 
 type fileReadMsg struct {
+	id   uint64
 	kind string
 	path string
 	data []byte
@@ -55,6 +58,7 @@ type fileWriteMsg struct {
 }
 
 type operationMsg struct {
+	id     uint64
 	kind   string
 	status int
 	data   []byte
@@ -68,6 +72,7 @@ type refreshMsg struct {
 }
 
 type previewMsg struct {
+	id    uint64
 	key   string
 	label string
 	data  []byte
@@ -75,6 +80,7 @@ type previewMsg struct {
 }
 
 type artifactMsg struct {
+	id     uint64
 	key    string
 	ref    ArtifactRef
 	status string
@@ -90,6 +96,7 @@ type runDetailMsg struct {
 }
 
 type compareMsg struct {
+	id       uint64
 	leftKey  string
 	rightKey string
 	data     map[string]any
@@ -97,6 +104,7 @@ type compareMsg struct {
 }
 
 type builderLoadedMsg struct {
+	id         uint64
 	controlKey string
 	paymentKey string
 	source     BuilderSource
@@ -149,21 +157,41 @@ type Model struct {
 	builder              *JobBuilder
 	requestCancel        context.CancelFunc
 	quitPending          bool
+	operationID          uint64
+	nextOperationID      uint64
+	runSort              string
+	jobSort              string
+	readID               uint64
+	readInFlight         bool
+	previewID            uint64
+	previewInFlight      bool
+	refreshInFlight      bool
+	builderID            uint64
+	builderInFlight      bool
+	evidenceID           uint64
+	evidenceInFlight     bool
 }
 
 func NewModel(config Config) Model {
-	return Model{config: config, view: OverviewView, selection: make(map[ViewID]string), dataMode: "datasets", runsMode: "history", message: "Read-only status refresh is running.", width: 100, height: 30}
+	return Model{config: config, view: OverviewView, selection: make(map[ViewID]string), dataMode: "datasets", runsMode: "history", message: "Read-only status refresh is running.", width: 100, height: 30, refreshSeq: 1, refreshInFlight: true}
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.refreshCommand(), tea.Tick(30*time.Second, func(time.Time) tea.Msg { return tickMsg{} }))
+	return tea.Batch(m.refreshSnapshotCommand(m.refreshSeq), tea.Tick(30*time.Second, func(time.Time) tea.Msg { return tickMsg{} }))
 }
 
 type tickMsg struct{}
 
 func (m *Model) refreshCommand() tea.Cmd {
+	if m.refreshInFlight {
+		return nil
+	}
+	m.refreshInFlight = true
 	m.refreshSeq++
-	seq := m.refreshSeq
+	return m.refreshSnapshotCommand(m.refreshSeq)
+}
+
+func (m Model) refreshSnapshotCommand(seq int) tea.Cmd {
 	cfg := m.config
 	imports := append([]string(nil), m.importDirs...)
 	return func() tea.Msg {
@@ -181,8 +209,10 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.seq != m.refreshSeq {
 			return m, nil
 		}
+		m.refreshInFlight = false
 		selected := m.selection[RunsView]
 		m.snapshot = msg.snapshot
+		m.sortInventory()
 		if selected != "" {
 			for _, row := range m.rowsFor(RunsView) {
 				if row.Key == selected {
@@ -201,7 +231,10 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Tick(30*time.Second, func(time.Time) tea.Msg { return tickMsg{} })
 	case fileReadMsg:
-		m.busy = false
+		if msg.id != m.readID {
+			return m, nil
+		}
+		m.readInFlight = false
 		if msg.err != nil {
 			m.message = "Could not read " + safeText(msg.path, 200) + ": " + safeText(msg.err.Error(), 500)
 			return m, nil
@@ -246,20 +279,27 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.message = "Imported definition is a local draft. Enter submits it once to the Manager; e exports a local copy."
 		}
 	case fileWriteMsg:
-		m.busy = false
 		if msg.err != nil {
 			m.message = "Could not write local export: " + safeText(msg.err.Error(), 500)
 		} else {
 			m.message = "Local copy written to " + safeText(msg.path, 300) + ". No service or authoritative Job was changed."
 		}
 	case operationMsg:
+		if msg.id != m.operationID {
+			return m, nil
+		}
 		m.busy = false
 		m.busyLabel = ""
 		m.requestCancel = nil
 		if msg.err != nil {
 			var apiErr *APIError
 			if errorsAs(msg.err, &apiErr) {
-				if apiErr.Status == 409 {
+				if apiErr.Code == "durability_uncertain" {
+					m.message = "Durability uncertain. The mutation may be visible; refresh the exact reference to reconcile. No automatic retry was made."
+					if value, err := decodeObject(msg.data); err == nil {
+						m.setDetail("Durability uncertain · retained service response", "operation", strings.Split(prettyJSON(value), "\n"))
+					}
+				} else if apiErr.Status == 409 {
 					m.message = "Manager or service rejected the operation with HTTP 409: " + safeText(apiErr.Error(), 500)
 				} else {
 					m.message = "Service rejected the operation: " + safeText(apiErr.Error(), 500)
@@ -293,6 +333,10 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.refreshCommand()
 	case previewMsg:
+		if msg.id != m.previewID {
+			return m, nil
+		}
+		m.previewInFlight = false
 		if msg.key != m.currentSelectionKey() {
 			return m, nil
 		}
@@ -300,9 +344,16 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.message = "Preview unavailable: " + safeText(msg.err.Error(), 400)
 			return m, nil
 		}
-		m.previewLabel, m.previewText = msg.label, safeText(string(msg.data), 12000)
+		m.previewLabel, m.previewText = msg.label, string(msg.data)
+		if object, err := decodeObject(msg.data); err == nil {
+			m.previewText = prettyJSON(object)
+		}
 		m.detail = &detailState{kind: "preview", title: msg.label, lines: strings.Split(m.previewText, "\n")}
 	case artifactMsg:
+		if msg.id != m.evidenceID {
+			return m, nil
+		}
+		m.evidenceInFlight = false
 		if msg.key != m.activeArtifactKey {
 			return m, nil
 		}
@@ -325,8 +376,12 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.detail = &detailState{kind: "run", title: "Run " + m.activeRun.ID + " · " + m.activeRun.Status, lines: msg.lines}
 		}
 	case compareMsg:
+		if msg.id != m.operationID {
+			return m, nil
+		}
 		m.busy = false
 		m.busyLabel = ""
+		m.requestCancel = nil
 		if msg.leftKey != m.runKey(m.comparisonLeft) || msg.rightKey != m.runKey(m.comparisonRight) {
 			return m, nil
 		}
@@ -339,7 +394,11 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.detail = &detailState{kind: "comparison", title: "Manager comparison", lines: comparisonDetailLines(msg.data)}
 		m.message = "Comparison returned by the configured Manager; functional and performance assessments remain separate. Press s to save a local copy."
 	case builderLoadedMsg:
-		m.busy = false
+		if msg.id != m.builderID {
+			return m, nil
+		}
+		m.builderInFlight = false
+		// Builder resolution is a read operation and cannot release an active submission.
 		if msg.controlKey != m.itemKey(m.selectedControl) || msg.paymentKey != m.itemKey(m.selectedPayment) {
 			return m, nil
 		}
@@ -352,6 +411,10 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.inputMax = 256
 		m.message = "Builder uses the selected immutable workload, Control Set, policy and requirements. Manager validation remains authoritative."
 	case artifactLineMsg:
+		if msg.id != m.evidenceID {
+			return m, nil
+		}
+		m.evidenceInFlight = false
 		if msg.key != m.activeArtifactKey || m.activeArtifactStatus != "verified" || m.activeArtifact < 0 || m.activeArtifact >= len(m.activeArtifacts) {
 			return m, nil
 		}
@@ -374,6 +437,7 @@ func errorsAs(err error, target any) bool {
 }
 
 type artifactLineMsg struct {
+	id   uint64
 	key  string
 	line int64
 	text string
@@ -391,6 +455,9 @@ func (m Model) View() tea.View {
 	b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("63")).Render("ScreeningLab Operator"))
 	b.WriteString("  ")
 	for i, name := range viewNames {
+		if m.width < 110 && name == "Control Sets" {
+			name = "Sets"
+		}
 		label := fmt.Sprintf("%d %s", i+1, name)
 		if ViewID(i) == m.view {
 			b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("229")).Render("[" + label + "]"))
@@ -430,10 +497,15 @@ func (m Model) View() tea.View {
 		b.WriteString("\n" + lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214")).Render("MUTATION PREVIEW — Enter submits once · Esc cancels"))
 		b.WriteString("\nFile: " + safeText(m.filePendingPath, 240) + " · " + fmt.Sprint(len(m.filePendingBytes)) + " bytes\n")
 		preview := string(m.filePendingBytes)
+		var formatted strings.Builder
+		if object, err := decodeObject(m.filePendingBytes); err == nil {
+			formatted.WriteString(prettyJSON(object))
+			preview = formatted.String()
+		}
 		if len(preview) > 1800 {
 			preview = preview[:1800] + "\n… preview truncated; exact input bytes will be submitted"
 		}
-		b.WriteString(safeText(preview, 2200) + "\n")
+		b.WriteString(safeMultiline(preview, 2200) + "\n")
 	}
 	if m.inputMode != "" {
 		b.WriteString("\n" + lipgloss.NewStyle().Bold(true).Render(safeText(m.inputLabel, 160)))
@@ -551,14 +623,15 @@ func (m Model) renderRows(title string, rows []Row, limit int) string {
 		}
 		return b.String()
 	}
+	visible := max(1, limit/2)
 	start := m.selectedIndex(rows)
-	end := min(len(rows), start+max(limit, 1))
-	if end-start < max(limit, 1) {
-		start = max(0, end-max(limit, 1))
+	end := min(len(rows), start+visible)
+	if end-start < visible {
+		start = max(0, end-visible)
 	}
 	for i := start; i < end; i++ {
 		prefix := "  "
-		if rows[i].Key == m.selection[m.view] {
+		if i == m.selectedIndex(rows) {
 			prefix = "› "
 		}
 		b.WriteString(prefix + truncateCell(rows[i].Title, max(20, m.width-5)) + "\n")
@@ -569,7 +642,7 @@ func (m Model) renderRows(title string, rows []Row, limit int) string {
 
 func (m Model) renderRunRows(rows []Row, limit int) string {
 	var b strings.Builder
-	if m.width < 100 {
+	if m.width < 120 {
 		b.WriteString("Started (local)          Status\n")
 	} else {
 		b.WriteString("Started (local)                    Workload / version                 Node implementation       Status\n")
@@ -578,10 +651,15 @@ func (m Model) renderRunRows(rows []Row, limit int) string {
 		b.WriteString("No supported local Runs. Use / to filter, i to import one explicit Run directory, or submit a Job.\n")
 		return b.String()
 	}
+	rowHeight := 2
+	if m.width < 120 {
+		rowHeight = 4
+	}
+	visible := max(1, (limit-1)/rowHeight)
 	start := m.selectedIndex(rows)
-	end := min(len(rows), start+max(1, limit))
-	if end-start < max(1, limit) {
-		start = max(0, end-max(1, limit))
+	end := min(len(rows), start+visible)
+	if end-start < visible {
+		start = max(0, end-visible)
 	}
 	for i := start; i < end; i++ {
 		run := rows[i].Run
@@ -589,7 +667,7 @@ func (m Model) renderRunRows(rows []Row, limit int) string {
 			continue
 		}
 		prefix := "  "
-		if runKey(*run) == m.selection[m.view] || runKey(*run) == m.runKey(m.comparisonLeft) || runKey(*run) == m.runKey(m.comparisonRight) {
+		if i == m.selectedIndex(rows) || runKey(*run) == m.runKey(m.comparisonLeft) || runKey(*run) == m.runKey(m.comparisonRight) {
 			prefix = "› "
 		}
 		started := formatLocalTime(run.Started)
@@ -626,14 +704,52 @@ func (m Model) renderDetail(limit int) string {
 	if start < 0 {
 		start = 0
 	}
-	end := min(len(m.detail.lines), start+max(1, limit))
-	for _, line := range m.detail.lines[start:end] {
-		b.WriteString(safeText(line, max(200, m.width-2)) + "\n")
+	lines := m.detailDisplayLines()
+	if start > len(lines) {
+		start = max(0, len(lines)-1)
 	}
-	if end < len(m.detail.lines) {
-		b.WriteString(fmt.Sprintf("… %d more lines · use ↑/↓ to scroll\n", len(m.detail.lines)-end))
+	end := min(len(lines), start+max(1, limit-2))
+	for i, line := range lines[start:end] {
+		if m.detail.kind == "artifacts" && start+i == m.activeArtifact+1 {
+			line = "› " + line
+		}
+		b.WriteString(line + "\n")
+	}
+	if end < len(lines) {
+		b.WriteString(fmt.Sprintf("… %d more lines · use ↑/↓ to scroll\n", len(lines)-end))
 	}
 	return b.String()
+}
+
+func (m Model) detailDisplayLines() []string {
+	if m.detail == nil {
+		return nil
+	}
+	width := max(20, m.width-2)
+	if m.detail.wrappedWidth == width && m.detail.wrapped != nil {
+		return m.detail.wrapped
+	}
+	var result []string
+	for _, original := range m.detail.lines {
+		for _, line := range strings.Split(original, "\n") {
+			line = safeText(line, len(line)+1)
+			var part strings.Builder
+			used := 0
+			for _, r := range line {
+				runeWidth := lipgloss.Width(string(r))
+				if used+runeWidth > width {
+					result = append(result, part.String())
+					part.Reset()
+					used = 0
+				}
+				part.WriteRune(r)
+				used += runeWidth
+			}
+			result = append(result, part.String())
+		}
+	}
+	m.detail.wrappedWidth, m.detail.wrapped = width, result
+	return result
 }
 
 func (m *Model) setDetail(title, kind string, lines []string) {
@@ -775,7 +891,11 @@ func (m *Model) moveSelection(delta int) {
 }
 
 func (m Model) currentSelectionKey() string {
-	return m.selection[m.view]
+	rows := m.rowsFor(m.view)
+	if len(rows) == 0 {
+		return ""
+	}
+	return rows[m.selectedIndex(rows)].Key
 }
 
 func runKey(run RunRecord) string { return run.ID + "|" + run.Digest + "|" + run.Path }
@@ -819,6 +939,7 @@ func truncateCell(value string, width int) string {
 }
 
 func (m *Model) sortRuns(by string) {
+	m.runSort = by
 	sort.SliceStable(m.snapshot.Runs, func(i, j int) bool {
 		a, b := m.snapshot.Runs[i], m.snapshot.Runs[j]
 		switch by {
@@ -844,6 +965,37 @@ func (m *Model) sortRuns(by string) {
 		}
 		return a.Digest < b.Digest
 	})
+}
+
+func (m *Model) sortJobs(by string) {
+	m.jobSort = by
+	sort.SliceStable(m.snapshot.Jobs, func(i, j int) bool {
+		a, b := m.snapshot.Jobs[i], m.snapshot.Jobs[j]
+		var left, right string
+		switch by {
+		case "workload":
+			left, right = a.Secondary, b.Secondary
+		case "node":
+			left, right = stringAt(a.Raw, "nodeId"), stringAt(b.Raw, "nodeId")
+		case "profile":
+			left, right = stringAt(a.Raw, "measurementProfile", "id"), stringAt(b.Raw, "measurementProfile", "id")
+		default:
+			left, right = a.Title, b.Title
+		}
+		if left == right {
+			return a.Title < b.Title
+		}
+		return left < right
+	})
+}
+
+func (m *Model) sortInventory() {
+	if m.runSort != "" {
+		m.sortRuns(m.runSort)
+	}
+	if m.jobSort != "" {
+		m.sortJobs(m.jobSort)
+	}
 }
 
 func (m *Model) itemKey(item *Item) string {
